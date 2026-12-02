@@ -4,7 +4,7 @@
     <string name="app_name">Подписки</string>
     <string name="welcome_message">Добро пожаловать в Менеджер подписок!</string>
     <string name="subscriptions">Подписки</string>
-    <string name="finance">Статистика</string>
+    <string name="finance">Финансы</string>
     <string name="archive">Архив</string>
     <string name="settings">Настройки</string>
     <string name="open_settings">Открыть настройки</string>

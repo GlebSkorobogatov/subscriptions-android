@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.res.stringResource
@@ -31,6 +32,7 @@ import com.glebskorobogatov.subscriptiontracker.ui.details.DetailsScreen
 import com.glebskorobogatov.subscriptiontracker.ui.details.DetailsUiState
 import com.glebskorobogatov.subscriptiontracker.ui.details.DetailsViewModel
 import com.glebskorobogatov.subscriptiontracker.ui.finance.FinanceScreen
+import com.glebskorobogatov.subscriptiontracker.ui.finance.FinanceViewModel
 import com.glebskorobogatov.subscriptiontracker.ui.archive.ArchiveScreen
 import com.glebskorobogatov.subscriptiontracker.ui.settings.SettingsScreen
 import java.util.UUID
@@ -198,10 +200,22 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
         }
     }
     fun select(tab: TrackerTab) {
-        if(tab == root) return
-        val route: Any = when(tab) { TrackerTab.Subscriptions -> Subscriptions; TrackerTab.Finance -> Finance; TrackerTab.Settings -> Settings }
+        if (tab == root) return
+        val route: Any = when (tab) {
+            TrackerTab.Subscriptions -> Subscriptions
+            TrackerTab.Finance -> Finance
+            TrackerTab.Settings -> Settings
+        }
         openRoot(route)
     }
+
+    fun addSubscription() {
+        if (nav.currentDestination?.hasRoute<Subscriptions>() == true) {
+            nav.navigate(SubscriptionEditor()) { launchSingleTop = true }
+        }
+    }
+
+    val rootStateHolder = rememberSaveableStateHolder()
     var savedFeedback by remember { mutableStateOf<Any?>(null) }
     val accessibility = LocalAccessibilityManager.current
     LaunchedEffect(savedFeedback) {
@@ -224,15 +238,15 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
                         if(entry?.toRoute<SubscriptionEditor>()?.subscriptionId != null) R.string.editor_edit_title else R.string.editor_title)) { userBackRequest++ }
                     else if(archive) TrackerPageHeader(stringResource(R.string.archive),onBack = { nav.popBackStack() })
                 }) { padding ->
-                TrackerRootChrome(root,::select,{ nav.navigate(SubscriptionEditor()) { launchSingleTop = true } },
-                    Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), animationsEnabled = animationsEnabled,
-                    saveFeedback = saveMessage.takeUnless { details }) {
-                    NavHost(nav,startDestination = Subscriptions,modifier = Modifier.fillMaxSize(),
-                        enterTransition = { enter },exitTransition = { exit },
-                        popEnterTransition = { enter },popExitTransition = { exit }) {
-                        composable<Subscriptions> { SubscriptionsScreen(state,
-                            onAdd = { nav.navigate(SubscriptionEditor()) { launchSingleTop = true } },
-                            onOpen = { nav.navigate(SubscriptionDetails(it.toString())) { launchSingleTop = true } },onRetry = onRetry) }
+                Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                    NavHost(nav, startDestination = Subscriptions, modifier = Modifier.fillMaxSize(),
+                        enterTransition = { enter }, exitTransition = { exit },
+                        popEnterTransition = { enter }, popExitTransition = { exit }) {
+                        // These destinations retain their typed routes for Back, restoration and leaf links.
+                        // Their UI lives in the same Pager so switching roots never replaces it.
+                        composable<Subscriptions> {}
+                        composable<Finance> {}
+                        composable<Settings> {}
                         composable<SubscriptionEditor> { backEntry ->
                             val id = backEntry.toRoute<SubscriptionEditor>().subscriptionId?.let(UUID::fromString)
                             val model: com.glebskorobogatov.subscriptiontracker.ui.editor.EditorViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
@@ -264,13 +278,6 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
                                 onArchived = { leaveDetails(backEntry) },
                                 saveFeedback = saveMessage.takeIf { backEntry === entry })
                         }
-                        composable<Finance> { backEntry ->
-                            val model: com.glebskorobogatov.subscriptiontracker.ui.finance.FinanceViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
-                                viewModelStoreOwner = backEntry,factory = viewModelFactory { initializer {
-                                    com.glebskorobogatov.subscriptiontracker.ui.finance.FinanceViewModel(createSavedStateHandle(),owner)
-                                } })
-                            FinanceScreen(model, settingsModel)
-                        }
                         composable<Archive> { backEntry ->
                             val model: com.glebskorobogatov.subscriptiontracker.ui.archive.ArchiveViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
                                 viewModelStoreOwner = backEntry,factory = viewModelFactory { initializer {
@@ -278,12 +285,46 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
                                 } })
                             ArchiveScreen(model) { nav.navigate(SubscriptionDetails(it.toString())) { launchSingleTop = true } }
                         }
-                        composable<Settings> { SettingsScreen(settingsModel,notificationState?.access,onNotificationSettings,
-                            onArchive = { nav.navigate(Archive) { launchSingleTop = true } }) }
                     }
-                    // A root Back returns to the library, including pre-R4a stacks where Settings
-                    // used to be pushed above another root. Leaf Back remains owned by its screen.
-                    BackHandler(enabled = root != null && root != TrackerTab.Subscriptions) { select(TrackerTab.Subscriptions) }
+                    if (root != null) {
+                        rootStateHolder.SaveableStateProvider("root pager") {
+                            TrackerRootPager(root, onSettled = { tab ->
+                                if (nav.currentBackStackEntry === entry) select(tab)
+                            }, onAdd = ::addSubscription, saveFeedback = saveMessage) { tab ->
+                                when (tab) {
+                                    TrackerTab.Subscriptions -> SubscriptionsScreen(
+                                        state, onAdd = ::addSubscription, onOpen = { id ->
+                                            if (nav.currentDestination?.hasRoute<Subscriptions>() == true) {
+                                                nav.navigate(SubscriptionDetails(id.toString())) { launchSingleTop = true }
+                                            }
+                                        }, onRetry = onRetry,
+                                    )
+                                    TrackerTab.Finance -> {
+                                        val home = remember(nav, entry) { nav.getBackStackEntry<Subscriptions>() }
+                                        val model: FinanceViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
+                                            viewModelStoreOwner = home,
+                                            factory = viewModelFactory { initializer {
+                                                FinanceViewModel(createSavedStateHandle(), owner)
+                                            } },
+                                        )
+                                        FinanceScreen(model, settingsModel)
+                                    }
+                                    TrackerTab.Settings -> SettingsScreen(
+                                        settingsModel, notificationState?.access, onNotificationSettings,
+                                        onArchive = {
+                                            if (nav.currentDestination?.hasRoute<Settings>() == true) {
+                                                nav.navigate(Archive) { launchSingleTop = true }
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    // Leaf Back remains owned by its destination.
+                    BackHandler(enabled = root != null && root != TrackerTab.Subscriptions) {
+                        select(TrackerTab.Subscriptions)
+                    }
                 }
             }
         }

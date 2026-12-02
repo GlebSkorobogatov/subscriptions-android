@@ -2,7 +2,18 @@ package com.glebskorobogatov.subscriptiontracker.ui.design
 
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -14,7 +25,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.res.stringResource
+import com.glebskorobogatov.subscriptiontracker.R
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -29,39 +50,86 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Pure gesture hysteresis. Programmatic/side-effect scrolling is deliberately excluded by the adapter. */
-internal class RootScrollPolicy(private val threshold: Float = TrackerChrome.scrollThresholdDp) {
-    var hidden = false; private set
+/** Drag distance directly controls exposure. Reduced motion uses a discrete gesture threshold. */
+internal class RootScrollPolicy(initialExposure: Float = 1f) {
+    var exposure = initialExposure.coerceIn(0f, 1f)
+        private set
+    val hidden get() = exposure <= 0f
     private var scrollable = false
     private var top = true
     private var pinned = false
     private var travel = 0f
-    fun viewport(canScroll: Boolean,atTop: Boolean,keepVisible: Boolean = false) {
-        scrollable = canScroll; top = atTop; pinned = keepVisible
-        if(!canScroll || atTop || keepVisible) { hidden = false; travel = 0f }
+
+    fun viewport(canScroll: Boolean, atTop: Boolean, keepVisible: Boolean = false) {
+        scrollable = canScroll
+        top = atTop
+        pinned = keepVisible
+        if (!canScroll || atTop || keepVisible) {
+            exposure = 1f
+            travel = 0f
+        }
     }
-    fun scroll(x: Float,y: Float) {
-        if(!scrollable || top || pinned || !x.isFinite() || !y.isFinite()) return
-        if(abs(x) >= abs(y) || y == 0f) { travel = 0f; return }
-        if(travel*y < 0f) travel = 0f
+
+    fun scroll(x: Float, y: Float, animated: Boolean = false) {
+        if (!scrollable || top || pinned || !x.isFinite() || !y.isFinite()) return
+        if (abs(x) >= abs(y)) return
+        if (animated) {
+            exposure = (exposure + y / TrackerChrome.dragDistanceDp).coerceIn(0f, 1f)
+            if (exposure < 0.001f) exposure = 0f
+            if (exposure > 0.999f) exposure = 1f
+            return
+        }
+        if (travel * y < 0f) travel = 0f
         travel += y
-        if(abs(travel) >= threshold) { hidden = travel < 0; travel = 0f }
+        if (abs(travel) >= TrackerChrome.reducedMotionThresholdDp) {
+            exposure = if (travel < 0f) 0f else 1f
+            travel = 0f
+        }
     }
+
     fun stop() { travel = 0f }
 }
-internal data class RootViewport(val scrollable: Boolean,val top: Boolean)
-internal class RootPanelController(val tab: TrackerTab) {
-    private val policy = RootScrollPolicy()
-    var hidden by mutableStateOf(false); private set
+
+internal data class RootViewport(
+    val scrollable: Boolean,
+    val top: Boolean,
+    val scrolling: Boolean = false,
+    val measured: Boolean = true,
+)
+
+internal class RootPanelController(val tab: TrackerTab, exposure: Float = 1f) {
+    private val policy = RootScrollPolicy(exposure)
+    var exposure by mutableFloatStateOf(exposure)
+        private set
+    var scrolling by mutableStateOf(false)
+        private set
+    val hidden get() = exposure <= 0f
     var readViewport: (() -> RootViewport)? = null
     var keepVisible = false
+
     fun refresh() {
-        val viewport = readViewport?.invoke() ?: RootViewport(false,true)
-        policy.viewport(viewport.scrollable,viewport.top,keepVisible); hidden = policy.hidden
+        val viewport = readViewport?.invoke() ?: return
+        if (!viewport.measured) return
+        policy.viewport(viewport.scrollable, viewport.top, keepVisible)
+        exposure = policy.exposure
+        scrolling = viewport.scrolling
     }
-    fun scroll(x: Float,y: Float) { refresh(); policy.scroll(x,y); hidden = policy.hidden }
+
+    fun scroll(x: Float, y: Float, animated: Boolean) {
+        refresh()
+        policy.scroll(x, y, animated)
+        exposure = policy.exposure
+    }
+
     fun stop() = policy.stop()
 }
+
+@Composable
+internal fun rememberRootPanels(tab: TrackerTab): RootPanelController = rememberSaveable(
+    tab,
+    saver = Saver(save = { it.exposure }, restore = { RootPanelController(tab, it) }),
+) { RootPanelController(tab) }
+
 @Composable internal fun trackerPageHorizontalPadding() = with(LocalDensity.current) {
     TrackerDimensions.horizontalPadding(LocalWindowInfo.current.containerSize.width.toDp())
 }
@@ -89,22 +157,40 @@ internal fun WithoutVerticalSafeBringIntoView(content: @Composable () -> Unit) {
     else CompositionLocalProvider(LocalBringIntoViewSpec provides parent, content = content)
 }
 
-@Composable internal fun BindRootList(tab: TrackerTab,state: LazyListState,canHide: Boolean = true) {
-    BindRootViewport(tab,canHide) { RootViewport(state.canScrollBackward || state.canScrollForward,!state.canScrollBackward) }
+@Composable
+internal fun BindRootList(tab: TrackerTab, state: LazyListState, canHide: Boolean = true) {
+    BindRootViewport(tab, canHide) {
+        RootViewport(
+            state.canScrollBackward || state.canScrollForward,
+            !state.canScrollBackward,
+            state.isScrollInProgress,
+            measured = state.layoutInfo.viewportSize.height > 0,
+        )
+    }
 }
-@Composable internal fun BindRootScroll(tab: TrackerTab,state: ScrollState,canHide: Boolean = true) {
-    BindRootViewport(tab,canHide) { RootViewport(state.maxValue > 0,state.value == 0) }
+
+@Composable
+internal fun BindRootScroll(tab: TrackerTab, state: ScrollState, canHide: Boolean = true) {
+    BindRootViewport(tab, canHide) {
+        RootViewport(state.maxValue > 0, state.value == 0, state.isScrollInProgress,
+            measured = state.maxValue != Int.MAX_VALUE)
+    }
 }
-@Composable private fun BindRootViewport(tab: TrackerTab,canHide: Boolean,viewport: () -> RootViewport) {
+
+@Composable
+private fun BindRootViewport(tab: TrackerTab, canHide: Boolean, viewport: () -> RootViewport) {
     val controller = LocalRootPanels.current?.takeIf { it.tab == tab } ?: return
     val allowed by rememberUpdatedState(canHide)
     val current by rememberUpdatedState(viewport)
-    val read = remember(controller) { { if(allowed) current() else RootViewport(false,true) } }
-    DisposableEffect(controller,read) {
-        controller.readViewport = read; controller.refresh()
-        onDispose { if(controller.readViewport === read) controller.readViewport = null }
+    val read = remember(controller) { { if (allowed) current() else RootViewport(false, true) } }
+    DisposableEffect(controller, read) {
+        controller.readViewport = read
+        controller.refresh()
+        onDispose { if (controller.readViewport === read) controller.readViewport = null }
     }
-    LaunchedEffect(controller,read) { snapshotFlow { read() }.distinctUntilChanged().collect { controller.refresh() } }
+    LaunchedEffect(controller, read) {
+        snapshotFlow { read() }.distinctUntilChanged().collect { controller.refresh() }
+    }
 }
 
 @Composable private fun touchExplorationEnabled(): Boolean {
@@ -120,43 +206,70 @@ internal fun WithoutVerticalSafeBringIntoView(content: @Composable () -> Unit) {
 }
 private enum class RootSlot { HEADER, ISLAND, CONTENT, FEEDBACK }
 
-/** Stable full-size content slot. Measure overlays before content in the same layout pass;
- * padding does not depend on visibility, so animations never move the list's scroll position. */
+/** Content padding is independent of panel exposure so scrolling never moves the viewport. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun TrackerRootChrome(selected: TrackerTab?,onSelect: (TrackerTab) -> Unit,onAdd: () -> Unit,
-    modifier: Modifier = Modifier,animationsEnabled: Boolean = true,visibleOverride: Boolean? = null,
-    saveFeedback: String? = null, content: @Composable () -> Unit) {
-    val controller = remember(selected) { selected?.let(::RootPanelController) }
+internal fun TrackerRootChrome(
+    selected: TrackerTab?,
+    onSelect: (TrackerTab) -> Unit,
+    onAdd: () -> Unit,
+    modifier: Modifier = Modifier,
+    animationsEnabled: Boolean = LocalTrackerAnimations.current,
+    visibleOverride: Boolean? = null,
+    saveFeedback: String? = null,
+    panelController: RootPanelController? = null,
+    pagePosition: () -> Float = { (selected?.ordinal ?: 0).toFloat() },
+    content: @Composable () -> Unit,
+) {
+    val fallbackController = if (panelController == null && selected != null) {
+        key(selected) { rememberRootPanels(selected) }
+    } else null
+    val controller = panelController ?: fallbackController
     val pinned = touchExplorationEnabled()
     SideEffect { controller?.let { it.keepVisible = pinned; it.refresh() } }
-    val visible = visibleOverride ?: (pinned || controller?.hidden != true)
     val duration = trackerMotionDuration(animationsEnabled)
-    val shown by animateFloatAsState(if(visible) 1f else 0f,tween(duration),label = "root panels")
+    val dragAnimated = duration > 0
+    val forcedExposure by animateFloatAsState(
+        if (visibleOverride == false) 0f else 1f, tween(duration), label = "root panels override",
+    )
+    val fadeAmount by animateFloatAsState(
+        if (dragAnimated && !pinned && controller?.scrolling == true) 1f else 0f,
+        tween(duration), label = "scroll edge fade",
+    )
     val density = LocalDensity.current
-    val connection = remember(controller,density) { object : NestedScrollConnection {
-        override fun onPostScroll(consumed: Offset,available: Offset,source: NestedScrollSource): Offset {
-            if(source == NestedScrollSource.UserInput) controller?.scroll(consumed.x/density.density,consumed.y/density.density)
-            return Offset.Zero
+    val connection = remember(controller, density, dragAnimated) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    controller?.scroll(consumed.x / density.density, consumed.y / density.density, dragAnimated)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                controller?.stop()
+                return Velocity.Zero
+            }
         }
-        override suspend fun onPostFling(consumed: Velocity,available: Velocity): Velocity { controller?.stop(); return Velocity.Zero }
-    } }
-    SubcomposeLayout(modifier.fillMaxSize().nestedScroll(connection)) { constraints ->
+    }
+    val background = TrackerDesign.colors.background
+    SubcomposeLayout(modifier.fillMaxSize().safeDrawingPadding().clipToBounds().nestedScroll(connection)) { constraints ->
         val panels = constraints.copy(minHeight = 0)
         val header = subcompose(RootSlot.HEADER) {
-            if(selected != null) RootHeader(selected,onAdd,visible)
+            if (selected != null) RootHeader(selected, onAdd, duration)
         }.map { it.measure(panels) }
         val island = subcompose(RootSlot.ISLAND) {
-            if(selected != null) TrackerBottomNavigation(selected,onSelect,enabled = visible)
+            if (selected != null) TrackerBottomNavigation(
+                selected, onSelect, windowInsets = WindowInsets(0, 0, 0, 0), pagePosition = pagePosition,
+            )
         }.map { it.measure(panels) }
         val top = header.maxOfOrNull { it.height } ?: 0
         val bottom = island.maxOfOrNull { it.height } ?: 0
-        val insets = PaddingValues(top = top.toDp(),bottom = bottom.toDp())
+        val insets = PaddingValues(top = top.toDp(), bottom = bottom.toDp())
         val body = subcompose(RootSlot.CONTENT) {
             val parentBringIntoView = LocalBringIntoViewSpec.current
-            // Content still draws behind the island. A child requested into view must finish above it,
-            // otherwise a center click lands on the middle tab.
-            val safeBringIntoView = remember(bottom,parentBringIntoView) {
+            // Vertical accessibility/programmatic scroll ends above the floating navigation.
+            val safeBringIntoView = remember(bottom, parentBringIntoView) {
                 object : BringIntoViewSpec {
                     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                         val base = parentBringIntoView.calculateScrollDistance(offset, size, containerSize)
@@ -164,9 +277,14 @@ internal fun TrackerRootChrome(selected: TrackerTab?,onSelect: (TrackerTab) -> U
                     }
                 }
             }
-            CompositionLocalProvider(LocalRootPanels provides controller, LocalRootContentPadding provides insets,
+            CompositionLocalProvider(
+                LocalRootPanels provides controller,
+                LocalRootContentPadding provides insets,
                 LocalBringIntoViewSpec provides safeBringIntoView,
-                LocalVerticalSafeBringIntoViewParent provides parentBringIntoView, content = content)
+                LocalVerticalSafeBringIntoViewParent provides parentBringIntoView,
+            ) {
+                Box(Modifier.fillMaxSize().scrollEdgeFade(background) { fadeAmount }) { content() }
+            }
         }.map { it.measure(constraints) }
         val feedbackGap = TrackerDimensions.navigationGap.roundToPx()
         val feedback = if (saveFeedback == null) emptyList() else subcompose(RootSlot.FEEDBACK) {
@@ -178,11 +296,25 @@ internal fun TrackerRootChrome(selected: TrackerTab?,onSelect: (TrackerTab) -> U
                 maxHeight = (constraints.maxHeight - bottom - feedbackGap).coerceAtLeast(0),
             ))
         }
-        layout(constraints.maxWidth,constraints.maxHeight) {
-            body.forEach { it.placeRelative(0,0) }
-            if(shown > 0f) {
-                header.forEach { it.placeRelativeWithLayer(0,(-top*(1-shown)).roundToInt(),zIndex = 1f) }
-                island.forEach { it.placeRelativeWithLayer(0,constraints.maxHeight-bottom+(bottom*(1-shown)).roundToInt(),zIndex = 1f) }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            body.forEach { it.placeRelative(0, 0) }
+            val shown = when {
+                visibleOverride != null -> if (dragAnimated) forcedExposure else if (visibleOverride) 1f else 0f
+                pinned -> 1f
+                else -> (controller?.exposure ?: 1f).let { if (dragAnimated || it == 0f) it else 1f }
+            }
+            if (shown == 1f) {
+                header.forEach { it.placeRelative(0, 0, zIndex = 1f) }
+                island.forEach { it.placeRelative(0, constraints.maxHeight - bottom, zIndex = 1f) }
+            } else if (shown > 0f) {
+                header.forEach {
+                    it.placeRelativeWithLayer(0, (-top * (1f - shown)).roundToInt(), zIndex = 1f) { alpha = shown }
+                }
+                island.forEach {
+                    it.placeRelativeWithLayer(
+                        0, constraints.maxHeight - bottom + (bottom * (1f - shown)).roundToInt(), zIndex = 1f,
+                    ) { alpha = shown }
+                }
             }
             feedback.forEach {
                 it.placeRelative((constraints.maxWidth - it.width) / 2,
@@ -192,10 +324,65 @@ internal fun TrackerRootChrome(selected: TrackerTab?,onSelect: (TrackerTab) -> U
     }
 }
 
-@Composable private fun RootHeader(tab: TrackerTab,onAdd: () -> Unit,enabled: Boolean) {
-    Surface(color = TrackerDesign.colors.background.copy(alpha = TrackerChrome.headerAlpha),tonalElevation = 0.dp,
-        modifier = Modifier.testTag("root_header").then(if(!enabled) Modifier.clearAndSetSemantics {} else Modifier)) {
-        if(tab == TrackerTab.Subscriptions) com.glebskorobogatov.subscriptiontracker.ui.subscriptions.SubscriptionsTopBar(onAdd,enabled)
-        else TrackerPageHeader(title = androidx.compose.ui.res.stringResource(tab.label))
+private fun Modifier.scrollEdgeFade(background: Color, amount: () -> Float) = drawWithCache {
+    val depth = TrackerChrome.edgeFadeDepth.toPx().coerceAtMost(size.height / 2f)
+    val top = Brush.verticalGradient(listOf(background, background.copy(alpha = 0f)), endY = depth)
+    val bottom = Brush.verticalGradient(listOf(background.copy(alpha = 0f), background),
+        startY = size.height - depth, endY = size.height)
+    onDrawWithContent {
+        drawContent()
+        val alpha = amount()
+        if (alpha > 0f && depth > 0f) {
+            drawRect(top, size = Size(size.width, depth), alpha = alpha)
+            drawRect(bottom, topLeft = Offset(0f, size.height - depth), size = Size(size.width, depth), alpha = alpha)
+        }
+    }
+}
+
+@Composable
+private fun RootHeader(tab: TrackerTab, onAdd: () -> Unit, duration: Int) {
+    val colors = TrackerDesign.colors
+    val minimum = TrackerDimensions.minimumTouchTarget
+    val sidePadding = trackerPageHorizontalPadding()
+    val gap = TrackerDimensions.itemSpacing
+    val showAction = tab == TrackerTab.Subscriptions
+    Box(Modifier.fillMaxWidth().padding(horizontal = sidePadding, vertical = TrackerDimensions.navigationGap)) {
+        Surface(
+            Modifier.padding(end = if (showAction || duration > 0) minimum + gap else 0.dp)
+                .align(Alignment.TopStart).testTag("root_header"),
+            shape = TrackerShapes.capsule,
+            color = colors.surface,
+            border = BorderStroke(TrackerDimensions.outlineWidth, colors.divider),
+        ) {
+            val label = stringResource(tab.label)
+            val title: @Composable (String) -> Unit = {
+                Box(Modifier.heightIn(min = minimum).padding(horizontal = 16.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.CenterStart) {
+                    Text(it, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+                }
+            }
+            if (duration > 0) {
+                AnimatedContent(label, transitionSpec = {
+                    (fadeIn(tween(duration / 2, delayMillis = duration / 2)) togetherWith
+                        fadeOut(tween(duration / 2))).using(SizeTransform(clip = true))
+                }, label = "root title") { title(it) }
+            } else title(label)
+        }
+        val action: @Composable () -> Unit = {
+            Surface(
+                shape = TrackerShapes.capsule, color = colors.surface,
+                border = BorderStroke(TrackerDimensions.outlineWidth, colors.divider),
+            ) {
+                IconButton(onClick = onAdd, enabled = showAction, modifier = Modifier.size(minimum).testTag("root_action")) {
+                    Icon(Icons.Default.Add, stringResource(R.string.add_subscription), tint = colors.textPrimary)
+                }
+            }
+        }
+        if (duration > 0) {
+            AnimatedVisibility(showAction, Modifier.align(Alignment.TopEnd), enter = fadeIn(tween(duration)),
+                exit = fadeOut(tween(duration))) { action() }
+        } else if (showAction) {
+            Box(Modifier.align(Alignment.TopEnd)) { action() }
+        }
     }
 }

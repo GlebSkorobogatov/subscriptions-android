@@ -59,9 +59,10 @@ object TrackerDimensions {
     // Reference, never a fixed row height. Rows grow with text and accessibility settings.
     val rowStepReference = 98.dp
     fun horizontalPadding(width: androidx.compose.ui.unit.Dp) = if(width < 360.dp) compactScreenPadding else screenPadding
-    val navigationHeight = 60.dp
+    val navigationHeight = 58.dp
+    val navigationIconSize = 28.dp
     val navigationGap = 12.dp
-    val navigationMaxWidth = 204.dp
+    val navigationMaxWidth = 256.dp
     const val navigationAnimationMillis = TrackerMotion.transitionMillis
 }
 
@@ -99,6 +100,7 @@ val TrackerMoneyStyle = TrackerTypography.displaySmall.copy(fontFeatureSettings 
 object TrackerMotion {
     const val transitionMillis = 220
     const val chartMillis = 300
+    const val pagerStiffness = 420f
     fun durationMillis(animationsEnabled: Boolean, systemScale: Float,
         animatedMillis: Int = transitionMillis): Int =
         if (!animationsEnabled || !systemScale.isFinite() || systemScale <= 0f) 0 else animatedMillis
