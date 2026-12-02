@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="details_expected_payment">Ожидаемый платёж</string>
+    <string name="details_current_period">Текущий период</string>
+    <string name="details_period_unknown">Срок периода неизвестен</string>
+    <string name="details_period_ended">Период завершён</string>
+</resources>
