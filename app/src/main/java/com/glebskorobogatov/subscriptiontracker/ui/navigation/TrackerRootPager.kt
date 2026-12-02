@@ -44,7 +44,8 @@ internal fun TrackerRootPager(
 
     // Route changes from system Back, restored navigation or an external request are authoritative.
     LaunchedEffect(route) {
-        if (pager.settledPage != route.ordinal) {
+        val restoredBetweenPages = !pager.isScrollInProgress && pager.currentPageOffsetFraction != 0f
+        if (pager.settledPage != route.ordinal || restoredBetweenPages) {
             selectionJob?.cancel()
             pager.scrollToPage(route.ordinal)
         }

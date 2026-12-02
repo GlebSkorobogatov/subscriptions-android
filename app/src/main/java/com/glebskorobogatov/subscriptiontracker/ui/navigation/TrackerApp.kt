@@ -230,6 +230,7 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
     CompositionLocalProvider(LocalSubscriptionAssets provides owner) {
         ProvideTrackerMotion(animationsEnabled) {
             val duration = trackerMotionDuration()
+            val detailsDuration by rememberUpdatedState(duration)
             val enter = if (duration == 0) EnterTransition.None else fadeIn(tween(duration))
             val exit = if (duration == 0) ExitTransition.None else fadeOut(tween(duration))
             Scaffold(contentWindowInsets = if(root != null) WindowInsets(0,0,0,0) else WindowInsets.safeDrawing,
@@ -239,53 +240,6 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
                     else if(archive) TrackerPageHeader(stringResource(R.string.archive),onBack = { nav.popBackStack() })
                 }) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                    NavHost(nav, startDestination = Subscriptions, modifier = Modifier.fillMaxSize(),
-                        enterTransition = { enter }, exitTransition = { exit },
-                        popEnterTransition = { enter }, popExitTransition = { exit }) {
-                        // These destinations retain their typed routes for Back, restoration and leaf links.
-                        // Their UI lives in the same Pager so switching roots never replaces it.
-                        composable<Subscriptions> {}
-                        composable<Finance> {}
-                        composable<Settings> {}
-                        composable<SubscriptionEditor> { backEntry ->
-                            val id = backEntry.toRoute<SubscriptionEditor>().subscriptionId?.let(UUID::fromString)
-                            val model: com.glebskorobogatov.subscriptiontracker.ui.editor.EditorViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
-                                viewModelStoreOwner = backEntry,factory = viewModelFactory { initializer {
-                                    com.glebskorobogatov.subscriptiontracker.ui.editor.EditorViewModel(createSavedStateHandle(),owner,id)
-                                } })
-                            com.glebskorobogatov.subscriptiontracker.ui.editor.EditorScreen(model,exitRequest,userBackRequest,
-                                liveNotificationSequence = notificationState?.navigation?.sequence,
-                                boundExitSequence = exitBinding.sequence,
-                                onSaved = {
-                                    savedFeedback = Any()
-                                    notifications?.afterSaved(it)
-                                },
-                                onExitArmed = { live -> exitBinding = exitBinding.arm(live) },
-                                onExitCancelled = {
-                                    exitBinding.sequence?.let { notifications?.consumed(it) }
-                                    exitBinding = exitBinding.finish()
-                                },
-                                onExitAbandoned = { exitBinding = exitBinding.finish() }) { nav.popBackStack() }
-                        }
-                        composable<SubscriptionDetails> { backEntry ->
-                            val id = UUID.fromString(backEntry.toRoute<SubscriptionDetails>().subscriptionId)
-                            DetailsScreen(detailsModel(backEntry), id, 0,
-                                onBack = { leaveDetails(backEntry) },
-                                onEdit = {
-                                    if (nav.currentBackStackEntry === backEntry) nav.navigate(SubscriptionEditor(id.toString()))
-                                },
-                                onDeleted = { leaveDetails(backEntry) },
-                                onArchived = { leaveDetails(backEntry) },
-                                saveFeedback = saveMessage.takeIf { backEntry === entry })
-                        }
-                        composable<Archive> { backEntry ->
-                            val model: com.glebskorobogatov.subscriptiontracker.ui.archive.ArchiveViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
-                                viewModelStoreOwner = backEntry,factory = viewModelFactory { initializer {
-                                    com.glebskorobogatov.subscriptiontracker.ui.archive.ArchiveViewModel(owner)
-                                } })
-                            ArchiveScreen(model) { nav.navigate(SubscriptionDetails(it.toString())) { launchSingleTop = true } }
-                        }
-                    }
                     if (root != null) {
                         rootStateHolder.SaveableStateProvider("root pager") {
                             TrackerRootPager(root, onSettled = { tab ->
@@ -319,6 +273,64 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
                                     )
                                 }
                             }
+                        }
+                    }
+                    NavHost(nav, startDestination = Subscriptions, modifier = Modifier.fillMaxSize(),
+                        enterTransition = { enter }, exitTransition = { exit },
+                        popEnterTransition = { enter }, popExitTransition = { exit }) {
+                        // These destinations retain their typed routes for Back, restoration and leaf links.
+                        // Their UI lives in the same Pager so switching roots never replaces it.
+                        composable<Subscriptions> {}
+                        composable<Finance> {}
+                        composable<Settings> {}
+                        composable<SubscriptionEditor> { backEntry ->
+                            val id = backEntry.toRoute<SubscriptionEditor>().subscriptionId?.let(UUID::fromString)
+                            val model: com.glebskorobogatov.subscriptiontracker.ui.editor.EditorViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
+                                viewModelStoreOwner = backEntry,factory = viewModelFactory { initializer {
+                                    com.glebskorobogatov.subscriptiontracker.ui.editor.EditorViewModel(createSavedStateHandle(),owner,id)
+                                } })
+                            com.glebskorobogatov.subscriptiontracker.ui.editor.EditorScreen(model,exitRequest,userBackRequest,
+                                liveNotificationSequence = notificationState?.navigation?.sequence,
+                                boundExitSequence = exitBinding.sequence,
+                                onSaved = {
+                                    savedFeedback = Any()
+                                    notifications?.afterSaved(it)
+                                },
+                                onExitArmed = { live -> exitBinding = exitBinding.arm(live) },
+                                onExitCancelled = {
+                                    exitBinding.sequence?.let { notifications?.consumed(it) }
+                                    exitBinding = exitBinding.finish()
+                                },
+                                onExitAbandoned = { exitBinding = exitBinding.finish() }) { nav.popBackStack() }
+                        }
+                        composable<SubscriptionDetails>(
+                            enterTransition = {
+                                if (initialState.destination.hasRoute<Subscriptions>()) {
+                                    subscriptionDetailsEnter(detailsDuration)
+                                } else null
+                            },
+                            popExitTransition = {
+                                if (targetState.destination.hasRoute<Subscriptions>()) {
+                                    subscriptionDetailsExit(detailsDuration)
+                                } else null
+                            },
+                        ) { backEntry ->
+                            val id = UUID.fromString(backEntry.toRoute<SubscriptionDetails>().subscriptionId)
+                            DetailsScreen(detailsModel(backEntry), id, 0,
+                                onBack = { leaveDetails(backEntry) },
+                                onEdit = {
+                                    if (nav.currentBackStackEntry === backEntry) nav.navigate(SubscriptionEditor(id.toString()))
+                                },
+                                onDeleted = { leaveDetails(backEntry) },
+                                onArchived = { leaveDetails(backEntry) },
+                                saveFeedback = saveMessage.takeIf { backEntry === entry })
+                        }
+                        composable<Archive> { backEntry ->
+                            val model: com.glebskorobogatov.subscriptiontracker.ui.archive.ArchiveViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
+                                viewModelStoreOwner = backEntry,factory = viewModelFactory { initializer {
+                                    com.glebskorobogatov.subscriptiontracker.ui.archive.ArchiveViewModel(owner)
+                                } })
+                            ArchiveScreen(model) { nav.navigate(SubscriptionDetails(it.toString())) { launchSingleTop = true } }
                         }
                     }
                     // Leaf Back remains owned by its destination.

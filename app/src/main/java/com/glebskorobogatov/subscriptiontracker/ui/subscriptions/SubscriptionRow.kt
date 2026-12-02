@@ -1,7 +1,12 @@
 package com.glebskorobogatov.subscriptiontracker.ui.subscriptions
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -11,6 +16,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -24,14 +30,22 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 
-@Composable internal fun SubscriptionRow(model: SubscriptionCardModel,onOpen: (UUID) -> Unit) {
+@Composable internal fun SubscriptionRow(model: SubscriptionCardModel, onOpen: (UUID) -> Unit, animationsEnabled: Boolean) {
     val cancelled = model.status == SubscriptionState.CANCELLED
     val foreground = if(cancelled) TrackerDesign.colors.textSecondary else TrackerDesign.colors.textPrimary
     val activeStatus = stringResource(R.string.details_active)
     val statusWithoutIndicator = !cancelled && periodTone(model.remainingFraction,model.remainingDays,model.status) == PeriodTone.HIDDEN
+    val interaction = remember { MutableInteractionSource() }
+    val liftModifier = if (animationsEnabled) {
+        val pressed by interaction.collectIsPressedAsState()
+        val lift by animateDpAsState(if (pressed) (-2).dp else 0.dp, tween(100), label = "subscription press lift")
+        Modifier.offset { IntOffset(0, lift.roundToPx()) }
+    } else Modifier
     Row(Modifier.fillMaxWidth().heightIn(min = TrackerDimensions.minimumTouchTarget).testTag("subscription_${model.id}")
-        .clickable(role = Role.Button,onClickLabel = stringResource(R.string.open_subscription_details)) { onOpen(model.id) }
-        .padding(vertical = 16.dp),horizontalArrangement = Arrangement.spacedBy(12.dp),verticalAlignment = Alignment.Top) {
+        .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button,
+            onClickLabel = stringResource(R.string.open_subscription_details)) { onOpen(model.id) }
+        .then(liftModifier).padding(vertical = TrackerDimensions.itemSpacing),
+        horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing), verticalAlignment = Alignment.Top) {
         Box(Modifier.size(TrackerDimensions.logoSize).testTag("subscription_icon_${model.id}")) {
             SubscriptionImage(model.name,model.logoAssetId,catalogId = model.catalogLogoId)
         }

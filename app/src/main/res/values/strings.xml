@@ -13,7 +13,7 @@
     <string name="editor_loading">Загружаем форму подписки…</string>
     <string name="details_loading">Загружаем сведения о подписке…</string>
     <string name="subscriptions_empty">Подписок пока нет</string>
-    <string name="subscriptions_empty_explanation">Добавьте подписку, чтобы видеть сроки продления и ожидаемые расходы.</string>
+    <string name="subscriptions_empty_explanation">Все ваши подписки в одном месте</string>
     <string name="subscriptions_only_archive">Действующих подписок нет. Сохранённые записи доступны в архиве через настройки.</string>
     <string name="add_first_subscription">Добавить подписку</string>
     <string name="add_subscription">Добавить подписку</string>
