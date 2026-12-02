@@ -2,34 +2,39 @@ package com.glebskorobogatov.subscriptiontracker.ui.finance
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.data.room.SubscriptionEntity
 import com.glebskorobogatov.subscriptiontracker.data.settings.CostRankingPeriod
 import com.glebskorobogatov.subscriptiontracker.domain.forecast.ExactKopecks
+import com.glebskorobogatov.subscriptiontracker.domain.forecast.NormalizedAmounts
 import com.glebskorobogatov.subscriptiontracker.domain.forecast.NormalizedSubscriptionCost
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
 import java.math.BigDecimal
 import java.math.MathContext
+import java.math.RoundingMode
+import java.text.NumberFormat
+import java.util.Locale
 
-/** Convert only the bounded ratio to a layout fraction, even for very large rational terms. */
-internal fun rankingBarFraction(amount: ExactKopecks, largest: ExactKopecks): Float {
-    if (largest.numerator.signum() == 0) return 0f
-    val numerator = amount.numerator * largest.denominator
-    val denominator = largest.numerator * amount.denominator
-    return BigDecimal(numerator).divide(BigDecimal(denominator), MathContext.DECIMAL64).toFloat()
+/** Divide the exact amounts before converting the resulting share for rendering. */
+internal fun rankingShare(amount: ExactKopecks, total: ExactKopecks): BigDecimal? {
+    if (total.numerator.signum() == 0) return null
+    val numerator = amount.numerator * total.denominator
+    val denominator = total.numerator * amount.denominator
+    return BigDecimal(numerator).divide(BigDecimal(denominator), MathContext.DECIMAL128)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CostRankingHeading(
     period: CostRankingPeriod,
@@ -41,17 +46,16 @@ internal fun CostRankingHeading(
 ) {
     Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FinanceHeading(stringResource(R.string.finance_ranking_title), Modifier.testTag("finance_ranking_heading"))
-        FlowRow(
-            Modifier.fillMaxWidth().selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            CostRankingPeriod.entries.forEach { option ->
-                val label = if (option == CostRankingPeriod.MONTH) R.string.finance_ranking_month else R.string.finance_ranking_year
-                TrackerSelectedCapsule(stringResource(label), option == period, { onPeriod(option) },
-                    Modifier.testTag("finance_ranking_period_${option.name}"), enabled = enabled)
-            }
-        }
+        val options = CostRankingPeriod.entries
+        FinancePeriodSelector(
+            labels = options.map { option ->
+                stringResource(if (option == CostRankingPeriod.MONTH) R.string.finance_ranking_month else R.string.finance_ranking_year)
+            },
+            selectedIndex = options.indexOf(period),
+            tag = { "finance_ranking_period_${options[it].name}" },
+            onSelect = { onPeriod(options[it]) },
+            enabled = enabled,
+        )
         if (writeError) {
             TrackerError(
                 stringResource(R.string.finance_ranking_write_error),
@@ -68,27 +72,68 @@ internal fun CostRankingHeading(
 @Composable
 internal fun CostRankingRow(
     entry: NormalizedSubscriptionCost,
-    largestAnnual: ExactKopecks,
+    total: NormalizedAmounts,
     row: SubscriptionEntity?,
     period: CostRankingPeriod,
 ) {
     val amount = entry.amounts
-    // Monthly and annual ratios are identical: both terms would be divided by 12.
-    val fraction = remember(amount.exactAnnual, largestAnnual) { rankingBarFraction(amount.exactAnnual, largestAnnual) }
+    val monthly = period == CostRankingPeriod.MONTH
+    val share = remember(amount, total, monthly) {
+        if (monthly) rankingShare(amount.exactMonthly, total.exactMonthly)
+        else rankingShare(amount.exactAnnual, total.exactAnnual)
+    }
+    val fraction = share?.toFloat()?.coerceIn(0f, 1f) ?: 0f
+    val formatter = remember {
+        NumberFormat.getPercentInstance(Locale.forLanguageTag("ru")).apply {
+            maximumFractionDigits = 1
+            roundingMode = RoundingMode.HALF_UP
+        }
+    }
+    val minimumDisplayedShare = remember { BigDecimal("0.001") }
+    val percent = when {
+        share == null -> stringResource(R.string.finance_ranking_share_unavailable)
+        share.signum() > 0 && share < minimumDisplayedShare -> stringResource(
+            R.string.finance_ranking_less_than, formatter.format(minimumDisplayedShare),
+        )
+        else -> formatter.format(share)
+    }
     Column(
         Modifier.fillMaxWidth().testTag("finance_ranking_${entry.subscriptionId}").padding(vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        FinanceValueLine(
-            if (period == CostRankingPeriod.MONTH) amount.monthlyMinor else amount.annualMinor,
-            amountModifier = Modifier.testTag("finance_ranking_amount_${entry.subscriptionId}"),
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Text(row?.name ?: stringResource(R.string.finance_missing_name), style = MaterialTheme.typography.titleSmall)
-            row?.accountLabel?.takeIf(String::isNotBlank)?.let { Text(it, color = TrackerDesign.colors.textSecondary) }
+            FinanceSubscriptionLogo(row, 32.dp)
+            Box(Modifier.weight(1f)) {
+                FinanceValueLine(
+                    if (monthly) amount.monthlyMinor else amount.annualMinor,
+                    amountModifier = Modifier.testTag("finance_ranking_amount_${entry.subscriptionId}"),
+                ) {
+                    FinanceSubscriptionLabel(row)
+                }
+            }
         }
-        Box(Modifier.fillMaxWidth().height(6.dp).clip(TrackerShapes.capsule).background(TrackerDesign.colors.surfaceSubtle)) {
-            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().clip(TrackerShapes.capsule)
-                .background(TrackerDesign.colors.textSecondary).testTag("finance_ranking_bar_${entry.subscriptionId}"))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f).height(6.dp).clip(TrackerShapes.capsule).background(TrackerDesign.colors.surfaceSubtle)) {
+                Box(
+                    Modifier.fillMaxWidth(fraction).fillMaxHeight().clip(TrackerShapes.capsule)
+                        .background(TrackerDesign.colors.textSecondary)
+                        .testTag("finance_ranking_bar_${entry.subscriptionId}"),
+                )
+            }
+            Text(
+                percent,
+                Modifier.width(58.dp * LocalDensity.current.fontScale.coerceAtLeast(1f))
+                    .testTag("finance_ranking_percent_${entry.subscriptionId}"),
+                style = MaterialTheme.typography.labelMedium,
+                color = TrackerDesign.colors.textSecondary,
+                textAlign = TextAlign.End,
+            )
         }
     }
 }

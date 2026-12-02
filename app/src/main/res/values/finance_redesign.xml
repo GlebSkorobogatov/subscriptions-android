@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="finance_calculation_details">Как рассчитаны суммы</string>
+    <string name="finance_calculation_window">Прогноз учитывает ожидаемые платежи активных подписок с сегодняшнего дня до даты через 30 дней включительно.</string>
+    <string name="finance_calculation_year">Годовая оценка пересчитывает цену тарифа на 365 дней, 12 месяцев или один год. Для недельного тарифа период переводится в дни. Месячная оценка равна одной двенадцатой годовой.</string>
+    <string name="finance_expected_expenses">Ожидаемые расходы</string>
+    <string name="finance_period_three_months">3 месяца</string>
+    <string name="finance_period_six_months">6 месяцев</string>
+    <string name="finance_period_twelve_months">12 месяцев</string>
+    <string name="finance_ranking_less_than">&lt; %1$s</string>
+    <string name="finance_ranking_share_unavailable">—</string>
+</resources>

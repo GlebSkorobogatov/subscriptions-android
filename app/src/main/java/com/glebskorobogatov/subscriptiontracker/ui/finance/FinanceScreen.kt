@@ -5,10 +5,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -16,9 +20,11 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glebskorobogatov.subscriptiontracker.R
+import com.glebskorobogatov.subscriptiontracker.data.room.SubscriptionEntity
 import com.glebskorobogatov.subscriptiontracker.data.settings.CostRankingPeriod
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
 import com.glebskorobogatov.subscriptiontracker.ui.settings.SettingsPhase
@@ -28,6 +34,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private const val RankingHeadingKey = "ranking_heading"
+private val ForecastMonthCounts = listOf(3, 6, 12)
 
 @Composable
 fun FinanceScreen(model: FinanceViewModel, settingsModel: SettingsViewModel) {
@@ -68,6 +75,7 @@ internal fun FinancePane(
 ) {
     val list = rememberLazyListState()
     val chart = rememberCalendarChartState()
+    var monthCount by rememberSaveable { mutableIntStateOf(ForecastMonthCounts.last()) }
     BindRootList(TrackerTab.Finance, list, canHide = state.phase == FinancePhase.Content)
     KeepRankingHeadingAboveIsland(list)
     val chrome = LocalRootContentPadding.current
@@ -87,7 +95,7 @@ internal fun FinancePane(
                 start = trackerPageHorizontalPadding(), end = trackerPageHorizontalPadding(),
                 top = chrome.calculateTopPadding() + 12.dp, bottom = chrome.calculateBottomPadding() + 12.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
         ) {
             when (state.phase) {
                 FinancePhase.Loading -> item { TrackerLoading(stringResource(R.string.finance_loading)) }
@@ -97,14 +105,7 @@ internal fun FinancePane(
                 FinancePhase.Empty, FinancePhase.Content -> {
                     if (forecast != null && normalized != null) {
                         item(key = "finance_summary") {
-                            TrackerSummaryCard(Modifier.fillMaxWidth().testTag("finance_summary")) {
-                                Text(stringResource(R.string.forecast_30_days), style = MaterialTheme.typography.titleSmall)
-                                TrackerMoney(forecast.next30Days.totalMinor, Modifier.testTag("finance_30_total"))
-                                Text(stringResource(R.string.finance_annual_estimate), style = MaterialTheme.typography.titleSmall)
-                                TrackerMoney(normalized.total.annualMinor, Modifier.testTag("finance_total"))
-                                Text(stringResource(R.string.finance_explanation), style = MaterialTheme.typography.bodySmall,
-                                    color = TrackerDesign.colors.textSecondary)
-                            }
+                            FinanceSummary(forecast.next30Days.totalMinor, normalized.total.annualMinor)
                         }
                     }
                     if (state.phase == FinancePhase.Empty) item(key = "active_empty") {
@@ -112,58 +113,79 @@ internal fun FinancePane(
                         Text(stringResource(R.string.finance_empty_explanation), color = TrackerDesign.colors.textSecondary)
                     }
                     if (forecast != null && normalized != null) {
+                        val firstMonth = YearMonth.from(forecast.fromInclusive)
+                        val selectedMonth = (state.month?.takeIf { it < firstMonth.plusMonths(monthCount.toLong()) }
+                            ?.let(forecast.months::get)) ?: forecast.months.getValue(firstMonth)
                         item(key = "calendar_heading") {
-                            FinanceHeading(stringResource(R.string.finance_months))
+                            FinanceHeading(stringResource(R.string.finance_months), Modifier.padding(top = 12.dp))
                             if (state.phase == FinancePhase.Content && forecast.charges.isEmpty()) {
                                 Text(stringResource(R.string.finance_calendar_empty), Modifier.testTag("finance_calendar_empty"),
                                     color = TrackerDesign.colors.textSecondary)
                             }
+                            FinancePeriodSelector(
+                                listOf(
+                                    stringResource(R.string.finance_period_three_months),
+                                    stringResource(R.string.finance_period_six_months),
+                                    stringResource(R.string.finance_period_twelve_months),
+                                ),
+                                ForecastMonthCounts.indexOf(monthCount),
+                                tag = { "finance_horizon_${ForecastMonthCounts[it]}" },
+                                onSelect = { index ->
+                                    val count = ForecastMonthCounts[index]
+                                    monthCount = count
+                                    if (selectedMonth.month >= firstMonth.plusMonths(count.toLong())) onMonth(firstMonth)
+                                },
+                            )
+                        }
+                        item(key = "month_selected_summary") {
+                            FinanceValueLine(
+                                selectedMonth.totalMinor,
+                                amountModifier = Modifier.testTag("finance_selected_total"),
+                            ) {
+                                Text(
+                                    selectedMonth.month.format(monthFormat),
+                                    style = MaterialTheme.typography.titleMedium,
+                                )
+                            }
                         }
                         item(key = "monthly_chart") {
-                            MonthlyForecastChart(forecast.months, state.month, chart, onMonth)
+                            MonthlyForecastChart(
+                                forecast.months, selectedMonth.month, chart, monthCount, onMonth,
+                            )
                         }
-                        val selectedMonth = forecast.months[state.month] ?: forecast.months.values.first()
                         item(key = "month_details_heading") {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                FinanceHeading(
-                                    stringResource(R.string.finance_month_details, selectedMonth.month.format(monthFormat)),
-                                    Modifier.testTag("finance_details_heading")
-                                )
-                                TrackerMoney(selectedMonth.totalMinor, Modifier.testTag("finance_selected_total"),
-                                    style = MaterialTheme.typography.titleLarge)
-                            }
+                            FinanceHeading(
+                                stringResource(R.string.finance_month_details, selectedMonth.month.format(monthFormat)),
+                                Modifier.testTag("finance_details_heading").padding(top = 12.dp),
+                            )
                         }
                         if (selectedMonth.charges.isEmpty()) item(key = "month_empty") {
                             Text(stringResource(R.string.finance_month_empty), Modifier.testTag("finance_month_empty"),
                                 color = TrackerDesign.colors.textSecondary)
                         }
-                        items(selectedMonth.charges, key = { "charge_${it.subscriptionId}_${it.dueDate}" }) { charge ->
-                            val row = rowsById[charge.subscriptionId.value]
-                            FinanceValueLine(
-                                charge.amountMinor,
-                                modifier = Modifier.testTag("finance_charge_${charge.subscriptionId}_${charge.dueDate}")
-                                    .padding(vertical = 8.dp),
-                            ) {
-                                Text(stringResource(R.string.finance_expected_date, charge.dueDate.format(dateFormat)),
-                                    color = TrackerDesign.colors.textSecondary)
-                                Text(row?.name ?: stringResource(R.string.finance_missing_name), style = MaterialTheme.typography.titleSmall)
-                                row?.accountLabel?.takeIf(String::isNotBlank)?.let {
-                                    Text(it, color = TrackerDesign.colors.textSecondary)
-                                }
-                            }
-                            HorizontalDivider(color = TrackerDesign.colors.divider)
+                        itemsIndexed(
+                            selectedMonth.charges,
+                            key = { _, charge -> "charge_${charge.subscriptionId}_${charge.dueDate}" },
+                        ) { index, charge ->
+                            FinanceTimelineRow(
+                                row = rowsById[charge.subscriptionId.value],
+                                amountMinor = charge.amountMinor,
+                                dueDate = charge.dueDate.format(dateFormat),
+                                previous = index > 0,
+                                next = index < selectedMonth.charges.lastIndex,
+                                modifier = Modifier.testTag("finance_charge_${charge.subscriptionId}_${charge.dueDate}"),
+                            )
                         }
                         item(key = RankingHeadingKey) {
                             CostRankingHeading(period, onPeriod, periodEnabled, periodWriteError, onRetryPeriod, onReloadPeriod)
                         }
                         val ranking = normalized.ranked
-                        val largest = ranking.firstOrNull()?.amounts?.exactAnnual
-                        if (largest == null) item(key = "ranking_empty") {
+                        if (ranking.isEmpty()) item(key = "ranking_empty") {
                             Text(stringResource(R.string.finance_ranking_empty), Modifier.testTag("finance_ranking_empty"),
                                 color = TrackerDesign.colors.textSecondary)
                         } else items(ranking, key = { "ranking_${it.subscriptionId}" }) { entry ->
                             val row = rowsById[entry.subscriptionId.value]
-                            CostRankingRow(entry, largest, row, period)
+                            CostRankingRow(entry, normalized.total, row, period)
                         }
                     }
                 }
@@ -194,6 +216,67 @@ private fun KeepRankingHeadingAboveIsland(list: LazyListState) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun FinanceTimelineRow(
+    row: SubscriptionEntity?,
+    amountMinor: Long,
+    dueDate: String,
+    previous: Boolean,
+    next: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val lineColor = TrackerDesign.colors.divider
+    val logoSize = 32.dp
+    val verticalPadding = 4.dp
+    Row(
+        modifier.fillMaxWidth().drawBehind {
+            val centerX = logoSize.toPx() / 2f
+            val centerY = verticalPadding.toPx() + centerX
+            val halfGap = TrackerDimensions.itemSpacing.toPx() / 2f
+            val from = if (previous) -halfGap else centerY
+            val to = if (next) size.height + halfGap else centerY
+            if (from != to) drawLine(
+                color = lineColor,
+                start = Offset(centerX, from),
+                end = Offset(centerX, to),
+                strokeWidth = TrackerDimensions.outlineWidth.toPx(),
+            )
+        }.padding(vertical = verticalPadding),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        FinanceSubscriptionLogo(row, logoSize)
+        Box(Modifier.weight(1f)) {
+            FinanceValueLine(amountMinor) {
+                Text(
+                    stringResource(R.string.finance_expected_date, dueDate),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TrackerDesign.colors.textSecondary,
+                )
+                FinanceSubscriptionLabel(row)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FinanceSubscriptionLogo(row: SubscriptionEntity?, size: Dp) {
+    SubscriptionImage(
+        row?.name ?: stringResource(R.string.finance_missing_name),
+        row?.logoAssetId,
+        size = size,
+        catalogId = row?.catalogLogoId,
+    )
+}
+
+@Composable
+internal fun FinanceSubscriptionLabel(row: SubscriptionEntity?) {
+    Text(row?.name ?: stringResource(R.string.finance_missing_name), style = MaterialTheme.typography.titleSmall)
+    row?.accountLabel?.takeIf(String::isNotBlank)?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = TrackerDesign.colors.textSecondary)
     }
 }
 
