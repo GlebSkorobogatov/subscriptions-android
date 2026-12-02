@@ -8,7 +8,7 @@ import org.junit.Test
 
 class DetailsUiTest {
     @get:Rule val compose = createAndroidComposeRule<IsolatedMainActivity>()
-    private fun createAndOpen(periodStart: Boolean = false) {
+    private fun createAndOpen(periodStart: Boolean = false, diagnosticName: String? = null) {
         compose.waitUntil(5000) { compose.onAllNodesWithText("Добавить подписку").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Добавить подписку").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
@@ -18,8 +18,13 @@ class DetailsUiTest {
             compose.onNodeWithText("Дополнительно").performScrollTo().performClick()
             compose.onNodeWithTag("field_start").performScrollTo().performTextInput(java.time.LocalDate.now().minusDays(1).toString())
         }
-        compose.onNodeWithText("Сохранить").performScrollToIfScrollable().performClick()
-        compose.waitUntil(5000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
+        val save = compose.onNodeWithText("Сохранить").performScrollToIfScrollable()
+        if (diagnosticName == null) {
+            save.performClick()
+            compose.waitUntil(5000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
+        } else {
+            compose.saveWithDiagnostics(diagnosticName, "Сервис D03", 5000, save)
+        }
         compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText("Сервис D03"))
         compose.onNodeWithText("Сервис D03").performClick()
         compose.openDetailsManagement()
@@ -29,7 +34,7 @@ class DetailsUiTest {
         compose.waitUntil(5000) { compose.onAllNodesWithText("Подтвердить").fetchSemanticsNodes().isEmpty() }
     }
     @Test fun detailsShowRealFieldsWithEditAndWithoutPaymentOrHistoryActions() {
-        createAndOpen()
+        createAndOpen(diagnosticName = "DetailsUiTest.detailsShowRealFieldsWithEditAndWithoutPaymentOrHistoryActions")
         compose.onNodeWithText("Подтвердить оплату").assertDoesNotExist()
         compose.onNodeWithText("История платежей и возвратов").assertDoesNotExist()
         compose.onNodeWithText("499 ₽").assertExists()
@@ -50,13 +55,15 @@ class DetailsUiTest {
         compose.onNodeWithTag("tab_subscriptions").assertIsSelected()
         compose.onNodeWithText("Подписок пока нет").assertIsDisplayed()
     }
-    @Test fun archiveProvidesMinimalPathBackToDetailsAndReactivation() {
+    @Test fun archiveProvidesMinimalPathBackToDetailsAndReactivation() = compose.archiveNavigationDiagnostics(
+        "DetailsUiTest.archiveProvidesMinimalPathBackToDetailsAndReactivation",
+    ).runWithFailureCapture("archive") {
         createAndOpen()
         compose.onNodeWithText("Архивировать").performClick()
         confirm()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("subscriptions_screen").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Сервис D03").assertDoesNotExist()
-        compose.openArchive()
+        compose.openArchive(this)
         compose.waitUntil(5000) { compose.onAllNodesWithText("Сервис D03").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Сервис D03").performScrollTo().performClick()
         compose.onNodeWithText("Восстановить").assertHasClickAction().performClick()

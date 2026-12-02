@@ -67,9 +67,18 @@ class ArchiveSettingsUiTest {
         compose.onNodeWithTag("settings_screen").assertExists()
         compose.onNodeWithTag("tab_settings").assertIsSelected()
     }
-    @Test fun archiveReactivationPreservesUuidAndUpdatesActiveForecast() {
+    @Test fun archiveReactivationPreservesUuidAndUpdatesActiveForecast() = NavigationDiagnostics(
+        compose,
+        "ArchiveSettingsUiTest.archiveReactivationPreservesUuidAndUpdatesActiveForecast",
+        probeTags = setOf(
+            "tab_settings", "settings_screen", "settings_archive", "bottom_navigation",
+            "archive_screen", "editor_save_feedback",
+        ),
+        probeTexts = setOf("Архив"),
+    ).runWithFailureCapture("archive") {
         createAndOpen()
-        archiveAndReturn(); compose.openArchive()
+        archiveAndReturn()
+        compose.openArchive(this)
         compose.waitUntil(5000) { compose.onAllNodesWithText("Личный тест").fetchSemanticsNodes().isNotEmpty() }
         val archiveMatcher = SemanticsMatcher("archive UUID card") { it.config.getOrElse(SemanticsProperties.TestTag) { "" }.matches(Regex("archive_[0-9a-f-]{36}")) }
         val tag = compose.onNode(archiveMatcher).fetchSemanticsNode().config[SemanticsProperties.TestTag]
@@ -98,10 +107,12 @@ class ArchiveSettingsUiTest {
         compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_30_total"))
         compose.onNodeWithTag("finance_30_total").assertTextEquals("599 ₽")
     }
-    @Test fun duplicateArchiveNamesKeepAccountLabelsAndIndependentCards() {
+    @Test fun duplicateArchiveNamesKeepAccountLabelsAndIndependentCards() = compose.archiveNavigationDiagnostics(
+        "ArchiveSettingsUiTest.duplicateArchiveNamesKeepAccountLabelsAndIndependentCards",
+    ).runWithFailureCapture("archive") {
         createAndOpen("Личный тест"); archiveAndReturn()
         createAndOpen("Семейный тест"); archiveAndReturn()
-        compose.openArchive()
+        compose.openArchive(this)
         compose.waitUntil(5000) { compose.onAllNodesWithText("Семейный тест").fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithText("Архив D05").assertCountEquals(2)
         compose.onNodeWithText("Личный тест").assertExists(); compose.onNodeWithText("Семейный тест").assertExists()

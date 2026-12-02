@@ -176,12 +176,38 @@ class ArchiveSettingsRedesignUiTest {
     }
     @Test fun aboutShowsVersionAndDataInfoWithoutFakeBackupActionOrIsland() {
         var backs = 0
-        compose.setContent { SettingsDemo(onBack = { backs++ }) }
+        val diagnostics = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let {
+            NavigationDiagnostics(
+                compose, "settings-about", setOf("settings_screen", "settings_version", "bottom_navigation"),
+                setOf("Данные"), artifactGroup = "f8a",
+            )
+        }
+        compose.setContent {
+            Box(Modifier.heightIn(max = 480.dp)) {
+                SettingsDemo(onBack = { backs++ })
+            }
+        }
+        val screen = compose.onNodeWithTag("settings_screen")
+        val navigation = compose.onNodeWithTag("bottom_navigation")
+        navigation.assertIsDisplayed()
+        screen.performTouchInput {
+            swipeUp(startY = height * 0.7f, endY = height * 0.25f, durationMillis = 1_000)
+        }
+        navigation.assertIsNotDisplayed()
+        compose.onNodeWithTag("settings_version").performScrollTo()
+            .assertIsDisplayed().assertTextEquals("Версия 0.1")
         compose.onNodeWithText("Данные").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Подписки, настройки и изображения хранятся на этом устройстве.")
+            .performScrollTo().assertIsDisplayed()
             .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
-        compose.onNodeWithTag("settings_version").performScrollTo().assertTextEquals("Версия 0.1")
-        compose.onNodeWithTag("bottom_navigation").assertIsDisplayed()
+        navigation.assertIsNotDisplayed()
+        diagnostics?.capture("navigation-hidden")
+        screen.performTouchInput {
+            swipeDown(startY = height * 0.25f, endY = height * 0.7f, durationMillis = 1_000)
+        }
+        compose.waitUntil(5_000) { navigation.isDisplayed() }
+        navigation.assertIsDisplayed()
+        diagnostics?.capture("navigation-restored")
         compose.onNodeWithTag("tab_subscriptions").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1,backs) }
     }

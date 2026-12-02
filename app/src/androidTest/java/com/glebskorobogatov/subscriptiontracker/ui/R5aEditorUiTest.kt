@@ -5,12 +5,14 @@ import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.Color
+import android.graphics.Rect
 import android.provider.MediaStore
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -24,9 +26,9 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
+import com.glebskorobogatov.subscriptiontracker.notifications.dismissFirstSaveNotificationExplanationIfPermissionDenied
 import com.glebskorobogatov.subscriptiontracker.ui.design.LocalTrackerAnimations
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerBottomSheet
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme
@@ -37,6 +39,7 @@ import java.io.File
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
+import java.util.regex.Pattern
 import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.*
@@ -63,7 +66,9 @@ class R5aEditorUiTest {
         runCatching { compose.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT } }
     }
 
-    @Test fun createAndEditExistingSubscription() {
+    @Test fun createAndEditExistingSubscription() = compose.editNavigationDiagnostics(
+        "R5aEditorUiTest.createAndEditExistingSubscription",
+    ).runWithFailureCapture("edit") {
         open()
         shot("create-empty")
         compose.onNodeWithTag("editor_icon").assertIsDisplayed()
@@ -78,8 +83,11 @@ class R5aEditorUiTest {
         compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText("Учебный R5a"))
         compose.onNodeWithText("Учебный R5a").performClick()
         compose.onNodeWithText("299,50 ₽").assertExists()
+        awaitDetailsPrimaryReady()
+        capture("edit-before-click")
         compose.onNodeWithText("Редактировать").assertIsDisplayed().performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Редактирование подписки").fetchSemanticsNodes().isNotEmpty() }
+        capture("edit-after-click")
         shot("edit-existing")
         compose.onNodeWithTag("field_name").performTextReplacement("Учебный R5a изменён")
         compose.onNodeWithTag("field_amount").assertTextContains("299,50")
@@ -346,29 +354,40 @@ class R5aEditorUiTest {
     }
 
     @Test fun backClosesTheSheetBeforeTheDraftAndRecreationKeepsIt() {
-        open()
-        compose.onNodeWithTag("field_name").performTextInput("Черновик R5a")
-        compose.onNodeWithTag("editor_choose_catalog").performClick()
-        compose.onNodeWithContentDescription("Назад").performClick()
-        compose.onNodeWithTag("catalog_sheet").assertDoesNotExist()
-        compose.onNodeWithText("Есть несохранённые изменения").assertDoesNotExist()
-        compose.onNodeWithTag("date_picker_date").performScrollTo().performClick()
-        back()
-        compose.onNodeWithTag("editor_date_sheet").assertDoesNotExist()
-        compose.onNodeWithText("Есть несохранённые изменения").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Назад").performClick()
-        compose.onNodeWithText("Есть несохранённые изменения").assertIsDisplayed()
-        shot("unsaved")
-        compose.onNodeWithText("Продолжить редактирование").performClick()
-        compose.onNodeWithTag("field_name").assertTextContains("Черновик R5a")
-        compose.onNodeWithTag("editor_extra").performScrollTo().performClick()
-        compose.onNodeWithTag("field_anchorDay").performScrollTo().performTextInput("31")
-        compose.activityRule.scenario.recreate()
-        compose.onNodeWithTag("field_name").assertTextContains("Черновик R5a")
-        compose.onNodeWithTag("field_anchorDay").performScrollTo().assertTextContains("31")
-        compose.onNodeWithTag("editor_save").performTouchInput { doubleClick() }
-        compose.onNodeWithTag("subscription_editor").assertExists()
-        compose.onNodeWithTag("field_amount").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
+        val steps = EditorBackTestSteps(
+            compose, device, ::imeVisible, compose.activity.getString(R.string.editor_unsaved),
+            "R5aEditorUiTest.backClosesTheSheetBeforeTheDraftAndRecreationKeepsIt",
+        )
+        steps.runWithFailureCapture {
+            open()
+            compose.onNodeWithTag("field_name").performTextInput("Черновик R5a")
+            compose.onNodeWithTag("editor_choose_catalog").performClick()
+            steps.await("catalog ready") { steps.hasTag("catalog_sheet") }
+            compose.onNodeWithContentDescription("Назад").performClick()
+            steps.await("catalog toolbar Back.after") { !steps.hasTag("catalog_sheet") }
+            compose.onNodeWithTag("catalog_sheet").assertDoesNotExist()
+            compose.onNodeWithText("Есть несохранённые изменения").assertDoesNotExist()
+            compose.onNodeWithTag("date_picker_date").performScrollTo().performClick()
+            steps.dismissCalendar()
+            compose.onNodeWithTag("editor_date_sheet").assertDoesNotExist()
+            compose.onNodeWithText("Есть несохранённые изменения").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Назад").performClick()
+            steps.await("editor toolbar Back.after", steps::hasWarning)
+            compose.onNodeWithText("Есть несохранённые изменения").assertIsDisplayed()
+            shot("unsaved")
+            compose.onNodeWithText("Продолжить редактирование").performClick()
+            steps.await("continue editing.after") { !steps.hasWarning() }
+            compose.onNodeWithTag("field_name").assertTextContains("Черновик R5a")
+            compose.onNodeWithTag("editor_extra").performScrollTo().performClick()
+            compose.onNodeWithTag("field_anchorDay").performScrollTo().performTextInput("31")
+            compose.activityRule.scenario.recreate()
+            compose.onNodeWithTag("field_name").assertTextContains("Черновик R5a")
+            compose.onNodeWithTag("field_anchorDay").performScrollTo().assertTextContains("31")
+            steps.record("draft restored")
+            compose.onNodeWithTag("editor_save").performTouchInput { doubleClick() }
+            compose.onNodeWithTag("subscription_editor").assertExists()
+            compose.onNodeWithTag("field_amount").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
+        }
     }
 
     @Test fun cancelledEditDoesNotReactivateTheSeries() {
@@ -407,83 +426,177 @@ class R5aEditorUiTest {
     }
 
     @Test fun photoPickerSelectsSyntheticImageWhenAvailable() {
-        val resolver = compose.activity.contentResolver
+        val activity = compose.activity
+        val resolver = activity.contentResolver
+        val own = activity.packageName
+        val fixture = SyntheticPickerImage()
+        val output = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+            ?.let { File(it).apply { mkdirs() } }
+        fun record(line: String) {
+            runCatching { output?.let { File(it, "r5a-picker-selection.txt").appendText("$line\n") } }
+        }
+        fun captureIcon(bitmap: Bitmap, filename: String) {
+            runCatching {
+                output?.let { File(it, filename) }?.outputStream()?.use {
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+            }.onFailure { record("captureError=$filename ${it.javaClass.simpleName}") }
+        }
+        fun captureSemantics(phase: String) {
+            if (output == null) return
+            runCatching {
+                File(output, "r5a-picker-$phase-semantics.txt").writeText(
+                    compose.onAllNodes(isRoot(), useUnmergedTree = true).printToString(maxDepth = 30)
+                )
+            }.onFailure { record("semanticsError=$phase ${it.javaClass.simpleName}") }
+        }
+        fun captureHierarchy(picker: String, phase: String, confirmationBounds: Rect? = null) {
+            if (output == null) return
+            runCatching {
+                File(output, "r5a-picker-$phase-hierarchy.txt").writeText(pickerHierarchy(picker, confirmationBounds))
+            }.onFailure { record("hierarchyError=$phase ${it.javaClass.simpleName}") }
+        }
         val uri = try {
             val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, "r5a-synthetic.png")
+                put(MediaStore.Images.Media.DISPLAY_NAME, fixture.displayName)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             }
-            val inserted = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-            checkNotNull(inserted)
-            resolver.openOutputStream(inserted)!!.use { out ->
-                val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
-                bitmap.eraseColor(Color.rgb(40, 90, 160))
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                bitmap.recycle()
-            }
-            values.clear()
-            values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            resolver.update(inserted, values, null, null)
-            inserted
+            checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
         } catch (error: Exception) {
+            record("fixtureInsertError=${error.javaClass.simpleName}")
             assumeTrue("MediaStore insert is unavailable: ${error.javaClass.simpleName}", false)
             throw error
         }
+        var pickerPackage: String? = null
+        var fixtureRemoved = false
         try {
+            checkNotNull(resolver.openOutputStream(uri)).use(fixture::writeTo)
+            val publish = ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }
+            assertEquals("Publish the synthetic image", 1, resolver.update(uri, publish, null, null))
+            record("fixturePublished=true")
             open()
             compose.onNodeWithTag("editor_choose_catalog").performClick()
-            val bounds = compose.onNodeWithTag("catalog_pick_image").fetchSemanticsNode().boundsInWindow
-            val own = device.currentPackageName
-            device.click(bounds.center.x.roundToInt(), bounds.center.y.roundToInt())
+            val bounds = compose.onNodeWithTag("catalog_pick_image").assertIsDisplayed()
+                .assertHasClickAction().fetchSemanticsNode().boundsInWindow
+            assertTrue(device.click(bounds.center.x.roundToInt(), bounds.center.y.roundToInt()))
             val opened = waitForPackageChange(own)
+            record("pickerOpened=$opened")
             assumeTrue("System Photo Picker did not open", opened)
-            shot("picker-open")
-            val hierarchy = File(checkNotNull(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")), "r5a-picker-hierarchy.xml")
-            device.dumpWindowHierarchy(hierarchy)
-            val thumb = device.wait(Until.findObject(By.res("com.google.android.documentsui:id/icon_thumb")), 4_000)
-                ?: device.wait(Until.findObject(By.descContains("r5a-synthetic.png,")), 2_000)
-            val listed = checkNotNull(thumb) { "Synthetic image was not listed by the system picker" }
-            fun tapAwayFromPreview(target: androidx.test.uiautomator.UiObject2) {
-                val area = target.visibleBounds
-                device.click(area.left + 36, area.bottom - 36)
-            }
-            tapAwayFromPreview(listed)
-            val started = android.os.SystemClock.uptimeMillis()
-            var landed = device.currentPackageName
-            while (android.os.SystemClock.uptimeMillis() - started < 4_000 && landed.contains("documentsui")) {
-                android.os.SystemClock.sleep(200)
-                landed = device.currentPackageName
-            }
-            if (landed.contains("photos") || landed.contains("gallery")) {
-                device.pressBack()
-                val row = device.wait(Until.findObject(By.descContains("r5a-synthetic.png,")), 3_000)
-                if (row != null) tapAwayFromPreview(row)
-            }
-            assertTrue("Photo picker did not return the selected image", waitUntilPackage(own, 8_000))
+            val picker = checkNotNull(device.currentPackageName)
+            pickerPackage = picker
+            record("pickerPackage=$picker")
+            captureHierarchy(picker, "opened")
+            fixture.pick(device, instrumentation.uiAutomation, picker, ::record)
+            assertTrue("Photo picker did not return the selected image", finishPickerSelection(own, picker, ::record) { buttonBounds ->
+                captureHierarchy(picker, "confirmation", buttonBounds)
+            })
+            record("returnedToEditor=true")
             compose.waitUntil(8_000) {
                 compose.onAllNodesWithText("Убрать оформление").fetchSemanticsNodes().isNotEmpty() ||
                     compose.onAllNodesWithText("Не удалось прочитать изображение. Выберите другой файл.").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("Убрать оформление").assertIsDisplayed()
-        } finally {
-            runCatching { resolver.delete(uri, null, null) }
-            var backs = 0
-            while (backs < 3) {
-                val current = device.currentPackageName
-                if (current == compose.activity.packageName || current == "com.glebskorobogatov.subscriptiontracker") break
-                device.pressBack()
-                backs++
+            val icon = compose.onNodeWithTag("editor_icon").assertIsDisplayed()
+            compose.waitUntil("Editor shows the selected synthetic image", 8_000) {
+                val bitmap = icon.captureToImage().asAndroidBitmap()
+                try {
+                    fixture.matches(bitmap).also { matches ->
+                        if (matches) captureIcon(bitmap, "r5a-picker-verified-icon.png")
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
             }
+            record("editorIconMatches=true")
+            captureSemantics("editor")
+            val name = "Синтетическое оформление"
+            compose.onNodeWithTag("field_name").performScrollTo().performTextInput(name)
+            compose.onNodeWithTag("field_amount").performScrollTo().performTextInput("399")
+            compose.onNodeWithTag("field_date").performScrollTo().performTextReplacement(LocalDate.now().plusDays(3).toString())
+            save()
+            compose.waitUntil(8_000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
+            compose.dismissFirstSaveNotificationExplanationIfPermissionDenied(activity)
+            assertEquals("Remove only the test's source image", 1, resolver.delete(uri, null, null))
+            fixtureRemoved = true
+            compose.activityRule.scenario.recreate()
+            compose.waitUntil(5_000) { compose.onNodeWithText(name).isDisplayed() }
+            compose.onNodeWithText(name).performClick()
+            val savedIcon = compose.onNodeWithTag("details_icon").assertIsDisplayed()
+            compose.waitUntil("Saved private copy still matches after source removal", 8_000) {
+                val bitmap = savedIcon.captureToImage().asAndroidBitmap()
+                try {
+                    fixture.matches(bitmap).also { matches ->
+                        if (matches) captureIcon(bitmap, "r5a-picker-reopened-icon.png")
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            record("savedPrivateIconMatches=true")
+            captureSemantics("reopened")
+        } finally {
+            val removed = fixtureRemoved || runCatching { resolver.delete(uri, null, null) == 1 }.getOrDefault(false)
+            record("fixtureRemoved=$removed")
+            if (pickerPackage != null && device.currentPackageName == pickerPackage) device.pressBack()
         }
     }
 
-    private fun waitUntilPackage(name: String, timeoutMs: Long): Boolean {
-        val start = android.os.SystemClock.uptimeMillis()
-        while (android.os.SystemClock.uptimeMillis() - start < timeoutMs) {
-            if (device.currentPackageName == name) return true
+    private val pickerConfirmationLabel =
+        Pattern.compile("(?:Добавить|Готово|Add|Done)(?:\\s*\\(1\\))?", Pattern.CASE_INSENSITIVE)
+
+    private fun pickerHierarchy(picker: String, confirmationBounds: Rect?): String {
+        val root = checkNotNull(instrumentation.uiAutomation.rootInActiveWindow)
+        check(root.packageName?.toString() == picker) { "Photo Picker accessibility window is not active" }
+        return buildString {
+            appendLine("package=$picker")
+            fun appendNode(node: AccessibilityNodeInfo, depth: Int) {
+                if (node.packageName?.toString() != picker) return
+                val bounds = Rect().also(node::getBoundsInScreen)
+                repeat(depth) { append("  ") }
+                append("${node.className} resource=${node.viewIdResourceName.orEmpty()} bounds=$bounds")
+                append(" visible=${node.isVisibleToUser} enabled=${node.isEnabled} clickable=${node.isClickable}")
+                // Only retain built-in confirmation labels. Media text and descriptions are private.
+                if (!bounds.isEmpty && confirmationBounds?.contains(bounds) == true) {
+                    node.text?.toString()?.takeIf { pickerConfirmationLabel.matcher(it).matches() }?.let {
+                        append(" confirmation=$it")
+                    }
+                }
+                appendLine()
+                repeat(node.childCount) { index -> node.getChild(index)?.let { appendNode(it, depth + 1) } }
+            }
+            appendNode(root, 0)
+        }
+    }
+
+    private fun finishPickerSelection(
+        own: String,
+        picker: String,
+        record: (String) -> Unit,
+        beforeConfirmation: (Rect) -> Unit,
+    ): Boolean {
+        val deadline = android.os.SystemClock.uptimeMillis() + 8_000
+        val confirmation = By.pkg(picker).text(pickerConfirmationLabel)
+        var confirmed = false
+        while (android.os.SystemClock.uptimeMillis() < deadline) {
+            val current = device.currentPackageName
+            if (current == own) return true
+            if (current == picker && !confirmed) {
+                val buttons = device.findObjects(confirmation).mapNotNull { label ->
+                    generateSequence(label) { it.parent }.takeWhile { it.applicationPackage == picker }
+                        .firstOrNull { it.isEnabled && it.isClickable }
+                }.distinctBy { it.visibleBounds }
+                buttons.singleOrNull()?.let {
+                    val bounds = it.visibleBounds
+                    beforeConfirmation(bounds)
+                    record("confirmedInPicker=true bounds=$bounds")
+                    it.click()
+                    confirmed = true
+                }
+            }
             android.os.SystemClock.sleep(200)
         }
+        record("returnTimedOut=true confirmationTapped=$confirmed")
         return false
     }
 

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import com.glebskorobogatov.subscriptiontracker.data.integration.forecastSnapshot
 import com.glebskorobogatov.subscriptiontracker.data.room.SubscriptionEntity
 import com.glebskorobogatov.subscriptiontracker.data.settings.CostRankingPeriod
@@ -24,6 +25,7 @@ import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerRootChrome
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTab
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme
 import com.glebskorobogatov.subscriptiontracker.ui.preview.FinancePreviewData
+import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
 import org.junit.Assert.*
@@ -138,11 +140,15 @@ class FinanceStatisticsUiTest {
         val ui = FinanceUiState(FinancePhase.Content, snapshot(listOf(large)), YearMonth.from(today))
         data class Case(val width: Int = 320, val font: Float = 1f, val theme: Theme = Theme.LIGHT)
         var case by mutableStateOf(Case())
+        val matrix = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+            ?.let { File(it, "long-money-matrix.txt").apply { parentFile?.mkdirs() } }
+        val overflowFailures = mutableListOf<AssertionError>()
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, case.font)) {
                 Box(Modifier.requiredWidth(case.width.dp).fillMaxHeight()) {
                     TrackerTheme(case.theme) {
-                        TrackerRootChrome(TrackerTab.Finance, {}, {}, animationsEnabled = false) {
+                        // Keep the island visible so every case checks clearance against it.
+                        TrackerRootChrome(TrackerTab.Finance, {}, {}, animationsEnabled = false, visibleOverride = true) {
                             key(case) { FinancePane(ui, period = CostRankingPeriod.YEAR) }
                         }
                     }
@@ -152,16 +158,37 @@ class FinanceStatisticsUiTest {
         for (theme in listOf(Theme.LIGHT, Theme.DARK)) for (width in listOf(320, 360, 390, 412)) {
             for (font in listOf(1f, 1.5f, 2f)) {
                 compose.runOnIdle { case = Case(width, font, theme) }
-                scroll("finance_ranking_${large.id}").assertIsDisplayed()
+                val row = scroll("finance_ranking_${large.id}")
+                // Finding the final lazy item can leave it partially exposed behind the island.
+                val finance = compose.onNodeWithTag("finance_screen")
+                val viewportHeight = finance.fetchSemanticsNode().boundsInRoot.height
+                finance.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, viewportHeight) }
+                row.assertIsDisplayed()
                 val amount = compose.onNodeWithTag("finance_ranking_amount_${large.id}").assertTextEquals("90 000 000 000 000 000,07 ₽")
                 val layouts = mutableListOf<TextLayoutResult>()
                 amount.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-                assertTrue(layouts.isNotEmpty() && layouts.none { it.hasVisualOverflow })
-                val last = compose.onNodeWithTag("finance_ranking_${large.id}").fetchSemanticsNode().boundsInRoot
+                val current = Case(width, font, theme)
+                val measurements = layouts.joinToString { result ->
+                    "constraints=${result.layoutInput.constraints} size=${result.size} lines=${result.lineCount} " +
+                        "paragraph=${result.multiParagraph.width}x${result.multiParagraph.height} " +
+                        "overflow=${result.hasVisualOverflow} widthOverflow=${result.didOverflowWidth} heightOverflow=${result.didOverflowHeight}"
+                }
+                matrix?.appendText("$current $measurements\n")
+                try {
+                    assertTrue("$current $measurements", layouts.isNotEmpty() && layouts.none { it.hasVisualOverflow })
+                } catch (failure: AssertionError) {
+                    // Record the remaining cases before surfacing the original layout assertion.
+                    overflowFailures += failure
+                }
+                val last = row.fetchSemanticsNode().boundsInRoot
                 val island = compose.onNodeWithTag("bottom_navigation").fetchSemanticsNode().boundsInRoot
-                assertTrue(last.bottom <= island.top)
+                assertTrue("$current row=$last island=$island", last.bottom <= island.top)
                 scroll("finance_ranking_period_YEAR").assertIsSelected().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
             }
+        }
+        overflowFailures.firstOrNull()?.let { first ->
+            overflowFailures.drop(1).forEach(first::addSuppressed)
+            throw first
         }
     }
 }

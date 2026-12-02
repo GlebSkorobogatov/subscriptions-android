@@ -72,6 +72,8 @@ dependencies {
     implementation(libs.androidx.compose.icons)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.test)
+    // Override Compose UI Test's Espresso version for Android 17 input initialization.
+    androidTestImplementation(libs.androidx.test.espresso.core)
     debugImplementation(libs.androidx.compose.test.manifest)
     implementation(libs.datastore.preferences)
     implementation(libs.coroutines.android)

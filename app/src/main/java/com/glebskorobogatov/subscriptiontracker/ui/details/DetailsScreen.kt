@@ -42,7 +42,7 @@ import java.util.UUID
 
 @Composable
 fun DetailsScreen(vm: DetailsViewModel, id: UUID, exitRequest: Int, onBack: () -> Unit, onEdit: () -> Unit,
-    onDeleted: () -> Unit, onArchived: () -> Unit = {}) {
+    onDeleted: () -> Unit, onArchived: () -> Unit = {}, saveFeedback: String? = null) {
     val state by vm.state.collectAsStateWithLifecycle()
     var menu by rememberSaveable { mutableStateOf(false) }
     fun leave() { if (state.phase != DetailsPhase.OperationInProgress && !state.frozen) onBack() }
@@ -61,7 +61,7 @@ fun DetailsScreen(vm: DetailsViewModel, id: UUID, exitRequest: Int, onBack: () -
     LaunchedEffect(state.deleted) { if (state.deleted) onDeleted() }
     LaunchedEffect(state.archived) { if (state.archived) onArchived() }
     Box(Modifier.fillMaxSize()) {
-        DetailsPane(state, id, menu, { menu = it }, { leave() }, onEdit, { leave() }, vm::open, vm::refresh)
+        DetailsPane(state, id, menu, { menu = it }, { leave() }, onEdit, { leave() }, vm::open, vm::refresh, saveFeedback)
         if (state.action != null) DetailsActionDialog(state, vm::change, vm::submit, vm::dismiss, vm::refresh,
             vm::changeFrequency, vm::setFrequencyMode)
     }
@@ -70,10 +70,12 @@ fun DetailsScreen(vm: DetailsViewModel, id: UUID, exitRequest: Int, onBack: () -
 /** Read-only presentation adapter; callbacks still enter the existing ViewModel commands. */
 @Composable
 internal fun DetailsPane(state: DetailsUiState, id: UUID, menu: Boolean, onMenu: (Boolean) -> Unit,
-    onBack: () -> Unit, onEdit: () -> Unit, onMissingBack: () -> Unit, onAction: (DetailsAction) -> Unit, onRefresh: () -> Unit) {
+    onBack: () -> Unit, onEdit: () -> Unit, onMissingBack: () -> Unit, onAction: (DetailsAction) -> Unit, onRefresh: () -> Unit,
+    saveFeedback: String? = null) {
     val subscription = state.data?.subscription
     val operable = state.phase == DetailsPhase.Content && state.action == null && !state.frozen
     val backEnabled = state.action == null && state.phase != DetailsPhase.OperationInProgress && !state.frozen
+    val feedbackStyle = LocalTextStyle.current
     ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))) {
         Column(Modifier.fillMaxSize().testTag("details_$id")) {
@@ -94,6 +96,17 @@ internal fun DetailsPane(state: DetailsUiState, id: UUID, menu: Boolean, onMenu:
                     }
                     else -> state.data?.let { detail -> DetailsBody(detail, state.phase == DetailsPhase.OperationInProgress,
                         showReload = state.action == null && (state.frozen || state.error != null), onRefresh = onRefresh) }
+                }
+            }
+            if (saveFeedback != null) {
+                CompositionLocalProvider(LocalTextStyle provides feedbackStyle) {
+                    TrackerSuccessCapsule(
+                        saveFeedback,
+                        Modifier.align(Alignment.CenterHorizontally)
+                            .padding(horizontal = TrackerDimensions.navigationGap)
+                            .padding(bottom = TrackerDimensions.navigationGap)
+                            .testTag("editor_save_feedback"),
+                    )
                 }
             }
             if (subscription != null && state.phase != DetailsPhase.NotFound && state.phase != DetailsPhase.Loading && state.phase != DetailsPhase.Error) {

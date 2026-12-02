@@ -22,7 +22,12 @@ class EditorUiTest {
         compose.onNodeWithText("Добавление подписки").assertIsDisplayed()
     }
     private fun save() { compose.onNodeWithText("Сохранить").performScrollToIfScrollable().performClick() }
-    @Test fun createAndOpenEditPreservingUuid() {
+    @Test fun createAndOpenEditPreservingUuid() = NavigationDiagnostics(
+        compose,
+        "EditorUiTest.createAndOpenEditPreservingUuid",
+        probeTags = setOf("details_primary", "subscription_editor", "editor_save_feedback"),
+        probeTexts = setOf("Редактировать", "Редактирование подписки"),
+    ).runWithFailureCapture("edit") {
         open()
         compose.onNodeWithTag("field_name").performTextInput("Тестовый сервис")
         compose.onNodeWithTag("field_amount").performTextInput("499,00")
@@ -30,7 +35,10 @@ class EditorUiTest {
         compose.waitUntil(5000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText("Тестовый сервис"))
         compose.onNodeWithText("Тестовый сервис").performClick()
+        awaitDetailsPrimaryReady()
+        capture("edit-before-click")
         compose.onNodeWithText("Редактировать").assertIsDisplayed().performClick()
+        capture("edit-after-click")
         compose.waitUntil(5000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Редактирование подписки").assertIsDisplayed()
         compose.activityRule.scenario.recreate()
@@ -67,7 +75,9 @@ class EditorUiTest {
         compose.activityRule.scenario.recreate()
         compose.onNodeWithTag("field_name").assertTextContains("Черновик")
     }
-    @Test fun catalogSelectionSurvivesRotationAndSavesWithForm() {
+    @Test fun catalogSelectionSurvivesRotationAndSavesWithForm() = compose.editNavigationDiagnostics(
+        "EditorUiTest.catalogSelectionSurvivesRotationAndSavesWithForm",
+    ).runWithFailureCapture("edit") {
         open()
         compose.onNodeWithTag("editor_choose_catalog").performClick()
         compose.onNodeWithTag("catalog_generic-ai").assertExists().performClick()
@@ -80,8 +90,11 @@ class EditorUiTest {
         compose.waitUntil(5000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText("ИИ-помощник"))
         compose.onNodeWithText("ИИ-помощник").performClick()
+        awaitDetailsPrimaryReady()
+        capture("edit-before-click")
         compose.onNodeWithText("Редактировать").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("editor_choose_catalog").fetchSemanticsNodes().isNotEmpty() }
+        capture("edit-after-click")
         compose.onNodeWithTag("editor_choose_catalog").performClick()
         compose.onNodeWithTag("catalog_generic-ai").assertIsSelected()
     }

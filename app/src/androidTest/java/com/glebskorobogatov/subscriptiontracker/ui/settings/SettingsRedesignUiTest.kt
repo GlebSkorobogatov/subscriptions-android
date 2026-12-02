@@ -154,7 +154,10 @@ class SettingsRedesignUiTest {
     }
     @Test fun aboutShowsInstalledVersionAndLocalDataWithoutBackup() {
         openSettings()
-        compose.onNodeWithTag("settings_version").performScrollTo().assertTextEquals("Версия 0.1")
+        val activity = compose.activity
+        val installedVersion = requireNotNull(activity.packageManager.getPackageInfo(activity.packageName, 0).versionName)
+        assertTrue("The installed package must have a version name", installedVersion.isNotBlank())
+        compose.onNodeWithTag("settings_version").performScrollTo().assertTextEquals("Версия $installedVersion")
         compose.onNodeWithText("Подписки, настройки и изображения хранятся на этом устройстве.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Локальный трекер подписок. Без аккаунта, банковских подключений и синхронизации с сервером.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Данные").performScrollTo().assertIsDisplayed()

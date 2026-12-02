@@ -5,14 +5,15 @@ import com.glebskorobogatov.subscriptiontracker.ui.performScrollToIfScrollable
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.view.KeyEvent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
+import com.glebskorobogatov.subscriptiontracker.ui.EditorBackTestSteps
 import java.io.File
 import org.junit.*
 import org.junit.Assert.*
@@ -22,7 +23,6 @@ class KeyboardRotationUiTest {
     @get:Rule val compose = createAndroidComposeRule<IsolatedMainActivity>()
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     @Before fun ready() { compose.waitUntil(5000) { compose.onAllNodesWithTag("bottom_navigation").fetchSemanticsNodes().isNotEmpty() } }
-    private fun back() { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);compose.waitForIdle() }
     private fun imeVisible(): Boolean {
         var visible = false
         compose.activityRule.scenario.onActivity { activity -> activity.window.decorView.rootWindowInsets?.let {
@@ -41,35 +41,48 @@ class KeyboardRotationUiTest {
         }
     }
     @Test fun realKeyboardRotationCalendarAndUnsavedBackPreserveDraftAndRoot() {
-        compose.onNodeWithContentDescription("Добавить подписку").performClick()
-        compose.onNodeWithTag("field_name").performClick().performTextInput("Учебная проверка UI-06")
-        showIme()
-        compose.onNodeWithTag("field_name").assertIsFocused().assertTextContains("Учебная проверка UI-06")
-        editorAboveIme()
-        deviceScreenshot("editor-portrait-real-ime")
-        back();compose.waitUntil(5000) { !imeVisible() }
-        orient(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,Configuration.ORIENTATION_LANDSCAPE)
+        val activity = compose.activity
+        val warning = activity.getString(R.string.editor_unsaved)
+        val steps = EditorBackTestSteps(
+            compose, UiDevice.getInstance(instrumentation), ::imeVisible, warning,
+            "KeyboardRotationUiTest.realKeyboardRotationCalendarAndUnsavedBackPreserveDraftAndRoot",
+        )
         try {
-            compose.onNodeWithTag("field_name").performScrollTo().performClick()
-            showIme();editorAboveIme()
-            compose.onNodeWithTag("field_name").assertIsFocused().assertTextContains("Учебная проверка UI-06")
-            deviceScreenshot("editor-landscape-real-ime")
-            back();compose.waitUntil(5000) { !imeVisible() }
-            compose.onNodeWithText("Сохранить").performScrollToIfScrollable().assertIsDisplayed()
-            compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
-            deviceScreenshot("editor-landscape-draft")
-            compose.onNodeWithTag("date_picker_date").performScrollTo().performClick()
-            compose.onNodeWithText(compose.activity.getString(R.string.editor_choose)).assertIsDisplayed().assertHasClickAction()
-            deviceScreenshot("calendar-landscape")
-            back()
-            if(imeVisible()) { back();compose.waitUntil(5000) { !imeVisible() } }
-            back()
-            compose.onNodeWithText(compose.activity.getString(R.string.editor_unsaved)).assertExists()
-            compose.onNodeWithText(compose.activity.getString(R.string.editor_continue)).performClick()
-            compose.onNodeWithTag("field_name").assertTextContains("Учебная проверка UI-06")
-            back();compose.onNodeWithText(compose.activity.getString(R.string.editor_discard)).performClick()
-            compose.onNodeWithTag("tab_subscriptions").assertIsSelected()
-            compose.onNodeWithText("Добавить подписку").performScrollTo().assertIsDisplayed()
+            steps.runWithFailureCapture {
+                compose.onNodeWithContentDescription("Добавить подписку").performClick()
+                compose.onNodeWithTag("field_name").performClick().performTextInput("Учебная проверка UI-06")
+                showIme()
+                compose.onNodeWithTag("field_name").assertIsFocused().assertTextContains("Учебная проверка UI-06")
+                editorAboveIme()
+                deviceScreenshot("editor-portrait-real-ime")
+                steps.dismissIme("portrait IME Back")
+                orient(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,Configuration.ORIENTATION_LANDSCAPE)
+                compose.onNodeWithTag("field_name").performScrollTo().performClick()
+                showIme();editorAboveIme()
+                compose.onNodeWithTag("field_name").assertIsFocused().assertTextContains("Учебная проверка UI-06")
+                deviceScreenshot("editor-landscape-real-ime")
+                steps.dismissIme("landscape IME Back")
+                compose.onNodeWithText("Сохранить").performScrollToIfScrollable().assertIsDisplayed()
+                compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
+                deviceScreenshot("editor-landscape-draft")
+                compose.onNodeWithTag("date_picker_date").performScrollTo().performClick()
+                compose.onNodeWithText(compose.activity.getString(R.string.editor_choose)).assertIsDisplayed().assertHasClickAction()
+                deviceScreenshot("calendar-landscape")
+                steps.dismissCalendar()
+                compose.onNodeWithTag("editor_date_sheet").assertDoesNotExist()
+                steps.pressBack("dirty editor Back", steps::hasWarning)
+                compose.onNodeWithText(warning).assertExists()
+                deviceScreenshot("unsaved-landscape")
+                compose.onNodeWithText(compose.activity.getString(R.string.editor_continue)).performClick()
+                steps.await("continue editing.after") { !steps.hasWarning() }
+                compose.onNodeWithTag("field_name").assertTextContains("Учебная проверка UI-06")
+                if (imeVisible()) steps.dismissIme("IME after continue")
+                steps.pressBack("dirty editor Back after continue", steps::hasWarning)
+                compose.onNodeWithText(compose.activity.getString(R.string.editor_discard)).performClick()
+                steps.await("discard.after") { steps.hasTag("subscriptions_screen") && !steps.hasTag("subscription_editor") }
+                compose.onNodeWithTag("tab_subscriptions").assertIsSelected()
+                compose.onNodeWithText("Добавить подписку").performScrollTo().assertIsDisplayed()
+            }
         } finally { orient(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,Configuration.ORIENTATION_PORTRAIT) }
     }
     @Test fun landscapeGlobalOffsetsRecreationPreservesOriginTabAndFixedTime() {

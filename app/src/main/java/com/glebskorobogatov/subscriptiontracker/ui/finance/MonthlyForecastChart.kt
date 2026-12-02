@@ -16,7 +16,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -37,12 +36,22 @@ internal class CalendarChartState(
     val scroll: ScrollState = ScrollState(0),
     var stridePx: Int = 0,
     var revealedSelection: String? = null,
+    var viewportPx: Int = 0,
 )
 
 @Composable
 internal fun rememberCalendarChartState() = rememberSaveable(saver = listSaver(
-    save = { state: CalendarChartState -> listOf(state.scroll.value, state.stridePx, state.revealedSelection.orEmpty()) },
-    restore = { CalendarChartState(ScrollState(it[0] as Int), it[1] as Int, (it[2] as String).ifEmpty { null }) },
+    save = { state: CalendarChartState ->
+        listOf(state.scroll.value, state.stridePx, state.revealedSelection.orEmpty(), state.viewportPx)
+    },
+    restore = {
+        CalendarChartState(
+            scroll = ScrollState(it[0] as Int),
+            stridePx = it[1] as Int,
+            revealedSelection = (it[2] as String).ifEmpty { null },
+            viewportPx = it.getOrNull(3) as? Int ?: 0,
+        )
+    },
 )) { CalendarChartState() }
 
 @Composable
@@ -60,8 +69,8 @@ internal fun MonthlyForecastChart(
     val density = LocalDensity.current
     val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     val plotHeight = if(windowHeight > 0.dp && windowHeight < 480.dp) 96.dp else 128.dp
-    var viewportPx by remember { mutableIntStateOf(0) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val viewportPx = constraints.maxWidth
         val gap = TrackerDimensions.itemSpacing
         val minimumWidth = 80.dp * density.fontScale.coerceAtLeast(1f)
         val visibleLimit = if (maxWidth >= 600.dp && density.fontScale < 1.5f) 6 else 3
@@ -73,16 +82,19 @@ internal fun MonthlyForecastChart(
         val stride = widthPx + gapPx
         LaunchedEffect(selection, stride, viewportPx) {
             if (viewportPx <= 0) return@LaunchedEffect
-            snapshotFlow { scroll.maxValue }.first { it != Int.MAX_VALUE }
+            // During resize, wait until the scroller applies the new viewport and its scroll bounds.
+            snapshotFlow { scroll.viewportSize to scroll.maxValue }
+                .first { (measuredViewport, maxScroll) -> measuredViewport == viewportPx && maxScroll != Int.MAX_VALUE }
+            val strideChanged = chart.stridePx > 0 && chart.stridePx != stride
+            val viewportChanged = chart.viewportPx > 0 && chart.viewportPx != viewportPx
             // Keep the same leading column when a new viewport changes column widths.
-            if (chart.stridePx > 0 && chart.stridePx != stride) {
+            if (strideChanged) {
                 val position = scroll.value.toDouble() / chart.stridePx
                 scroll.scrollTo((position * stride).roundToInt().coerceIn(0, scroll.maxValue))
             }
-            chart.stridePx = stride
             val index = entries.indexOfFirst { it.key == selectedMonth }
-            // A restored scroll offset can intentionally leave the selected month off-screen.
-            if (index >= 0 && selection != chart.revealedSelection) {
+            // At the same size, preserve manual scrolling even if the selected month is off-screen.
+            if (index >= 0 && (selection != chart.revealedSelection || strideChanged || viewportChanged)) {
                 val left = index * stride
                 val right = left + widthPx
                 val target = when {
@@ -93,9 +105,11 @@ internal fun MonthlyForecastChart(
                 scroll.scrollTo(target.coerceIn(0, scroll.maxValue))
                 chart.revealedSelection = selection
             }
+            chart.stridePx = stride
+            chart.viewportPx = viewportPx
         }
         WithoutVerticalSafeBringIntoView {
-            Row(Modifier.fillMaxWidth().onSizeChanged { viewportPx = it.width }
+            Row(Modifier.fillMaxWidth()
                 .horizontalScroll(scroll).testTag("finance_month_chart").semantics { isTraversalGroup = true },
                 horizontalArrangement = Arrangement.spacedBy(gap)) {
                 entries.forEach { (month,data) ->

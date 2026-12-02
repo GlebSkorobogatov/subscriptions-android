@@ -2,6 +2,7 @@ package com.glebskorobogatov.subscriptiontracker.ui
 
 import android.content.Context
 import android.content.res.Configuration
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -10,9 +11,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -38,7 +41,7 @@ import kotlinx.coroutines.flow.*
 import org.junit.*
 
 class AccessibilityUiTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val dataset = UUID.randomUUID(); private val store = ViewModelStore()
     private lateinit var db: TrackerDatabase; private lateinit var lease: DatasetSettingsFactory.Lease; private lateinit var use: SubscriptionUseCases
@@ -74,8 +77,17 @@ class AccessibilityUiTest {
             val configuration = remember(current,night.value) { Configuration(current).apply {
                 uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or if(night.value) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
             } }
-            CompositionLocalProvider(LocalConfiguration provides configuration,LocalDensity provides Density(LocalDensity.current.density,scale)) {
-                Box(Modifier.width(360.dp).height(480.dp)) { TrackerTheme(settings.data?.theme ?: Theme.SYSTEM) { TrackerApp(state,owner::retry,owner,preferences) } }
+            val density = LocalDensity.current
+            val testDensity = if (density.fontScale == scale) density else Density(density.density, scale)
+            CompositionLocalProvider(LocalConfiguration provides configuration,LocalDensity provides testDensity) {
+                // The IME inset is relative to the Android window. Apply it before constraining the test viewport.
+                Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime)) {
+                    Box(Modifier.size(360.dp, 480.dp)) {
+                        TrackerTheme(settings.data?.theme ?: Theme.SYSTEM) {
+                            TrackerApp(state, owner::retry, owner, preferences)
+                        }
+                    }
+                }
             }
         }
         if(restoration == null) compose.setContent(content) else restoration.setContent(content)
@@ -101,6 +113,26 @@ class AccessibilityUiTest {
             }.replace('\n',' ')
             throw AssertionError("D05 stage=$stage: $description",e)
         }
+    }
+    private fun saveAboveIme(): SemanticsNodeInteraction {
+        val ime = WindowInsetsCompat.Type.ime()
+        val activity = compose.activity
+        val host = activity.window.decorView
+        compose.waitUntil(5_000) {
+            compose.runOnIdle { ViewCompat.getRootWindowInsets(host)?.isVisible(ime) == true }
+        }
+        val save = compose.onNodeWithText("Сохранить").performScrollToIfScrollable()
+            .assertIsDisplayed().assertIsEnabled().assertHasClickAction()
+        val saveBounds = save.fetchSemanticsNode().boundsInWindow
+        val (keyboardTop, systemScale) = compose.runOnIdle {
+            val insets = checkNotNull(ViewCompat.getRootWindowInsets(host))
+            Assert.assertTrue("The real IME must still be visible", insets.isVisible(ime))
+            (activity.windowManager.currentWindowMetrics.bounds.height() - insets.getInsets(ime).bottom) to
+                activity.resources.configuration.fontScale
+        }
+        android.util.Log.i("A55Accessibility", "fontScale=2 systemFontScale=$systemScale viewport=360x480dp save=$saveBounds imeTop=$keyboardTop")
+        Assert.assertTrue("Save must be above the IME: $saveBounds, IME top=$keyboardTop", saveBounds.bottom <= keyboardTop + 1)
+        return save
     }
     @Test fun systemThemeRespondsToConfigurationWhileExplicitChoicesRemainStable() {
         start(); compose.onNodeWithTag("theme_light").assertExists()
@@ -133,15 +165,43 @@ class AccessibilityUiTest {
         compose.onNodeWithText(row.name).performClick()
         compose.onNodeWithText("Редактировать").assertIsDisplayed().performClick()
         awaitStep("editor_initial_fields") { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("field_name").performScrollTo().performTextReplacement("Изменённое учебное название")
-        compose.onNodeWithText("Сохранить").performScrollToIfScrollable().assertIsDisplayed()
+        val newName = "Изменённое учебное название"
+        val name = compose.onNodeWithTag("field_name")
+        name.performScrollTo().performTextReplacement(newName)
+        val editorActions = listOf("editor_choose_catalog", "frequency_month", "date_picker_date", "editor_extra")
+        val diagnostics = NavigationDiagnostics(
+            compose, "save-at-double-font",
+            setOf("subscription_editor", "field_name", "field_amount", "field_date", "editor_save", "details_${row.id}") + editorActions,
+            setOf("Сохранить", newName), "f8b",
+        )
+        diagnostics.runWithFailureCapture("save-with-ime") {
+            saveAboveIme()
+            listOf("field_label", "field_amount", "field_date").forEach { tag ->
+                compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertIsEnabled()
+                    .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.SetText))
+            }
+            editorActions.forEach { tag ->
+                compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertIsEnabled().assertHasClickAction()
+            }
+        }
         compose.onNodeWithContentDescription("Назад").performClick()
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("Продолжить редактирование").assertIsDisplayed().performClick()
         awaitStep("editor_restored_fields") { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("field_name").assertTextContains("Изменённое учебное название")
-        compose.onNodeWithText("Сохранить").performScrollToIfScrollable().performClick()
-        awaitStep("editor_save_completed") { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
+        name.assertTextContains(newName)
+        diagnostics.runWithFailureCapture("touch-save-with-ime") {
+            name.performScrollTo().performTouchInput { click() }
+            name.assertIsFocused()
+            saveAboveIme()
+            capture("ime-before-save")
+            saveAboveIme().performTouchInput { click() }
+            awaitStep("editor_save_completed") { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
+            val saved = runBlocking { use.details(row.id).first()?.subscription }
+            Assert.assertEquals(row.id, saved?.id)
+            Assert.assertEquals(newName, saved?.name)
+            compose.onNodeWithTag("details_${row.id}").assertIsDisplayed()
+            capture("saved-details")
+        }
         compose.onNodeWithText("История платежей и возвратов").assertDoesNotExist()
         compose.onNodeWithContentDescription("Назад").performClick()
         compose.openArchive()

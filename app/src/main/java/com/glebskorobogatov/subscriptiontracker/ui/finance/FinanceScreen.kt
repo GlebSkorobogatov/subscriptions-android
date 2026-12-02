@@ -2,6 +2,7 @@ package com.glebskorobogatov.subscriptiontracker.ui.finance
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -14,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glebskorobogatov.subscriptiontracker.R
@@ -24,6 +26,8 @@ import com.glebskorobogatov.subscriptiontracker.ui.settings.SettingsViewModel
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private const val RankingHeadingKey = "ranking_heading"
 
 @Composable
 fun FinanceScreen(model: FinanceViewModel, settingsModel: SettingsViewModel) {
@@ -65,6 +69,7 @@ internal fun FinancePane(
     val list = rememberLazyListState()
     val chart = rememberCalendarChartState()
     BindRootList(TrackerTab.Finance, list, canHide = state.phase == FinancePhase.Content)
+    KeepRankingHeadingAboveIsland(list)
     val chrome = LocalRootContentPadding.current
     val snapshot = state.snapshot
     val forecast = snapshot?.forecast
@@ -148,7 +153,7 @@ internal fun FinancePane(
                             }
                             HorizontalDivider(color = TrackerDesign.colors.divider)
                         }
-                        item(key = "ranking_heading") {
+                        item(key = RankingHeadingKey) {
                             CostRankingHeading(period, onPeriod, periodEnabled, periodWriteError, onRetryPeriod, onReloadPeriod)
                         }
                         val ranking = normalized.ranked
@@ -162,6 +167,31 @@ internal fun FinancePane(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeepRankingHeadingAboveIsland(list: LazyListState) {
+    val panels = LocalRootPanels.current?.takeIf { it.tab == TrackerTab.Finance } ?: return
+    LaunchedEffect(list, panels) {
+        snapshotFlow {
+            if (list.isScrollInProgress || panels.hidden || !list.canScrollForward) return@snapshotFlow 0
+            val viewport = list.layoutInfo
+            val heading = viewport.visibleItemsInfo.firstOrNull { it.key == RankingHeadingKey }
+                ?: return@snapshotFlow 0
+            // These offsets exclude the leading content padding. The trailing padding
+            // reserves the island at its resting position and a gap above it.
+            val safeBottom = viewport.viewportEndOffset - viewport.afterContentPadding
+            if (heading.offset >= safeBottom || heading.size > safeBottom) return@snapshotFlow 0
+            (heading.offset + heading.size - safeBottom).coerceAtLeast(0)
+        }.collect { overlap ->
+            if (overlap > 0 && !list.isScrollInProgress && !panels.hidden) {
+                list.requestScrollToItem(
+                    list.firstVisibleItemIndex,
+                    list.firstVisibleItemScrollOffset + overlap,
+                )
             }
         }
     }
@@ -190,7 +220,11 @@ internal fun FinanceValueLine(
         if (maxWidth < 240.dp || density.fontScale >= 1.5f || amountWidth > maxWidth * 0.45f) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 label()
-                TrackerMoney(amountMinor, amountModifier.align(Alignment.End), style = amountStyle)
+                TrackerMoney(
+                    amountMinor,
+                    amountModifier.fillMaxWidth(),
+                    style = amountStyle.copy(textAlign = TextAlign.End),
+                )
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {

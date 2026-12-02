@@ -2,12 +2,14 @@ package com.glebskorobogatov.subscriptiontracker.ui.finance
 
 import com.glebskorobogatov.subscriptiontracker.ui.openArchive
 import com.glebskorobogatov.subscriptiontracker.ui.performScrollToIfScrollable
+import com.glebskorobogatov.subscriptiontracker.ui.F4Evidence
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
 import java.time.YearMonth
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -23,7 +25,9 @@ class FinanceNavigationTest {
     private fun scrollTo(tag: String) {
         compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag(tag))
     }
-    @Test fun createdSubscriptionAppearsInForecastAndSelectionSurvivesRecreationAndSettingsBack() {
+    @Test fun createdSubscriptionAppearsInForecastAndSelectionSurvivesRecreationAndSettingsBack() = F4Evidence(
+        compose, "FinanceNavigationTest.createdSubscriptionAppearsInForecastAndSelectionSurvivesRecreationAndSettingsBack",
+    ).run {
         compose.waitUntil(5000) { compose.onAllNodesWithText("Добавить подписку").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Добавить подписку").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
@@ -33,6 +37,7 @@ class FinanceNavigationTest {
         compose.waitUntil(5000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("tab_finance").performClick()
         forecastReady(); scrollTo("finance_total")
+        ranking(compose.activity, "initial ranking")
         compose.onNodeWithTag("finance_currency_RUB").assertDoesNotExist()
         compose.onNodeWithTag("finance_horizon_6").assertDoesNotExist()
         val month = YearMonth.now().plusMonths(1)
@@ -45,17 +50,45 @@ class FinanceNavigationTest {
         compose.onNode(eventName).assertIsDisplayed()
         val annual = "finance_ranking_period_YEAR"
         scrollTo(annual)
-        compose.onNodeWithTag(annual).assertIsNotSelected().performClick()
-        compose.waitUntil(5000) {
-            compose.onAllNodesWithTag(annual).fetchSemanticsNodes().any {
-                it.config.getOrElse(SemanticsProperties.Selected) { false }
-            }
+        val annualButton = compose.onNodeWithTag(annual)
+        awaitSaveFeedbackGone()
+        val navigation = compose.onAllNodesWithTag("bottom_navigation", useUnmergedTree = true)
+        val island = navigation.fetchSemanticsNodes().singleOrNull()?.boundsInWindow
+        val row = annualButton.fetchSemanticsNode().boundsInWindow
+        if (island != null && !island.isEmpty && row.overlaps(island)) {
+            val distance = row.bottom - island.top + 8f
+            compose.onNodeWithTag("finance_screen").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, distance) }
+            compose.waitForIdle()
+            note("scrolled YEAR clear of navigation by $distance px")
         }
+        val target = annualButton.fetchSemanticsNode().boundsInWindow
+        assertTrue("YEAR must be clear of the navigation island", navigation.fetchSemanticsNodes().none {
+            val bounds = it.boundsInWindow
+            !bounds.isEmpty && bounds.overlaps(target)
+        })
+        annualButton.assertIsDisplayed().assertIsEnabled().assertHasClickAction()
+        val before = tapSnapshot("before YEAR click", annualButton)
+        try {
+            annualButton.assertIsNotSelected().performClick()
+            compose.waitUntil(5000) {
+                compose.onAllNodesWithTag(annual).fetchSemanticsNodes().any {
+                    it.config.getOrElse(SemanticsProperties.Selected) { false }
+                }
+            }
+        } catch (failure: Throwable) {
+            note(before)
+            runCatching { ranking(compose.activity, "at original YEAR timeout") }
+                .onFailure { note("failure probe: $it") }
+            throw failure
+        }
+        note(before)
+        ranking(compose.activity, "after YEAR click", expected = "YEAR")
         compose.activityRule.scenario.recreate()
         compose.onNodeWithTag("tab_finance").assertIsSelected()
         forecastReady(); compose.onNodeWithTag("finance_horizon_6").assertDoesNotExist()
         scrollTo(annual)
         compose.onNodeWithTag(annual).assertIsSelected()
+        ranking(compose.activity, "after Activity recreation", expected = "YEAR")
         compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_month_$month"))
         compose.onNodeWithTag("finance_month_$month").assertIsSelected()
         compose.onNodeWithTag("tab_settings").performClick()
@@ -63,6 +96,7 @@ class FinanceNavigationTest {
         compose.onNodeWithTag("tab_finance").assertIsSelected()
         forecastReady(); scrollTo(annual)
         compose.onNodeWithTag(annual).assertIsSelected()
+        ranking(compose.activity, "after Settings tab return", expected = "YEAR")
         scrollTo("finance_month_$month")
         compose.onNodeWithTag("finance_month_$month").assertIsSelected()
     }
@@ -112,6 +146,17 @@ class FinanceNavigationTest {
             org.junit.Assert.assertTrue(content.bottom > island.top) // Root viewport extends behind the translucent island.
         } finally { orient(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,android.content.res.Configuration.ORIENTATION_PORTRAIT) }
         chartSelected()
+
+        fun horizontalOffset() = compose.onNodeWithTag("finance_month_chart").fetchSemanticsNode()
+            .config[SemanticsProperties.HorizontalScrollAxisRange].value()
+        compose.onNodeWithTag("finance_month_${last.minusMonths(6)}").performScrollTo().assertIsDisplayed()
+        val manualOffset = horizontalOffset()
+        org.junit.Assert.assertTrue(manualOffset > 0f)
+        compose.onNodeWithTag("finance_month_$last").assertIsSelected().assertIsNotDisplayed()
+        compose.activityRule.scenario.recreate()
+        forecastReady(); scrollTo("finance_month_chart")
+        org.junit.Assert.assertEquals(manualOffset, horizontalOffset(), 1f)
+        compose.onNodeWithTag("finance_month_$last").assertIsSelected().assertIsNotDisplayed()
     }
 
 }

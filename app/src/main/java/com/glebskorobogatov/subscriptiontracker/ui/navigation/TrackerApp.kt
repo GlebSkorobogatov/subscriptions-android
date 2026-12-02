@@ -74,6 +74,7 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
     val destination = entry?.destination
     val editor = destination?.hasRoute<SubscriptionEditor>() == true
     val archive = destination?.hasRoute<Archive>() == true
+    val details = destination?.hasRoute<SubscriptionDetails>() == true
     val root = when {
         destination?.hasRoute<Finance>() == true -> TrackerTab.Finance
         destination?.hasRoute<Settings>() == true -> TrackerTab.Settings
@@ -215,6 +216,7 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
     // A fade still installs an alpha animation; None keeps alpha at 1, so a zero duration has no transition.
     val enter = if(duration == 0) EnterTransition.None else fadeIn(tween(duration))
     val exit = if(duration == 0) ExitTransition.None else fadeOut(tween(duration))
+    val saveMessage = if (!editor && savedFeedback != null) stringResource(R.string.editor_save_feedback) else null
     CompositionLocalProvider(LocalSubscriptionAssets provides owner, LocalTrackerAnimations provides animationsEnabled) {
         Scaffold(contentWindowInsets = if(root != null) WindowInsets(0,0,0,0) else WindowInsets.safeDrawing,
             topBar = {
@@ -224,7 +226,7 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
             }) { padding ->
             TrackerRootChrome(root,::select,{ nav.navigate(SubscriptionEditor()) { launchSingleTop = true } },
                 Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), animationsEnabled = animationsEnabled,
-                saveFeedback = if (!editor && savedFeedback != null) stringResource(R.string.editor_save_feedback) else null) {
+                saveFeedback = saveMessage.takeUnless { details }) {
                 NavHost(nav,startDestination = Subscriptions,modifier = Modifier.fillMaxSize(),
                     enterTransition = { enter },exitTransition = { exit },
                     popEnterTransition = { enter },popExitTransition = { exit }) {
@@ -259,7 +261,8 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
                                 if (nav.currentBackStackEntry === backEntry) nav.navigate(SubscriptionEditor(id.toString()))
                             },
                             onDeleted = { leaveDetails(backEntry) },
-                            onArchived = { leaveDetails(backEntry) })
+                            onArchived = { leaveDetails(backEntry) },
+                            saveFeedback = saveMessage.takeIf { backEntry === entry })
                     }
                     composable<Finance> { backEntry ->
                         val model: com.glebskorobogatov.subscriptiontracker.ui.finance.FinanceViewModel = androidx.lifecycle.viewmodel.compose.viewModel(

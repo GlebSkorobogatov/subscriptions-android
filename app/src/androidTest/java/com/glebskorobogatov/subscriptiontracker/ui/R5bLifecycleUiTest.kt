@@ -3,12 +3,17 @@ package com.glebskorobogatov.subscriptiontracker.ui
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.util.Log
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
+import com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionState
+import com.glebskorobogatov.subscriptiontracker.notifications.dismissFirstSaveNotificationExplanationIfPermissionDenied
 import com.glebskorobogatov.subscriptiontracker.ui.design.formatTrackerRub
 import java.io.File
 import java.time.LocalDate
@@ -28,7 +33,7 @@ class R5bLifecycleUiTest {
     }
 
     @Test fun activeMenuMatchesTheMatrixAndDismissKeepsTheRecord() {
-        create("Матрица R5b", "150")
+        create("Матрица R5b", "150", diagnosticName = "R5bLifecycleUiTest.activeMenuMatchesTheMatrixAndDismissKeepsTheRecord")
         val id = openDetails("Матрица R5b")
         compose.onNodeWithText("Редактировать").assertHasClickAction()
         compose.onNodeWithText("Возобновить").assertDoesNotExist()
@@ -92,7 +97,8 @@ class R5bLifecycleUiTest {
     }
 
     @Test fun archiveReturnsHomeAndCustomRestoreKeepsUuidAppearanceAndPeriod() {
-        create("Архив R5b", "320", catalog = true)
+        create("Архив R5b", "320", catalog = true, diagnosticName = "R5bLifecycleUiTest.archiveReturnsHomeAndCustomRestoreKeepsUuidAppearanceAndPeriod")
+        compose.dismissFirstSaveNotificationExplanationIfPermissionDenied(compose.activity)
         val id = openDetails("Архив R5b")
         compose.openDetailsManagement()
         compose.onNodeWithText("Архивировать").performClick()
@@ -108,9 +114,18 @@ class R5bLifecycleUiTest {
         compose.onNodeWithText("Восстановить").performClick()
         compose.onNodeWithTag("frequency_custom").performScrollTo().performClick()
         compose.onNodeWithTag("details_field_count").performScrollTo().performTextReplacement("1")
-        compose.onNodeWithTag("frequency_unit_MONTH").performScrollTo().performClick()
-        compose.onNodeWithTag("frequency_custom").assertIsSelected()
+        val restoreDiagnostics = NavigationDiagnostics(compose, "restore-custom-period",
+            setOf("details_dialog", "details_action_form", "frequency_custom", "frequency_month",
+                "frequency_unit_MONTH", "details_field_count", "field_count", "details_$id", "catalog_generic-ai"),
+            setOf("Восстановить", "Сохранить", "Активна"), "i02")
+        restoreDiagnostics.runWithFailureCapture("select-month-unit") {
+            selectRestoreMonth()
+            compose.onNodeWithTag("details_dialog").assertIsDisplayed()
+            compose.onNodeWithTag("frequency_unit_MONTH").assertIsSelected()
+            compose.onNodeWithTag("frequency_custom").assertIsSelected()
+        }
         compose.onNodeWithTag("frequency_month").assertIsNotSelected()
+        restoreDiagnostics.capture("custom-month-selected")
         compose.activityRule.scenario.recreate()
         compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("frequency_month").assertIsNotSelected()
@@ -121,21 +136,27 @@ class R5bLifecycleUiTest {
         compose.onNodeWithTag("details_field_amount").performScrollTo().performTextReplacement("640")
         compose.onNodeWithTag("frequency_custom").performScrollTo().performClick()
         compose.onNodeWithTag("details_field_count").performScrollTo().performTextReplacement("6")
-        compose.onNodeWithTag("frequency_unit_MONTH").performScrollTo().performClick()
+        restoreDiagnostics.runWithFailureCapture("select-month-for-save") { selectRestoreMonth() }
         compose.onNodeWithTag("frequency_month").assertIsNotSelected()
         compose.onNodeWithTag("details_field_date").performScrollTo().performTextReplacement(LocalDate.now().plusDays(3).toString())
         compose.onNodeWithText("Сохранить").performClick()
         compose.waitUntil(8_000) { compose.onAllNodesWithText("Активна").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("details_$id").assertExists()
         compose.onNodeWithText(formatTrackerRub(64000)).assertExists()
+        restoreDiagnostics.capture("restored-details")
         compose.onNodeWithText("Редактировать").performClick()
         compose.waitUntil(8_000) { compose.onAllNodesWithTag("editor_choose_catalog").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("editor_choose_catalog").performClick()
+        compose.onNodeWithTag("editor_choose_catalog").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithTag("catalog_generic-ai").performScrollTo().assertIsSelected()
         device.pressBack()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("catalog_sheet").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("subscription_editor").assertExists()
-        device.pressBack()
-        compose.onNodeWithTag("details_$id").assertExists()
+        NavigationDiagnostics(compose, "restore-custom-period", setOf("subscription_editor", "catalog_sheet", "details_$id"),
+            setOf("Напоминания о подписках", "Не сейчас", "Есть несохранённые изменения"), "i02").runWithFailureCapture("back-to-details") {
+            device.pressBack()
+            compose.waitUntil(5_000) { compose.onNodeWithTag("details_$id").isDisplayed() }
+            compose.onNodeWithTag("details_$id").assertExists()
+        }
         device.pressBack()
         compose.onNodeWithTag("archive_screen").assertExists()
         device.pressBack()
@@ -145,6 +166,23 @@ class R5bLifecycleUiTest {
         compose.waitUntil(8_000) { compose.onAllNodesWithTag("finance_30_total").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_30_total"))
         compose.onNodeWithTag("finance_30_total").assertTextEquals("640 ₽")
+
+        compose.activityRule.scenario.recreate()
+        compose.waitUntil(8_000) { compose.onNodeWithTag("tab_subscriptions").isDisplayed() }
+        compose.onNodeWithTag("tab_subscriptions").performClick()
+        assertEquals(id, openDetails("Архив R5b"))
+        compose.onNodeWithText("Активна").assertIsDisplayed()
+        compose.onNodeWithText(formatTrackerRub(64000)).assertExists()
+        compose.onNodeWithText("Редактировать").performClick()
+        compose.waitUntil(8_000) { compose.onAllNodesWithTag("frequency_custom").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("field_count").performScrollTo().assertTextEquals("6")
+        compose.onNodeWithTag("frequency_unit_MONTH").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("frequency_month").assertIsNotSelected()
+        restoreDiagnostics.capture("saved-period-after-recreation")
+        compose.onNodeWithTag("editor_choose_catalog").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithTag("catalog_generic-ai").performScrollTo().assertIsSelected()
+        restoreDiagnostics.capture("saved-catalog-after-recreation")
     }
 
     @Test fun deletingOneSubscriptionLeavesTheOtherUntouched() {
@@ -182,15 +220,32 @@ class R5bLifecycleUiTest {
         compose.onNodeWithText("Активна").assertIsDisplayed()
     }
 
-    @Test fun collapsedIncompatibleAnchorIsRevealedAndCanBeCorrected() {
+    @Test fun collapsedIncompatibleAnchorIsRevealedAndCanBeCorrected() = F4Evidence(
+        compose, "R5bLifecycleUiTest.collapsedIncompatibleAnchorIsRevealedAndCanBeCorrected",
+    ).run {
         create("Календарная опора", "175")
-        openDetails("Календарная опора")
+        val id = openDetails("Календарная опора")
         compose.openDetailsManagement()
         compose.onNodeWithText("Отметить отмену").performClick()
         confirm()
-        compose.onNodeWithText("Возобновить").performClick()
+        val resume = compose.onNodeWithText("Возобновить")
         val nextMonth = LocalDate.now().plusMonths(1).withDayOfMonth(15)
-        compose.onNodeWithTag("details_field_date").performScrollTo().performTextReplacement(nextMonth.toString())
+        awaitSaveFeedbackGone()
+        resume.assertIsDisplayed().assertIsEnabled().assertHasClickAction()
+        val before = tapSnapshot("before Reactivate click", resume)
+        try {
+            resume.performClick()
+            compose.onNodeWithTag("details_field_date").performScrollTo().performTextReplacement(nextMonth.toString())
+        } catch (failure: Throwable) {
+            note(before)
+            runCatching {
+                ui("at original field failure")
+                forecast(compose.activity, "cancelled at failure", id, SubscriptionState.CANCELLED)
+            }.onFailure { note("failure probe: $it") }
+            throw failure
+        }
+        note(before)
+        ui("after opening the Reactivate dialog")
         compose.onNodeWithTag("details_extra").performScrollTo().performClick()
         compose.onNodeWithTag("details_field_anchorDay").performScrollTo().performTextReplacement("31")
         compose.onNodeWithTag("details_extra").performScrollTo().performClick()
@@ -199,10 +254,13 @@ class R5bLifecycleUiTest {
         compose.onNodeWithTag("details_field_anchorDay").performScrollTo().assertTextContains("31")
         compose.onNodeWithText("Опорный день должен соответствовать выбранной дате и периодичности. Исправьте его или оставьте поле пустым.")
             .assertExists()
+        forecast(compose.activity, "invalid anchor rejected", id, SubscriptionState.CANCELLED)
         compose.onNodeWithTag("details_field_anchorDay").performTextReplacement("")
         compose.onNodeWithTag("details_submit").performClick()
         compose.waitUntil(8_000) { compose.onAllNodesWithTag("details_dialog").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("Активна").assertIsDisplayed()
+        compose.onNodeWithTag("details_$id").assertIsDisplayed()
+        forecast(compose.activity, "after valid save", id, SubscriptionState.ACTIVE, nextMonth)
     }
 
     @Test fun modalFormBlocksTheBackgroundBackButtonAndNativeBackClosesOnlyTheForm() {
@@ -330,7 +388,30 @@ class R5bLifecycleUiTest {
         compose.waitForIdle(); shot("details-system-font-2-landscape")
     }
 
-    private fun create(name: String, amount: String, catalog: Boolean = false) {
+    private fun selectRestoreMonth() {
+        val host = compose.activity.window.decorView
+        val ime = WindowInsetsCompat.Type.ime()
+        val month = compose.onNodeWithTag("frequency_unit_MONTH")
+        val form = compose.onNodeWithTag("details_action_form")
+        compose.waitUntil(5_000) {
+            compose.runOnIdle { ViewCompat.getRootWindowInsets(host)?.isVisible(ime) == true }
+        }
+        // The focused count can be at the bottom of the form when the IME shortens it.
+        if (!month.isDisplayed()) {
+            Log.i("A55Restore", "Reveal custom MONTH with an upward swipe while IME is open")
+            form.performTouchInput {
+                swipeUp(startY = height * 0.8f, endY = height * 0.3f, durationMillis = 600)
+            }
+        }
+        month.performScrollTo().assertIsDisplayed().assertIsEnabled().assertHasClickAction()
+        compose.runOnIdle {
+            assertTrue("The real IME must still be visible before the MONTH tap",
+                ViewCompat.getRootWindowInsets(host)?.isVisible(ime) == true)
+        }
+        month.performClick().assertIsSelected()
+    }
+
+    private fun create(name: String, amount: String, catalog: Boolean = false, diagnosticName: String? = null) {
         compose.waitUntil(8_000) { compose.onAllNodesWithContentDescription("Добавить подписку").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Добавить подписку").performClick()
         compose.waitUntil(8_000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
@@ -340,8 +421,13 @@ class R5bLifecycleUiTest {
         }
         compose.onNodeWithTag("field_name").performTextInput(name)
         compose.onNodeWithTag("field_amount").performTextInput(amount)
-        compose.onNodeWithTag("editor_save").performClick()
-        compose.waitUntil(8_000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
+        val save = compose.onNodeWithTag("editor_save")
+        if (diagnosticName == null) {
+            save.performClick()
+            compose.waitUntil(8_000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
+        } else {
+            compose.saveWithDiagnostics(diagnosticName, name, 8_000, save)
+        }
     }
 
     private fun openDetails(name: String): String {

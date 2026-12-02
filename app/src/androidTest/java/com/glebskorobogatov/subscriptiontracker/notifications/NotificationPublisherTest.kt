@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings as AndroidSettings
+import android.util.Log
 import androidx.test.uiautomator.*
 import java.util.regex.Pattern
 import android.os.Build
@@ -35,6 +36,7 @@ class NotificationPublisherTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val manager get() = context.getSystemService(NotificationManager::class.java)
     private val publisher = AndroidReminderPublisher(context)
+    private fun renewalChannel() = checkNotNull(manager.getNotificationChannel(AndroidReminderPublisher.PAYMENTS))
     private lateinit var dataset: UUID
     private lateinit var db: TrackerDatabase
     private lateinit var lease: DatasetSettingsFactory.Lease
@@ -83,9 +85,29 @@ class NotificationPublisherTest {
         assertEquals("21 день",AndroidReminderWords(context).days(21))
     }
     @Test fun stableChannelsHaveStandardImportance(): Unit = runBlocking {
-        assertEquals(NotificationManager.IMPORTANCE_DEFAULT,manager.getNotificationChannel(AndroidReminderPublisher.PAYMENTS).importance)
-        assertEquals("Продления",manager.getNotificationChannel(AndroidReminderPublisher.PAYMENTS).name.toString())
-        publisher.createChannels(); assertNotNull(manager.getNotificationChannel(AndroidReminderPublisher.PAYMENTS))
+        val before = renewalChannel()
+        val registeredImportance = if (before.hasUserSetImportance()) registeredRenewalImportance() else before.importance
+        assertEquals(NotificationManager.IMPORTANCE_DEFAULT, registeredImportance)
+        assertEquals("Продления", before.name.toString())
+        publisher.createChannels()
+        val after = renewalChannel()
+        assertEquals(before.importance, after.importance)
+        assertEquals(before.hasUserSetImportance(), after.hasUserSetImportance())
+        Log.i("NotificationPublisherTest", "stable channel=${after.id} registered=$registeredImportance effective=${after.importance} userSet=${after.hasUserSetImportance()}")
+    }
+
+    private fun registeredRenewalImportance(): Int {
+        // The public channel API exposes effective importance. NMS also records the originally registered value.
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val dump = instrumentation.uiAutomation.executeShellCommand("dumpsys notification --package ${context.packageName}")
+            .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().use { reader -> reader.readText() } }
+        val channel = dump.lineSequence().map(String::trimStart)
+            .dropWhile { !it.startsWith("AppSettings: ${context.packageName} (") }.drop(1)
+            .takeWhile { !it.startsWith("AppSettings:") }
+            .single { it.startsWith("NotificationChannel{mId='${AndroidReminderPublisher.PAYMENTS}'") }
+        return checkNotNull(Regex("\\bmOriginalImp=(-?\\d+)\\b").find(channel)?.groupValues?.get(1)) {
+            "Notification service did not report the original importance for the renewal channel"
+        }.toInt()
     }
     @Test fun replayUpdatesSameSystemIdentity(): Unit = runBlocking {
         publish(); await { child() != null }
@@ -178,20 +200,54 @@ class NotificationPublisherTest {
     }
     @Test fun systemChannelBlockIsRespectedWithoutFallbackOrFalseDelivery(): Unit = runBlocking {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val initialImportance = renewalChannel().importance
+        assertTrue(manager.areNotificationsEnabled())
+        assertTrue("Channel must start enabled", initialImportance > NotificationManager.IMPORTANCE_NONE)
+        val samsungSettings = Build.MANUFACTURER.equals("samsung", ignoreCase = true) && Build.VERSION.SDK_INT >= 37
+        val selector = if (samsungSettings) By.res("com.android.settings", "sesl_switchbar_container")
+            else By.res(Pattern.compile("(android|com.android.settings):id/switch_widget"))
+        val popUpTitle = By.res("android", "title")
+            .text(Pattern.compile("Отображение во всплывающем окне|Show as pop-up", Pattern.CASE_INSENSITIVE))
+        val popUpSwitch = By.res("android", "switch_widget")
+        val popUpRow = By.clazz("android.widget.LinearLayout").clickable(true)
+            .hasDescendant(popUpTitle).hasDescendant(popUpSwitch)
+        val restorePopUp = samsungSettings && initialImportance == NotificationManager.IMPORTANCE_HIGH
+        fun trace(phase: String) {
+            val channel = renewalChannel()
+            Log.i("NotificationPublisherTest", "$phase channel=${channel.id} importance=${channel.importance} appEnabled=${manager.areNotificationsEnabled()} userSet=${channel.hasUserSetImportance()}")
+        }
+
         context.startActivity(Intent(AndroidSettings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
             .putExtra(AndroidSettings.EXTRA_APP_PACKAGE,context.packageName)
             .putExtra(AndroidSettings.EXTRA_CHANNEL_ID,AndroidReminderPublisher.PAYMENTS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        val selector = By.res(Pattern.compile("(android|com.android.settings):id/switch_widget"))
         try {
+            if (restorePopUp) assertNotNull("Samsung pop-up control must be restorable", device.wait(Until.findObject(popUpRow), 5_000))
             val toggle = device.wait(Until.findObject(selector),5_000)
-            assertNotNull("Real Android channel control",toggle); toggle.click()
-            await { !publisher.access().renewalsEnabled }
-            assertEquals(PublicationResult.UNAVAILABLE,publish()); assertNull(child())
+            assertNotNull("Real Android channel control",toggle)
+            trace("before-block")
+            toggle.click()
+            await("OS channel did not become blocked") { !publisher.access().renewalsEnabled }
+            assertEquals(NotificationManager.IMPORTANCE_NONE, renewalChannel().importance)
+            assertTrue("Only the channel is blocked", manager.areNotificationsEnabled())
+            trace("blocked")
+            val result = publish()
+            assertEquals(PublicationResult.UNAVAILABLE, result); assertNull(child())
             assertTrue(db.deliveries().all().all { it.state == DeliveryState.PENDING && it.deliveredAt == null })
+            Log.i("NotificationPublisherTest", "blocked publication=$result activeChild=false ledger=${db.deliveries().all().map { it.state }}")
             publisher.createChannels(); assertFalse(publisher.access().renewalsEnabled)
         } finally {
-            if (!publisher.access().renewalsEnabled) device.wait(Until.findObject(selector),5_000)?.click()
-            device.pressBack(); await { publisher.access().renewalsEnabled }
+            try {
+                if (!publisher.access().renewalsEnabled) device.wait(Until.findObject(selector),5_000)?.click()
+                await("OS channel did not return to an enabled state") { publisher.access().renewalsEnabled }
+                if (restorePopUp && renewalChannel().importance != initialImportance) {
+                    // Samsung resets HIGH to DEFAULT when turning the channel back on.
+                    checkNotNull(device.wait(Until.findObject(popUpRow), 5_000)).findObject(popUpSwitch).click()
+                }
+                await("OS channel did not restore its initial importance") { renewalChannel().importance == initialImportance }
+                trace("restored")
+            } finally {
+                device.pressBack()
+            }
         }
     }
     @Test fun permissionOfferHistorySurvivesStoreReopening(): Unit = runBlocking {
