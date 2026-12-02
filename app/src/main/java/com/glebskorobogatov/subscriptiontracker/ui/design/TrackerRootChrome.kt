@@ -1,11 +1,6 @@
 package com.glebskorobogatov.subscriptiontracker.ui.design
 
-import android.content.ContentResolver
 import android.content.Context
-import android.database.ContentObserver
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -20,7 +15,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -73,8 +67,6 @@ internal class RootPanelController(val tab: TrackerTab) {
 }
 
 internal val LocalRootPanels = staticCompositionLocalOf<RootPanelController?> { null }
-/** User preference from settings. System animator scale is read separately by trackerMotionDuration. */
-internal val LocalTrackerAnimations = staticCompositionLocalOf { true }
 internal val LocalRootContentPadding = staticCompositionLocalOf<PaddingValues> { PaddingValues(0.dp) }
 /** Spec that was current before the island inset. Horizontal containers restore it. */
 internal val LocalVerticalSafeBringIntoViewParent = staticCompositionLocalOf<BringIntoViewSpec?> { null }
@@ -115,26 +107,6 @@ internal fun WithoutVerticalSafeBringIntoView(content: @Composable () -> Unit) {
     LaunchedEffect(controller,read) { snapshotFlow { read() }.distinctUntilChanged().collect { controller.refresh() } }
 }
 
-@Composable internal fun trackerMotionDuration(animationsEnabled: Boolean = true): Int {
-    val resolver = LocalContext.current.contentResolver
-    val scope = rememberCoroutineScope()
-    // The window recomposer publishes this scale. A test recomposer omits it, and a positive
-    // value must not hide animator_duration_scale = 0, so the global setting is read as well.
-    val composed = scope.coroutineContext[MotionDurationScale]?.scaleFactor
-    var stored by remember(resolver) { mutableFloatStateOf(animatorDurationScale(resolver)) }
-    DisposableEffect(resolver) {
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) { stored = animatorDurationScale(resolver) }
-        }
-        resolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),false,observer)
-        stored = animatorDurationScale(resolver)
-        onDispose { resolver.unregisterContentObserver(observer) }
-    }
-    val scale = if(!stored.isFinite() || stored <= 0f) stored else composed ?: stored
-    return TrackerMotion.durationMillis(animationsEnabled,scale)
-}
-private fun animatorDurationScale(resolver: ContentResolver): Float =
-    Settings.Global.getFloat(resolver,Settings.Global.ANIMATOR_DURATION_SCALE,1f)
 @Composable private fun touchExplorationEnabled(): Boolean {
     val context = LocalContext.current
     val manager = remember(context) { context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager }

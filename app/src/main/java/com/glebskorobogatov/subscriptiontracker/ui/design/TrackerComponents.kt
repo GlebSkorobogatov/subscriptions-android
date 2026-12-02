@@ -1,5 +1,6 @@
 package com.glebskorobogatov.subscriptiontracker.ui.design
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -42,6 +43,25 @@ fun TrackerSecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier
         shape = TrackerShapes.capsule,colors = ButtonDefaults.filledTonalButtonColors(
             containerColor = TrackerDesign.colors.surfaceSubtle,contentColor = TrackerDesign.colors.textPrimary,
             disabledContainerColor = TrackerDesign.colors.surfaceSubtle,disabledContentColor = TrackerDesign.colors.textSecondary)) { Text(text) }
+}
+
+@Composable
+internal fun TrackerOutlineButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = TrackerDimensions.minimumTouchTarget),
+        enabled = enabled,
+        shape = TrackerShapes.capsule,
+        border = BorderStroke(
+            TrackerDimensions.outlineWidth,
+            if (enabled) TrackerDesign.colors.textSecondary else TrackerDesign.colors.divider,
+        ),
+    ) { Text(text) }
 }
 
 @Composable

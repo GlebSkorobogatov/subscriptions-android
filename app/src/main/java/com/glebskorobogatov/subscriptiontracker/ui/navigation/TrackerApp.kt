@@ -212,78 +212,79 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
             savedFeedback = null
         }
     }
-    val duration = trackerMotionDuration(animationsEnabled)
-    // A fade still installs an alpha animation; None keeps alpha at 1, so a zero duration has no transition.
-    val enter = if(duration == 0) EnterTransition.None else fadeIn(tween(duration))
-    val exit = if(duration == 0) ExitTransition.None else fadeOut(tween(duration))
     val saveMessage = if (!editor && savedFeedback != null) stringResource(R.string.editor_save_feedback) else null
-    CompositionLocalProvider(LocalSubscriptionAssets provides owner, LocalTrackerAnimations provides animationsEnabled) {
-        Scaffold(contentWindowInsets = if(root != null) WindowInsets(0,0,0,0) else WindowInsets.safeDrawing,
-            topBar = {
-                if(editor) com.glebskorobogatov.subscriptiontracker.ui.editor.EditorHeader(stringResource(
-                    if(entry?.toRoute<SubscriptionEditor>()?.subscriptionId != null) R.string.editor_edit_title else R.string.editor_title)) { userBackRequest++ }
-                else if(archive) TrackerPageHeader(stringResource(R.string.archive),onBack = { nav.popBackStack() })
-            }) { padding ->
-            TrackerRootChrome(root,::select,{ nav.navigate(SubscriptionEditor()) { launchSingleTop = true } },
-                Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), animationsEnabled = animationsEnabled,
-                saveFeedback = saveMessage.takeUnless { details }) {
-                NavHost(nav,startDestination = Subscriptions,modifier = Modifier.fillMaxSize(),
-                    enterTransition = { enter },exitTransition = { exit },
-                    popEnterTransition = { enter },popExitTransition = { exit }) {
-                    composable<Subscriptions> { SubscriptionsScreen(state,
-                        onAdd = { nav.navigate(SubscriptionEditor()) { launchSingleTop = true } },
-                        onOpen = { nav.navigate(SubscriptionDetails(it.toString())) { launchSingleTop = true } },onRetry = onRetry) }
-                    composable<SubscriptionEditor> { backEntry ->
-                        val id = backEntry.toRoute<SubscriptionEditor>().subscriptionId?.let(UUID::fromString)
-                        val model: com.glebskorobogatov.subscriptiontracker.ui.editor.EditorViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
-                            viewModelStoreOwner = backEntry,factory = viewModelFactory { initializer {
-                                com.glebskorobogatov.subscriptiontracker.ui.editor.EditorViewModel(createSavedStateHandle(),owner,id)
-                            } })
-                        com.glebskorobogatov.subscriptiontracker.ui.editor.EditorScreen(model,exitRequest,userBackRequest,
-                            liveNotificationSequence = notificationState?.navigation?.sequence,
-                            boundExitSequence = exitBinding.sequence,
-                            onSaved = {
-                                savedFeedback = Any()
-                                notifications?.afterSaved(it)
-                            },
-                            onExitArmed = { live -> exitBinding = exitBinding.arm(live) },
-                            onExitCancelled = {
-                                exitBinding.sequence?.let { notifications?.consumed(it) }
-                                exitBinding = exitBinding.finish()
-                            },
-                            onExitAbandoned = { exitBinding = exitBinding.finish() }) { nav.popBackStack() }
+    CompositionLocalProvider(LocalSubscriptionAssets provides owner) {
+        ProvideTrackerMotion(animationsEnabled) {
+            val duration = trackerMotionDuration()
+            val enter = if (duration == 0) EnterTransition.None else fadeIn(tween(duration))
+            val exit = if (duration == 0) ExitTransition.None else fadeOut(tween(duration))
+            Scaffold(contentWindowInsets = if(root != null) WindowInsets(0,0,0,0) else WindowInsets.safeDrawing,
+                topBar = {
+                    if(editor) com.glebskorobogatov.subscriptiontracker.ui.editor.EditorHeader(stringResource(
+                        if(entry?.toRoute<SubscriptionEditor>()?.subscriptionId != null) R.string.editor_edit_title else R.string.editor_title)) { userBackRequest++ }
+                    else if(archive) TrackerPageHeader(stringResource(R.string.archive),onBack = { nav.popBackStack() })
+                }) { padding ->
+                TrackerRootChrome(root,::select,{ nav.navigate(SubscriptionEditor()) { launchSingleTop = true } },
+                    Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), animationsEnabled = animationsEnabled,
+                    saveFeedback = saveMessage.takeUnless { details }) {
+                    NavHost(nav,startDestination = Subscriptions,modifier = Modifier.fillMaxSize(),
+                        enterTransition = { enter },exitTransition = { exit },
+                        popEnterTransition = { enter },popExitTransition = { exit }) {
+                        composable<Subscriptions> { SubscriptionsScreen(state,
+                            onAdd = { nav.navigate(SubscriptionEditor()) { launchSingleTop = true } },
+                            onOpen = { nav.navigate(SubscriptionDetails(it.toString())) { launchSingleTop = true } },onRetry = onRetry) }
+                        composable<SubscriptionEditor> { backEntry ->
+                            val id = backEntry.toRoute<SubscriptionEditor>().subscriptionId?.let(UUID::fromString)
+                            val model: com.glebskorobogatov.subscriptiontracker.ui.editor.EditorViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
+                                viewModelStoreOwner = backEntry,factory = viewModelFactory { initializer {
+                                    com.glebskorobogatov.subscriptiontracker.ui.editor.EditorViewModel(createSavedStateHandle(),owner,id)
+                                } })
+                            com.glebskorobogatov.subscriptiontracker.ui.editor.EditorScreen(model,exitRequest,userBackRequest,
+                                liveNotificationSequence = notificationState?.navigation?.sequence,
+                                boundExitSequence = exitBinding.sequence,
+                                onSaved = {
+                                    savedFeedback = Any()
+                                    notifications?.afterSaved(it)
+                                },
+                                onExitArmed = { live -> exitBinding = exitBinding.arm(live) },
+                                onExitCancelled = {
+                                    exitBinding.sequence?.let { notifications?.consumed(it) }
+                                    exitBinding = exitBinding.finish()
+                                },
+                                onExitAbandoned = { exitBinding = exitBinding.finish() }) { nav.popBackStack() }
+                        }
+                        composable<SubscriptionDetails> { backEntry ->
+                            val id = UUID.fromString(backEntry.toRoute<SubscriptionDetails>().subscriptionId)
+                            DetailsScreen(detailsModel(backEntry), id, 0,
+                                onBack = { leaveDetails(backEntry) },
+                                onEdit = {
+                                    if (nav.currentBackStackEntry === backEntry) nav.navigate(SubscriptionEditor(id.toString()))
+                                },
+                                onDeleted = { leaveDetails(backEntry) },
+                                onArchived = { leaveDetails(backEntry) },
+                                saveFeedback = saveMessage.takeIf { backEntry === entry })
+                        }
+                        composable<Finance> { backEntry ->
+                            val model: com.glebskorobogatov.subscriptiontracker.ui.finance.FinanceViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
+                                viewModelStoreOwner = backEntry,factory = viewModelFactory { initializer {
+                                    com.glebskorobogatov.subscriptiontracker.ui.finance.FinanceViewModel(createSavedStateHandle(),owner)
+                                } })
+                            FinanceScreen(model, settingsModel)
+                        }
+                        composable<Archive> { backEntry ->
+                            val model: com.glebskorobogatov.subscriptiontracker.ui.archive.ArchiveViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
+                                viewModelStoreOwner = backEntry,factory = viewModelFactory { initializer {
+                                    com.glebskorobogatov.subscriptiontracker.ui.archive.ArchiveViewModel(owner)
+                                } })
+                            ArchiveScreen(model) { nav.navigate(SubscriptionDetails(it.toString())) { launchSingleTop = true } }
+                        }
+                        composable<Settings> { SettingsScreen(settingsModel,notificationState?.access,onNotificationSettings,
+                            onArchive = { nav.navigate(Archive) { launchSingleTop = true } }) }
                     }
-                    composable<SubscriptionDetails> { backEntry ->
-                        val id = UUID.fromString(backEntry.toRoute<SubscriptionDetails>().subscriptionId)
-                        DetailsScreen(detailsModel(backEntry), id, 0,
-                            onBack = { leaveDetails(backEntry) },
-                            onEdit = {
-                                if (nav.currentBackStackEntry === backEntry) nav.navigate(SubscriptionEditor(id.toString()))
-                            },
-                            onDeleted = { leaveDetails(backEntry) },
-                            onArchived = { leaveDetails(backEntry) },
-                            saveFeedback = saveMessage.takeIf { backEntry === entry })
-                    }
-                    composable<Finance> { backEntry ->
-                        val model: com.glebskorobogatov.subscriptiontracker.ui.finance.FinanceViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
-                            viewModelStoreOwner = backEntry,factory = viewModelFactory { initializer {
-                                com.glebskorobogatov.subscriptiontracker.ui.finance.FinanceViewModel(createSavedStateHandle(),owner)
-                            } })
-                        FinanceScreen(model, settingsModel)
-                    }
-                    composable<Archive> { backEntry ->
-                        val model: com.glebskorobogatov.subscriptiontracker.ui.archive.ArchiveViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
-                            viewModelStoreOwner = backEntry,factory = viewModelFactory { initializer {
-                                com.glebskorobogatov.subscriptiontracker.ui.archive.ArchiveViewModel(owner)
-                            } })
-                        ArchiveScreen(model) { nav.navigate(SubscriptionDetails(it.toString())) { launchSingleTop = true } }
-                    }
-                    composable<Settings> { SettingsScreen(settingsModel,notificationState?.access,onNotificationSettings,
-                        onArchive = { nav.navigate(Archive) { launchSingleTop = true } }) }
+                    // A root Back returns to the library, including pre-R4a stacks where Settings
+                    // used to be pushed above another root. Leaf Back remains owned by its screen.
+                    BackHandler(enabled = root != null && root != TrackerTab.Subscriptions) { select(TrackerTab.Subscriptions) }
                 }
-                // A root Back returns to the library, including pre-R4a stacks where Settings
-                // used to be pushed above another root. Leaf Back remains owned by its screen.
-                BackHandler(enabled = root != null && root != TrackerTab.Subscriptions) { select(TrackerTab.Subscriptions) }
             }
         }
     }

@@ -47,6 +47,7 @@ object TrackerDimensions {
     val contentSpacing = 16.dp
     val modalPadding = 24.dp
     val minimumTouchTarget = 48.dp
+    val outlineWidth = 1.dp
     val buttonHeight = 52.dp
     val logoSize = 54.dp
     // Details hero only. List rows and the editor keep logoSize at 54 dp.
@@ -97,6 +98,8 @@ val TrackerMoneyStyle = TrackerTypography.displaySmall.copy(fontFeatureSettings 
 /** Reusable durations; callers also respect the system MotionDurationScale. No preference storage. */
 object TrackerMotion {
     const val transitionMillis = 220
-    fun durationMillis(animationsEnabled: Boolean, systemScale: Float): Int =
-        if (!animationsEnabled || !systemScale.isFinite() || systemScale <= 0f) 0 else transitionMillis
+    const val chartMillis = 300
+    fun durationMillis(animationsEnabled: Boolean, systemScale: Float,
+        animatedMillis: Int = transitionMillis): Int =
+        if (!animationsEnabled || !systemScale.isFinite() || systemScale <= 0f) 0 else animatedMillis
 }
