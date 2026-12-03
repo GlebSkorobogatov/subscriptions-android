@@ -10,7 +10,14 @@ internal fun ComposeContentTestRule.openSettingsOffsets() {
     val dialog = "settings_offsets_dialog"
     if (onAllNodesWithTag(dialog).fetchSemanticsNodes().isNotEmpty()) return
 
-    val row = onNodeWithTag("settings_payment_offsets").performScrollTo()
+    revealSettingsTouchTarget("settings_payment_offsets").performTouchInput { click() }
+    waitUntil(5_000) { onAllNodesWithTag(dialog).fetchSemanticsNodes().isNotEmpty() }
+    onNodeWithTag(dialog).assertIsDisplayed()
+}
+
+/** Leave enough room for a physical tap when the Settings viewport extends under the island. */
+internal fun ComposeContentTestRule.revealSettingsTouchTarget(tag: String): SemanticsNodeInteraction {
+    val row = onNodeWithTag(tag).performScrollTo()
     val navigation = onAllNodesWithTag("bottom_navigation")
     val bounds = row.fetchSemanticsNode().boundsInWindow
     val overlappingIsland = navigation.fetchSemanticsNodes().map { it.boundsInWindow }
@@ -24,9 +31,7 @@ internal fun ComposeContentTestRule.openSettingsOffsets() {
     }
 
     val target = row.assertIsDisplayed().assertIsEnabled().assertHasClickAction().fetchSemanticsNode().boundsInWindow
-    assertTrue("The reminder row must clear the navigation island before tapping",
+    assertTrue("$tag must clear the navigation island before tapping",
         navigation.fetchSemanticsNodes().none { !it.boundsInWindow.isEmpty && it.boundsInWindow.overlaps(target) })
-    row.performTouchInput { click() }
-    waitUntil(5_000) { onAllNodesWithTag(dialog).fetchSemanticsNodes().isNotEmpty() }
-    onNodeWithTag(dialog).assertIsDisplayed()
+    return row
 }
