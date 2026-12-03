@@ -148,13 +148,11 @@
     <string name="settings_offsets_immediate">Изменения сохраняются сразу и применяются ко всем активным подпискам.</string>
     <string name="settings_done">Готово</string>
     <string name="editor_pick_date_for">Выбрать дату: %1$s</string>
-    <string name="finance_explanation">За 30 дней показаны ожидаемые платежи по календарю. За год показана оценка по тарифам для стандартного года из 365 дней.</string>
     <string name="finance_loading">Загружаем прогноз…</string>
     <string name="finance_error">Не удалось загрузить или рассчитать статистику. Данные не удалены.</string>
     <string name="finance_annual_estimate">Расчётная стоимость за год</string>
     <string name="finance_empty">Активных подписок пока нет</string>
     <string name="finance_empty_explanation">Прогноз и рейтинг появятся, когда будет активная подписка.</string>
-    <string name="finance_calendar_empty">В этих 12 календарных месяцах ожидаемых платежей нет.</string>
     <string name="finance_months">Прогноз по месяцам</string>
     <string name="finance_month_details">Ожидаемые платежи: %1$s</string>
     <string name="finance_month_empty">В этом месяце ожидаемых списаний нет.</string>
