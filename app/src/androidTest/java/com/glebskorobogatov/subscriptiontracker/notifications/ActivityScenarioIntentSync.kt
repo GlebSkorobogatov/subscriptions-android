@@ -9,6 +9,8 @@ import androidx.test.runner.lifecycle.Stage
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
 import java.lang.reflect.Field
 import java.lang.reflect.Modifier
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.Condition
 import java.util.concurrent.locks.ReentrantLock
 
@@ -44,12 +46,23 @@ internal inline fun <T> ActivityScenario<IsolatedMainActivity>.whileAlive(
 
 internal fun recreateForegroundActivity() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
-    instrumentation.runOnMainSync {
-        ActivityLifecycleMonitorRegistry.getInstance()
-            .getActivitiesInStage(Stage.RESUMED)
-            .filterIsInstance<IsolatedMainActivity>()
-            .single()
-            .recreate()
+    val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+    val resumed = CountDownLatch(1)
+    lateinit var original: IsolatedMainActivity
+    val observer = ActivityLifecycleCallback { activity, stage ->
+        if (stage == Stage.RESUMED && activity is IsolatedMainActivity && activity !== original) {
+            resumed.countDown()
+        }
+    }
+    try {
+        instrumentation.runOnMainSync {
+            original = monitor.getActivitiesInStage(Stage.RESUMED).filterIsInstance<IsolatedMainActivity>().single()
+            monitor.addLifecycleCallback(observer)
+            original.recreate()
+        }
+        check(resumed.await(15, TimeUnit.SECONDS)) { "The recreated test activity did not resume" }
+    } finally {
+        instrumentation.runOnMainSync { monitor.removeLifecycleCallback(observer) }
     }
     instrumentation.waitForIdleSync()
 }
