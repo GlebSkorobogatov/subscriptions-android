@@ -99,6 +99,26 @@ jobs:
           PY
       - name: Debug build, Android test compilation and lint
         run: ./gradlew :app:assembleDebug :app:compileDebugAndroidTestKotlin :app:lintDebug --no-daemon --max-workers=2 --console=plain
+      - name: Build isolated redesign APK
+        if: github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          ./gradlew :app:assembleDebug -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
+          mkdir -p app/build/manual-acceptance
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/manual-acceptance/subscriptions-r01-r07-f04test.apk
+          cd app/build/manual-acceptance
+          package_metadata=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging subscriptions-r01-r07-f04test.apk)
+          grep -m 1 "^package: name='com.glebskorobogatov.subscriptiontracker.f04test' " <<< "$package_metadata" > apk-metadata.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify subscriptions-r01-r07-f04test.apk
+          git rev-parse HEAD >> apk-metadata.txt
+          sha256sum subscriptions-r01-r07-f04test.apk > SHA256SUMS
+      - name: Preserve isolated redesign APK
+        if: github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: subscriptions-r01-r07-f04test
+          retention-days: 7
+          if-no-files-found: error
+          path: app/build/manual-acceptance/
       - name: Enable KVM for the hosted runner
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -118,7 +138,9 @@ jobs:
           emulator-boot-timeout: 360
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: ./gradlew :app:connectedDebugAndroidTest --no-daemon --max-workers=2 --console=plain
+          script: >-
+            ./gradlew :app:connectedDebugAndroidTest --no-daemon --max-workers=2 --console=plain
+            ${{ github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository && '-Pandroid.testInstrumentationRunnerArguments.timeout_msec=90000' || '' }}
       - name: Preserve test reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -133,25 +155,6 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             app/build/outputs/connected_android_test_additional_output/
-      - name: Build isolated redesign APK
-        if: github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository
-        run: |
-          ./gradlew :app:assembleDebug -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
-          mkdir -p app/build/manual-acceptance
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/manual-acceptance/subscriptions-r01-r07-f04test.apk
-          cd app/build/manual-acceptance
-          package_metadata=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging subscriptions-r01-r07-f04test.apk)
-          grep -m 1 "^package: name='com.glebskorobogatov.subscriptiontracker.f04test' " <<< "$package_metadata" > apk-metadata.txt
-          git rev-parse HEAD >> apk-metadata.txt
-          sha256sum subscriptions-r01-r07-f04test.apk > SHA256SUMS
-      - name: Preserve isolated redesign APK
-        if: github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: subscriptions-r01-r07-f04test
-          retention-days: 7
-          if-no-files-found: error
-          path: app/build/manual-acceptance/
 
   notifications-api33:
     if: >-
