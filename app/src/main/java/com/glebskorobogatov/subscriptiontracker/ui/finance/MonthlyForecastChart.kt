@@ -15,7 +15,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.listSaver
@@ -208,16 +207,16 @@ internal fun MonthlyForecastChart(
 
 @Composable
 private fun ForecastTooltip(amountMinor: Long) {
-    Surface(
-        Modifier.testTag("finance_chart_tooltip").clearAndSetSemantics {},
-        shape = TrackerShapes.field,
-        color = TrackerDesign.colors.selectedTabBg,
-        contentColor = TrackerDesign.colors.textPrimary,
+    val colors = TrackerDesign.colors
+    // Keep the layer purely visual so horizontal drags reach the chart beneath it.
+    Box(
+        Modifier.clip(TrackerShapes.field).background(colors.selectedTabBg)
+            .testTag("finance_chart_tooltip").clearAndSetSemantics {},
     ) {
         TrackerMoney(
             amountMinor,
             Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelMedium.copy(color = colors.textPrimary),
         )
     }
 }

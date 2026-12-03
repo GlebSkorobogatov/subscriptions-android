@@ -12,6 +12,7 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.time.YearMonth
 
 class RedesignPagerUiTest {
     @get:Rule val compose = createAndroidComposeRule<IsolatedMainActivity>()
@@ -103,11 +104,17 @@ class RedesignPagerUiTest {
         }
         tab("finance").assertIsSelected()
         assertEquals(0f, position(), 1f)
+        compose.onNodeWithTag("finance_month_${YearMonth.now().plusMonths(2)}").performClick().assertIsSelected()
+        val chartBounds = chart.fetchSemanticsNode().boundsInRoot
+        val tooltip = compose.onNodeWithTag("finance_chart_tooltip", useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val start = tooltip.center - chartBounds.topLeft
+        val before = position()
         chart.performTouchInput {
-            swipe(Offset(width * 0.82f, centerY), Offset(width * 0.18f, centerY))
+            swipe(start, Offset(width * 0.02f, start.y))
         }
         tab("finance").assertIsSelected()
-        assertTrue(position() > 0f)
+        assertTrue(position() > before)
     }
 
     @Test fun verticalDominantDiagonalHidesChromeAndSwipeAwayRestoresPositionAndVisibility() {
