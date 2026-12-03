@@ -1,6 +1,6 @@
 # Отчёт о редизайне R-01–R-07
 
-Плавающая навигация с горизонтальными жестами, новый список и переход деталей, финансовая аналитика, нижняя часть деталей и настройки уведомлений реализованы. Пятый запуск GitHub Actions подтвердил четыре исправленных сценария настроек. Итог повторного прогона для текущего HEAD и статус готовности отражаются в Draft PR №18. [Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18) · [Трассировка 30 решений](UI_REDESIGN_R01_R07_SPEC.md) · [Тестовая матрица](UI_REDESIGN_R01_R07_TEST_MATRIX.md) · [Чек-лист A55](UI_REDESIGN_R01_R07_MANUAL_ACCEPTANCE.md)
+Плавающая навигация с горизонтальными жестами, новый список и переход деталей, финансовая аналитика, нижняя часть деталей и настройки уведомлений реализованы. Пятый запуск GitHub Actions подтвердил четыре исправленных сценария настроек. Шестой подтвердил редактор и выявил несогласованность `ActivityScenario` с фактическим жизненным циклом в тесте уведомлений. Итог для текущего HEAD и статус готовности отражаются в Draft PR №18. [Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18) · [Трассировка 30 решений](UI_REDESIGN_R01_R07_SPEC.md) · [Тестовая матрица](UI_REDESIGN_R01_R07_TEST_MATRIX.md) · [Чек-лист A55](UI_REDESIGN_R01_R07_MANUAL_ACCEPTANCE.md)
 
 ## Git и точка отсчёта
 
@@ -47,6 +47,7 @@
 | GitHub Actions, эмулятор API 31, `ce2bdc5` | **TIMEOUT**. Последний счётчик журнала показывает **433 завершённых / 428 PASS / 5 FAIL / 0 SKIP**, 62 из 495 без итогового результата. Артефакт содержит logcat. Итоговый Android JUnit XML и PNG отсутствуют. [Запуск №47077179688](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47077179688) · [Артефакт](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47077179688/artifacts/15705923273) |
 | GitHub Actions, эмулятор API 31, `cb1cb35` | **495 всего / 491 PASS / 4 FAIL / 0 SKIP** по JUnit XML. JVM **433/433 PASS**, Lint, Debug, компиляция Android-тестов и изолированная APK **PASS**. [Запуск №47124417006](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47124417006) · [JUnit XML и 232 PNG](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47124417006/artifacts/15733995921) |
 | GitHub Actions, эмулятор API 31, `1f2e3cc` | **495 всего / 494 PASS / 1 FAIL / 0 SKIP** по JUnit XML. Все четыре исправленных теста настроек прошли. JVM **433/433 PASS**, Lint, Debug, компиляция Android-тестов и изолированная APK **PASS**. [Запуск №47182652742](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47182652742) · [JUnit XML и снимки](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47182652742/artifacts/15764972303) |
+| GitHub Actions, эмулятор API 31, `e5d6643`, попытка 2 | **495 всего / 494 PASS / 1 FAIL / 0 SKIP** по JUnit XML. Сценарий черновика прошёл. Единственное падение произошло до фактического пересоздания Activity в тесте уведомления. JVM **433/433 PASS**, Lint, Debug, компиляция и изолированная APK **PASS**. Попытка 1 остановилась до тестов при загрузке KSP. [Запуск №47186490424](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47186490424) · [JUnit XML и снимки](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47186490424/artifacts/15767282223) |
 | Дополнительные задания API 33 и 35 | **SKIPPED** по условиям веток для прошлых этапов уведомлений и доступности. Для пары веток текущего PR настроен обязательный полный набор API 31. [Условия workflow](../../.github/workflows/android-integration.yml) |
 | Визуальный просмотр ранней сборки `2f5bb70` | Просмотрены 17 подлинных кадров из 203 PNG с синтетическими записями. Экраны подписок, пустого состояния, финансов, деталей и настроек видны в разных темах. Есть ландшафтные кадры. [JUnit XML и 203 PNG](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47072416235/artifacts/15703723190) |
 | TalkBack, замеры кадров и ручная приёмка | **NOT RUN**. Кадры API 31 показывают статическое состояние тестовых сценариев. |
@@ -89,18 +90,20 @@
 
 Пятый запуск обнаружил одно падение `R5aEditorUiTest.backClosesTheSheetBeforeTheDraftAndRecreationKeepsIt`. Редактор и имя черновика восстановились, поле опорного дня осталось пустым. Тест пересоздавал Activity сразу после ввода и не проверял, что поле успело получить `31`. Logcat показывает недействительное соединение ввода во время запуска клавиатуры. Сведения о точном моменте потери отсутствуют. Теперь тест касается поля, ждёт появления клавиатуры, проверяет фокус и сравнивает точное значение до и после пересоздания. Проверки Back, предупреждения и двойного сохранения остались. [Запуск №47182652742](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47182652742)
 
+В шестом запуске Android сообщил `RESUMED` после доставки уведомления во время удаления. `ActivityScenario` отверг событие из-за смены action и data в Intent. Его `recreate` остановился в ожидании `RESUMED` до реального пересоздания. Тестовый помощник теперь ждёт `RESUMED` нового экземпляра через Android Lifecycle Monitor. Возврат выполняется системным Back. Сохранены проверка заблокированного удаления, открытие цели уведомления после завершения удаления и проверка данных. [Диагностика шестого запуска](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47186490424/artifacts/15767282223)
+
 ## Изолированная APK
 
 | Поле | Проверенное значение |
 |---|---|
 | Файл | `subscriptions-r01-r07-f04test.apk` |
-| Ревизия опубликованного артефакта | `1f2e3cc`. Исходники приложения идентичны `a8daed0`. |
+| Ревизия опубликованного артефакта | `e5d6643`. Исходники приложения идентичны `a8daed0`. |
 | Package ID | `com.glebskorobogatov.subscriptiontracker.f04test` |
 | Version name / version code | `0.1-f04-test` / `1` |
 | Минимальный / целевой API | 31 / 36 |
-| SHA-256 опубликованной APK этого запуска | `f5e79cc97866790f69b7d6fe389acb35007019903f1fdba7614e899ae0ad3f65` |
+| SHA-256 опубликованной APK этого запуска | `d425b69e299fd44a68d47e29d7b748203917a157b30a55acb9e4843445e8b3bd` |
 | Подпись | Проверена APK Signature Scheme v2 |
-| Получение | [Артефакт GitHub Actions](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47182652742/artifacts/15763872057). Свежий запуск публикует APK с собственным `SHA256SUMS`. [Актуальная APK в PR](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18) |
+| Получение | [Артефакт GitHub Actions](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47186490424/artifacts/15766312564). Свежий запуск публикует APK с собственным `SHA256SUMS`. [Актуальная APK в PR](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18) |
 | Сборка | `./gradlew :app:assembleDebug -Pf04DeviceTest=true` |
 
 Перед установкой сверьте хеш через `sha256sum subscriptions-r01-r07-f04test.apk` и пакет через `aapt2 dump badging subscriptions-r01-r07-f04test.apk`. На тестовом устройстве установите файл через Android или `adb install subscriptions-r01-r07-f04test.apk`. Для уже установленной тестовой версии нужна совпадающая подпись. Основной экземпляр приложения использует пакет `com.glebskorobogatov.subscriptiontracker`. Сценарий изоляции проверяется пунктом 45 чек-листа.
