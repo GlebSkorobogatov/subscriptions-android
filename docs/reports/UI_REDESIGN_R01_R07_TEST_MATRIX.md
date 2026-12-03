@@ -73,7 +73,9 @@ git diff --check
 | GitHub Actions, `cb1cb35` | JVM, Lint, Debug и компиляция Android-тестов | 433 / 433 / 0 / 0 | PASS. [Запуск №47124417006](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47124417006) |
 | GitHub Actions, `cb1cb35`, эмулятор API 31 | Instrumented | 495 / 491 / 4 / 0 | FAIL. Все сценарии завершены, четыре падения в `SettingsRedesignUiTest`. [JUnit XML и 232 PNG](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47124417006/artifacts/15733995921) |
 | GitHub Actions, `cb1cb35` | Изолированная APK | — | PASS, подтверждены пакет `.f04test`, версия, подпись и SHA-256. [APK](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47124417006/artifacts/15731987364) |
-| GitHub Actions, после `1b71637` | Полный повтор | — | Актуальные результаты по HEAD и артефакты публикуются в проверках PR. [Проверки PR](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18/checks) |
+| GitHub Actions, `1f2e3cc`, эмулятор API 31 | Instrumented | 495 / 494 / 1 / 0 | Четыре сценария настроек из прошлого прогона прошли, сбой в проверке черновика после пересоздания редактора. [Запуск №47182652742](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47182652742) · [JUnit XML и снимки](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47182652742/artifacts/15764972303) |
+| GitHub Actions, `1f2e3cc` | JVM, Lint, Debug, компиляция Android-тестов и изолированная APK | 433 / 433 / 0 / 0 JVM | PASS. [APK](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47182652742/artifacts/15763872057) |
+| GitHub Actions, после уточнения сценария редактора | Полный повтор | — | Актуальные результаты по HEAD и артефакты публикуются в проверках PR. [Проверки PR](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18/checks) |
 | Samsung Galaxy A55 / другие размеры окна | 50 ручных проверок | — | NOT RUN |
 | Графические кадры `2f5bb70` | Скриншоты группы UI | — | 203 настоящих PNG в отчётах API 31, 17 просмотрены отдельно. [JUnit XML и 203 PNG](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47072416235/artifacts/15703723190) |
 | TalkBack и профилирование | Системный фокус, прокрутка, переходы | — | NOT RUN |
@@ -103,6 +105,7 @@ git diff --check
 | `SettingsNotificationRedesignUiTest` | Добавлена проверка отображения реального состояния разрешений и делегирования перехода в настройки. | Кнопка вызывает существующий сценарий, карточка отражает фактический статус. |
 | `SettingsTestNavigation.kt`, `KeyboardRotationUiTest`, `R4bGalleryUiTest` | Перед касанием строки напоминаний helper измеряет положение, прокручивает её в доступную область и ждёт видимого диалога. Коммит `edad16c`. | Реальное касание запускает диалог. Проверки выбора дней, клавиатуры и восстановления сохранены. |
 | `SettingsTestNavigation.kt`, `SettingsRedesignUiTest` | В `1b71637` добавлены измерение свободной зоны перед касанием архива и системных настроек, проверка восстановления до изменения позиции тестом и измерение абсолютной разницы соответствующих пикселей. | Сохранены вызовы реальных жестов и проверка конечных назначений. Проверяются точная позиция, значение переключателя, мгновенное исчезновение семантики островков, их геометрия и остаток движения между кадрами. |
+| `R5aEditorUiTest.backClosesTheSheetBeforeTheDraftAndRecreationKeepsIt` | Перед вводом в поле опорного дня тест касанием переводит фокус, ждёт IME и проверяет значение до пересоздания. | Ввод остаётся в интерфейсе. Сравнение точного значения после пересоздания и проверки поэтапного Back сохранены. |
 
 ## CI и артефакты
 
