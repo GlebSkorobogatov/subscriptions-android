@@ -379,10 +379,15 @@ class R5aEditorUiTest {
             steps.await("continue editing.after") { !steps.hasWarning() }
             compose.onNodeWithTag("field_name").assertTextContains("Черновик R5a")
             compose.onNodeWithTag("editor_extra").performScrollTo().performClick()
-            compose.onNodeWithTag("field_anchorDay").performScrollTo().performTextInput("31")
+            val anchorDay = compose.onNodeWithTag("field_anchorDay")
+            anchorDay.performScrollTo().assertIsDisplayed().performTouchInput { click() }
+            steps.await("anchor day keyboard ready", ::imeVisible)
+            anchorDay.assertIsFocused().performTextInput("31")
+            anchorDay.assertTextEquals("31")
+            steps.record("anchor day entered before recreation")
             compose.activityRule.scenario.recreate()
             compose.onNodeWithTag("field_name").assertTextContains("Черновик R5a")
-            compose.onNodeWithTag("field_anchorDay").performScrollTo().assertTextContains("31")
+            anchorDay.performScrollTo().assertTextEquals("31")
             steps.record("draft restored")
             compose.onNodeWithTag("editor_save").performTouchInput { doubleClick() }
             compose.onNodeWithTag("subscription_editor").assertExists()
