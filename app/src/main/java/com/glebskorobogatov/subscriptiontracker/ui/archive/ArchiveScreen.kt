@@ -29,6 +29,8 @@ import com.glebskorobogatov.subscriptiontracker.ui.design.*
 import com.glebskorobogatov.subscriptiontracker.ui.details.periodText
 import java.util.UUID
 
+private val ArchiveListMaxWidth = 720.dp
+
 @Composable
 fun ArchiveScreen(vm: ArchiveViewModel, onOpen: (UUID) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -40,7 +42,8 @@ fun ArchiveScreen(vm: ArchiveViewModel, onOpen: (UUID) -> Unit) {
 internal fun ArchivePane(state: ArchiveUiState, onOpen: (UUID) -> Unit, onRetry: () -> Unit) {
     ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(lineHeightStyle =
         LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))) {
-        LazyColumn(Modifier.fillMaxSize().testTag("archive_screen"),
+        LazyColumn(Modifier.fillMaxSize().wrapContentWidth().widthIn(max = ArchiveListMaxWidth).fillMaxWidth()
+            .testTag("archive_screen"),
             contentPadding = PaddingValues(horizontal = trackerPageHorizontalPadding(), vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (state.phase) {

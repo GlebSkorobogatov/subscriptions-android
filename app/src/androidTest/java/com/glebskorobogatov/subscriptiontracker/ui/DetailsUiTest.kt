@@ -1,14 +1,18 @@
 package com.glebskorobogatov.subscriptiontracker.ui
 
+import android.view.KeyEvent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
+import com.glebskorobogatov.subscriptiontracker.notifications.dismissFirstSaveNotificationExplanationIfPermissionDenied
 import org.junit.Rule
 import org.junit.Test
 
 class DetailsUiTest {
     @get:Rule val compose = createAndroidComposeRule<IsolatedMainActivity>()
-    private fun createAndOpen(periodStart: Boolean = false, diagnosticName: String? = null) {
+    private fun createAndOpen(periodStart: Boolean = false, diagnosticName: String? = null, doubleTap: Boolean = false) {
         compose.waitUntil(5000) { compose.onAllNodesWithText("Добавить подписку").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Добавить подписку").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
@@ -25,8 +29,10 @@ class DetailsUiTest {
         } else {
             compose.saveWithDiagnostics(diagnosticName, "Сервис D03", 5000, save)
         }
+        if (doubleTap) compose.dismissFirstSaveNotificationExplanationIfPermissionDenied(compose.activity)
         compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText("Сервис D03"))
-        compose.onNodeWithText("Сервис D03").performClick()
+        val subscription = compose.onNodeWithText("Сервис D03")
+        if (doubleTap) subscription.performTouchInput { doubleClick() } else subscription.performClick()
         compose.openDetailsManagement()
     }
     private fun confirm() {
@@ -41,6 +47,21 @@ class DetailsUiTest {
         compose.onNodeWithText("Редактировать").assertHasClickAction()
         compose.openDetailsManagement()
         compose.onNodeWithText("Проблема с оплатой").assertDoesNotExist()
+    }
+    @Test fun rapidCardTapsOpenOneDetailsScreenAndBackDismissesTheActionMenuFirst() {
+        createAndOpen(doubleTap = true)
+        compose.onNodeWithTag("details_action_archive").assertHasClickAction().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("details_action_delete").assertHasClickAction().assertHeightIsAtLeast(48.dp)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.onNodeWithTag("details_menu_sheet").assertDoesNotExist()
+        compose.onNodeWithTag("details_content").assertIsDisplayed()
+        compose.onNodeWithTag("details_primary").assertHasClickAction().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("details_menu").assertHasClickAction().assertHeightIsAtLeast(48.dp)
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.onNodeWithTag("details_content").assertDoesNotExist()
+        compose.onNodeWithTag("tab_subscriptions").assertIsSelected()
+        compose.onNodeWithText("Сервис D03").assertIsDisplayed()
     }
     @Test fun cancelledDeleteKeepsSubscriptionAndConfirmedDeleteReturnsHome() {
         createAndOpen()

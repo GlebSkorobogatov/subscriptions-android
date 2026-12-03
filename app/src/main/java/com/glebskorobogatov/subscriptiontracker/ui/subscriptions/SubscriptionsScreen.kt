@@ -23,7 +23,10 @@ fun SubscriptionsScreen(
     onRetry: () -> Unit,
     listState: LazyListState = rememberLazyListState(),
 ) {
-    BindRootList(TrackerTab.Subscriptions, listState, canHide = state is SubscriptionsUiState.Content)
+    val ready = state != SubscriptionsUiState.Loading
+    val currentList = if (ready) listState else rememberLazyListState()
+    BindRootList(TrackerTab.Subscriptions, currentList,
+        canHide = state is SubscriptionsUiState.Content, ready = ready)
     val chrome = LocalRootContentPadding.current
     val horizontal = trackerPageHorizontalPadding()
     val top = chrome.calculateTopPadding() + TrackerDimensions.itemSpacing
@@ -33,7 +36,7 @@ fun SubscriptionsScreen(
         val safeHeight = (maxHeight - top - bottom).coerceAtLeast(0.dp)
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("subscriptions_screen"),
-            state = listState,
+            state = currentList,
             contentPadding = PaddingValues(start = horizontal, end = horizontal, top = top, bottom = bottom),
         ) {
             when (state) {

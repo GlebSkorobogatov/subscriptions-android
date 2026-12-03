@@ -59,8 +59,14 @@ class SubscriptionsRedesignUiTest {
         compose.onNodeWithText("Подписок пока нет").assertDoesNotExist()
         compose.onNodeWithText("Повторить загрузку").performClick()
         compose.runOnIdle { assertEquals(1, retries); state.value = SubscriptionsUiState.Empty() }
-        compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText("Добавить подписку"))
-        compose.onNodeWithText("Добавить подписку").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasTestTag("subscriptions_empty_add"))
+        compose.onNodeWithTag("subscriptions_empty_illustration", useUnmergedTree = true)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+            .assertHasNoClickAction()
+        compose.onNodeWithText("Подписок пока нет").assertIsDisplayed()
+        compose.onNodeWithText("Все ваши подписки в одном месте").assertIsDisplayed()
+        compose.onNodeWithTag("subscriptions_empty_add").assertIsDisplayed().assertTextContains("Добавить подписку")
+            .assertHeightIsAtLeast(48.dp).performClick()
         compose.runOnIdle { assertEquals(1, adds) }
     }
 

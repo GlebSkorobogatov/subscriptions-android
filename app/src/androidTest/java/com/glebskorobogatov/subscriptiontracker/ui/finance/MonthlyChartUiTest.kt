@@ -21,17 +21,21 @@ class MonthlyChartUiTest {
     private val format = DateTimeFormatter.ofPattern("LLLL yyyy",Locale.forLanguageTag("ru"))
     private fun chart() = compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_month_chart"))
     private fun column(month: YearMonth) = compose.onNodeWithTag("finance_month_$month")
+    private fun horizon(months: Int) = compose.onNodeWithTag("finance_horizon_$months")
     private fun select(month: YearMonth) { chart(); column(month).performScrollTo().assertIsDisplayed().performClick().assertIsSelected() }
     private fun description(month: YearMonth,money: Money) = "${month.format(format)}. Ожидаемые платежи: ${com.glebskorobogatov.subscriptiontracker.ui.design.formatTrackerRub(money.amountMinor)}"
     @Test fun everyHorizonMatchesForecastAmountsAndPixelProportions() {
         var ui by mutableStateOf(FinancePreviewData.state())
         compose.setContent { TrackerTheme { FinancePane(ui,onMonth = { ui = ui.copy(month = it) }) } }
-        run {
-            compose.runOnIdle { ui = FinancePreviewData.state() }
+        val forecast = requireNotNull(ui.snapshot!!.forecast)
+        for (horizon in listOf(12, 3, 6)) {
+            compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_horizon_$horizon"))
+            horizon(horizon).performSemanticsAction(SemanticsActions.OnClick) { it() }
+            horizon(horizon).assertIsSelected()
             chart()
-            val forecast = requireNotNull(ui.snapshot!!.forecast)
-            val maximum = forecast.months.values.maxOf { it.totalMinor }
-            for((month,data) in forecast.months) {
+            val visibleMonths = forecast.months.entries.take(horizon)
+            val maximum = visibleMonths.maxOf { it.value.totalMinor }
+            for((month,data) in visibleMonths) {
                 column(month).performScrollTo().assertHasClickAction().assertContentDescriptionEquals(description(month,Money(data.totalMinor,CurrencyCode.of("RUB"))))
                 val plot = compose.onNodeWithTag("finance_plot_$month",useUnmergedTree = true).fetchSemanticsNode().size.height
                 val actual = compose.onNodeWithTag("finance_bar_$month",useUnmergedTree = true).fetchSemanticsNode().size.height
@@ -39,7 +43,35 @@ class MonthlyChartUiTest {
                     .multiply(java.math.BigInteger.valueOf(plot.toLong())).divide(java.math.BigInteger.valueOf(maximum)).toInt()
                 assertEquals(expected,actual)
             }
+            forecast.months.keys.drop(horizon).forEach { column(it).assertDoesNotExist() }
         }
+    }
+
+    @Test fun shrinkingAndRapidlyChangingHorizonKeepSelectionAndTotalsCurrent() {
+        var ui by mutableStateOf(FinancePreviewData.state())
+        compose.setContent { TrackerTheme { FinancePane(ui, onMonth = { ui = ui.copy(month = it) }) } }
+        val months = requireNotNull(ui.snapshot?.forecast).months.keys.toList()
+        select(months.last())
+        val screen = compose.onNodeWithTag("finance_screen")
+        screen.performScrollToNode(hasTestTag("finance_horizon_3"))
+        horizon(3).performSemanticsAction(SemanticsActions.OnClick) { it() }.assertIsSelected()
+        chart()
+        column(months.first()).assertIsSelected().assertIsDisplayed()
+        column(months.last()).assertDoesNotExist()
+        compose.onNodeWithTag("finance_chart_tooltip", useUnmergedTree = true).assertIsDisplayed()
+
+        screen.performScrollToNode(hasTestTag("finance_horizon_12"))
+        val clicks = listOf(12, 3, 12, 6).map { horizon(it).fetchSemanticsNode().config[SemanticsActions.OnClick].action }
+        compose.runOnUiThread { clicks.forEach { requireNotNull(it).invoke() } }
+        horizon(6).assertIsSelected()
+        chart()
+        column(months.first()).assertIsSelected()
+        column(months[5]).performScrollTo().assertIsDisplayed()
+        column(months[6]).assertDoesNotExist()
+        screen.performScrollToNode(hasTestTag("finance_selected_total"))
+        compose.onNodeWithTag("finance_selected_total").assertTextEquals("1 098 ₽")
+        screen.performScrollToNode(hasTestTag("finance_30_total"))
+        compose.onNodeWithTag("finance_30_total").assertTextEquals("1 597 ₽")
     }
     @Test fun tapSelectsExactMonthTotalAndEventsAndCurrencyChangeCannotMixAmounts() {
         var ui by mutableStateOf(FinancePreviewData.state())

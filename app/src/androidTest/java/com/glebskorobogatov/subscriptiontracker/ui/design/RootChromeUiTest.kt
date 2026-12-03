@@ -1,5 +1,6 @@
 package com.glebskorobogatov.subscriptiontracker.ui.design
 
+import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -9,13 +10,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
 import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.*
 import org.junit.Assert.*
@@ -29,6 +30,23 @@ class RootChromeUiTest {
     private val rows = (1L..40L).map { SubscriptionsPreviewData.video.copy(id = UUID(0,it),name = "Учебная строка $it") }
     private fun state() = SubscriptionsPreviewData.content(rows,emptyList())
     @Test fun disabledAnimationsAndZeroScaleHideOnTheNextFrameWhileEnabledMotionStaysVisible() {
+        val saved = shell("settings get global animator_duration_scale")
+        try {
+            shell("settings put global animator_duration_scale 1")
+            verifyMotion()
+        } finally {
+            if (saved == "null") shell("settings delete global animator_duration_scale")
+            else shell("settings put global animator_duration_scale $saved")
+        }
+    }
+
+    private fun shell(command: String): String {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        return ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command))
+            .bufferedReader().use { it.readText().trim() }
+    }
+
+    private fun verifyMotion() {
         compose.mainClock.autoAdvance = false
         var animations by mutableStateOf(false)
         var forced by mutableStateOf<Boolean?>(null)
@@ -60,6 +78,14 @@ class RootChromeUiTest {
         val late = meanIn(bounds)
         assertTrue("Island still drawn at 32 ms: before=$before mid=$mid late=$late",kotlin.math.abs(mid-before) < kotlin.math.abs(late-before))
         assertTrue("Island gone after 220 ms: before=$before late=$late",kotlin.math.abs(late-before) > 0.02f)
+
+        shell("settings put global animator_duration_scale 0")
+        compose.runOnUiThread { forced = true }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithTag("bottom_navigation").assertIsDisplayed()
+        compose.runOnUiThread { forced = false }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
     }
     private fun meanIn(bounds: androidx.compose.ui.geometry.Rect): Float {
         val pixels = compose.onRoot().captureToImage().toPixelMap()
@@ -147,19 +173,20 @@ class RootChromeUiTest {
         compose.onNodeWithTag("bottom_navigation").assertIsDisplayed()
         compose.onNodeWithTag("root_header").assertIsDisplayed()
     }
-    @Test fun islandBackgroundAloneIsEightyFivePercentAndSelectionAndIconsAreOpaque() {
+    @Test fun islandBackgroundSelectionAndIconsAreOpaque() {
         compose.setContent { TrackerTheme(Theme.LIGHT) { Box(Modifier.fillMaxSize().background(Color.Black)) {
             TrackerBottomNavigation(TrackerTab.Subscriptions,{},windowInsets = WindowInsets(0,0,0,0))
         } } }
         val bitmap = compose.onNodeWithTag("bottom_navigation").captureToImage()
         val pixels = bitmap.toPixelMap()
-        val scale = bitmap.width/204f
-        val background = pixels[(102*scale).toInt(),(10*scale).toInt()]
-        assertEquals(LightTrackerColors.surfaceRaised.copy(alpha = 0.85f).compositeOver(Color.Black).toArgb(),background.toArgb())
-        assertEquals(LightTrackerColors.selectedTabBg.toArgb(),pixels[(38*scale).toInt(),(10*scale).toInt()].toArgb())
-        assertTrue((18..58).any { x -> (17..43).any { y -> pixels[(x*scale).toInt(),(y*scale).toInt()].toArgb() == LightTrackerColors.textPrimary.toArgb() } })
+        assertEquals(LightTrackerColors.surfaceRaised.toArgb(), pixels[bitmap.width / 2, bitmap.height / 6].toArgb())
+        val selected = compose.onNodeWithTag("tab_subscriptions").captureToImage().toPixelMap()
+        assertEquals(LightTrackerColors.selectedTabBg.toArgb(), selected[selected.width / 2, selected.height / 8].toArgb())
+        assertTrue((0 until selected.width).any { x -> (0 until selected.height).any { y ->
+            selected[x, y].toArgb() == LightTrackerColors.textPrimary.toArgb()
+        } })
     }
-    @Test fun translucentWrapperDoesNotInterceptTouchesOutsideTheCompactIsland() {
+    @Test fun floatingWrapperDoesNotInterceptTouchesOutsideTheCompactIsland() {
         var clicks = 0
         compose.setContent { TrackerTheme { TrackerRootChrome(TrackerTab.Subscriptions,{},{}) {
             Box(Modifier.fillMaxSize()) {

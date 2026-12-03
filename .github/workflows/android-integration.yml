@@ -2,7 +2,7 @@ name: Android integration API 31
 
 on:
   pull_request:
-    branches: [codex/c-02-datastore-settings, codex/c-03-payment-transactions, codex/c-04-lifecycle-persistence, codex/c-05-refunds, codex/c-06-integration, codex/a-03-navigation, codex/d-01-subscriptions-screen, codex/d-02-subscription-form, codex/d-03-subscription-details, codex/d-04-payment-history, codex/ui-redesign-foundation, codex/ui-01-design-system-navigation, codex/ui-02-subscriptions-screen, codex/ui-03-details-editor, codex/ui-04-payments-history-refunds, codex/ui-05-archive-settings, codex/ui-06-cross-screen-polish, codex/e-01-finance-monthly-forecast, codex/e-02-finance-interactive-chart, codex/f-01-reminder-rules, codex/f-02-workmanager-ledger, codex/f-03-android-notifications, codex/docs-personal-release-rustore-plan, codex/g-01-photo-picker-assets, codex/g-02-offline-logo-catalog, codex/g-03-accessibility-themes-polish]
+    branches: [codex/c-02-datastore-settings, codex/c-03-payment-transactions, codex/c-04-lifecycle-persistence, codex/c-05-refunds, codex/c-06-integration, codex/a-03-navigation, codex/d-01-subscriptions-screen, codex/d-02-subscription-form, codex/d-03-subscription-details, codex/d-04-payment-history, codex/ui-redesign-foundation, codex/ui-01-design-system-navigation, codex/ui-02-subscriptions-screen, codex/ui-03-details-editor, codex/ui-04-payments-history-refunds, codex/ui-05-archive-settings, codex/ui-06-cross-screen-polish, codex/e-01-finance-monthly-forecast, codex/e-02-finance-interactive-chart, codex/f-01-reminder-rules, codex/f-02-workmanager-ledger, codex/f-03-android-notifications, codex/docs-personal-release-rustore-plan, codex/g-01-photo-picker-assets, codex/g-02-offline-logo-catalog, codex/g-03-accessibility-themes-polish, codex/post-regression-baseline]
     types: [opened, reopened, synchronize, ready_for_review]
     paths:
       - '.github/workflows/android-integration.yml'
@@ -52,7 +52,8 @@ jobs:
       (github.head_ref == 'codex/g-01-photo-picker-assets' && github.base_ref == 'codex/docs-personal-release-rustore-plan') ||
       (github.head_ref == 'codex/g-02-offline-logo-catalog' && github.base_ref == 'codex/g-01-photo-picker-assets') ||
       (github.head_ref == 'codex/g-03-accessibility-themes-polish' && github.base_ref == 'codex/g-02-offline-logo-catalog') ||
-      (github.head_ref == 'codex/g-02b-generic-subscription-icons' && github.base_ref == 'codex/g-03-accessibility-themes-polish')
+      (github.head_ref == 'codex/g-02b-generic-subscription-icons' && github.base_ref == 'codex/g-03-accessibility-themes-polish') ||
+      (github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -132,6 +133,25 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             app/build/outputs/connected_android_test_additional_output/
+      - name: Build isolated redesign APK
+        if: github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          ./gradlew :app:assembleDebug -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
+          mkdir -p app/build/manual-acceptance
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/manual-acceptance/subscriptions-r01-r07-f04test.apk
+          cd app/build/manual-acceptance
+          package_metadata=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging subscriptions-r01-r07-f04test.apk)
+          grep -m 1 "^package: name='com.glebskorobogatov.subscriptiontracker.f04test' " <<< "$package_metadata" > apk-metadata.txt
+          git rev-parse HEAD >> apk-metadata.txt
+          sha256sum subscriptions-r01-r07-f04test.apk > SHA256SUMS
+      - name: Preserve isolated redesign APK
+        if: github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: subscriptions-r01-r07-f04test
+          retention-days: 7
+          if-no-files-found: error
+          path: app/build/manual-acceptance/
 
   notifications-api33:
     if: >-

@@ -59,6 +59,11 @@ class FinanceStatisticsUiTest {
             compose.onNode(hasText("За месяц") and hasAnyAncestor(hasTestTag("finance_summary"))).assertDoesNotExist()
         }
         card()
+        val calculation = scroll("finance_calculation_details").assertHasClickAction().assertHeightIsAtLeast(48.dp)
+        calculation.performClick()
+        compose.onNodeWithText(compose.activity.getString(com.glebskorobogatov.subscriptiontracker.R.string.finance_calculation_window))
+            .assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(com.glebskorobogatov.subscriptiontracker.R.string.settings_done)).performClick()
         val month = "finance_month_2027-02"
         scroll("finance_month_chart")
         compose.onNodeWithTag(month).performScrollTo().performClick().assertIsSelected()
@@ -70,9 +75,13 @@ class FinanceStatisticsUiTest {
         }
         scroll("finance_ranking_amount_${weekly.id}").assertTextEquals("434,52 ₽")
         scroll("finance_ranking_amount_${outside.id}").assertTextEquals("100 ₽")
+        scroll("finance_ranking_percent_${weekly.id}").assertTextContains("81,3", substring = true).assertTextContains("%", substring = true)
+        scroll("finance_ranking_percent_${outside.id}").assertTextContains("18,7", substring = true).assertTextContains("%", substring = true)
         scroll("finance_ranking_period_YEAR").performClick().assertIsSelected()
         scroll("finance_ranking_amount_${weekly.id}").assertTextEquals("5 214,29 ₽")
         scroll("finance_ranking_amount_${outside.id}").assertTextEquals("1 200 ₽")
+        scroll("finance_ranking_percent_${weekly.id}").assertTextContains("81,3", substring = true)
+        scroll("finance_ranking_percent_${outside.id}").assertTextContains("18,7", substring = true)
         scroll("finance_selected_total").assertTextEquals("400 ₽")
         card()
         assertEquals(YearMonth.of(2027, 2), state.month)
@@ -89,6 +98,8 @@ class FinanceStatisticsUiTest {
         scroll("finance_total").assertTextEquals("0,01 ₽")
         scroll("finance_ranking_amount_${high.id}").assertTextEquals("0 ₽")
         scroll("finance_ranking_amount_${low.id}").assertTextEquals("0 ₽")
+        scroll("finance_ranking_percent_${high.id}").assertTextContains("57,1", substring = true)
+        scroll("finance_ranking_percent_${low.id}").assertTextContains("42,9", substring = true)
         val highTag = "finance_ranking_${high.id}"
         val lowTag = "finance_ranking_${low.id}"
         scroll(lowTag).assert(!hasClickAction())

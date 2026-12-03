@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
@@ -93,10 +94,12 @@ class UxOverlapF5Test {
             val scrollBeforeReverse = financeList.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
             financeList.performTouchInput {
                 val listMargin = width * 0.05f
-                swipe(Offset(listMargin, height * 0.40f), Offset(listMargin, height * 0.475f), durationMillis = 600)
+                val distance = maxOf(height * 0.075f, 80.dp.toPx())
+                swipe(Offset(listMargin, height * 0.40f), Offset(listMargin, height * 0.40f + distance), durationMillis = 600)
             }
             val scrollAfterReverse = financeList.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
             note("vertical scroll after reverse gesture: $scrollBeforeReverse -> $scrollAfterReverse")
+            reveal(year)
             compose.waitUntil("YEAR and the navigation island are fully visible without overlap", 5_000) {
                 val yearBounds = fullyVisibleBounds(year)
                 val islandBounds = fullyVisibleBounds(island)
@@ -140,9 +143,15 @@ class UxOverlapF5Test {
         ranking("after coordinate YEAR tap", "YEAR")
         capture("year-selected")
 
+        val islandBeforeRecreation = bounds(island)
         compose.activityRule.scenario.recreate()
         awaitFinance()
-        compose.onNodeWithTag("tab_finance").assertIsSelected()
+        if (islandBeforeRecreation.isEmpty && !baseline) {
+            compose.onNodeWithTag("root_page_tab_finance").assertIsDisplayed()
+            compose.onNodeWithTag(island).assertDoesNotExist()
+        } else {
+            compose.onNodeWithTag("tab_finance").assertIsSelected()
+        }
         reveal(year)
         awaitYear()
         ranking("after Activity recreation", "YEAR")

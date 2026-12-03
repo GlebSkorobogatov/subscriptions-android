@@ -22,7 +22,7 @@ import org.junit.Assert.*
 
 class FinanceUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    @Test fun monthsSelectExactExpectedEventsWithoutCurrencyOrHorizonControls() {
+    @Test fun monthsSelectExactExpectedEventsAndAvailableHorizonsWithoutCurrencyControls() {
         var ui by mutableStateOf(FinancePreviewData.state())
         compose.setContent { TrackerTheme { FinancePane(ui,onMonth = { ui = ui.copy(month = it) }) } }
         compose.onNodeWithTag("finance_total").assertTextEquals("6 587 ₽")
@@ -34,7 +34,9 @@ class FinanceUiTest {
         compose.onNodeWithTag("finance_charge_00000000-0000-0000-0000-000000000322_2027-02-28").assertDoesNotExist()
         compose.onNodeWithTag("finance_currency_KWD").assertDoesNotExist()
         compose.onNodeWithTag("finance_currency_RUB").assertDoesNotExist()
-        for (months in listOf(3,6,12)) compose.onNodeWithTag("finance_horizon_$months").assertDoesNotExist()
+        compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_horizon_12"))
+        for (months in listOf(3,6,12)) compose.onNodeWithTag("finance_horizon_$months").assertHasClickAction()
+        compose.onNodeWithTag("finance_horizon_12").assertIsSelected()
     }
 
     @Test fun loadingErrorRetryAndEmptyHaveDistinctSemantics() {

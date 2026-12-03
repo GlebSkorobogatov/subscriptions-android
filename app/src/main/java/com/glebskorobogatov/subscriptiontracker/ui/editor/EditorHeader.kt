@@ -15,10 +15,13 @@ import androidx.compose.ui.unit.dp
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerDimensions
 
+internal val EditorPageMaxWidth = 640.dp
+
 /** Content-sized secondary header: the long editor title can wrap with the system font scale. */
 @Composable
 fun EditorHeader(title: String, onBack: () -> Unit) {
     Row(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+        .wrapContentWidth().widthIn(max = EditorPageMaxWidth).fillMaxWidth()
         .padding(horizontal = TrackerDimensions.screenPadding, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack,stringResource(R.string.navigate_back)) }

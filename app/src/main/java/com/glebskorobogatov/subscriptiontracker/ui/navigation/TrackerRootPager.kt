@@ -10,8 +10,10 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import com.glebskorobogatov.subscriptiontracker.ui.design.LocalRootPanels
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerMotion
@@ -19,10 +21,13 @@ import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerRootChrome
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTab
 import com.glebskorobogatov.subscriptiontracker.ui.design.WithoutVerticalSafeBringIntoView
 import com.glebskorobogatov.subscriptiontracker.ui.design.rememberRootPanels
+import com.glebskorobogatov.subscriptiontracker.ui.design.rememberRootScrollConnection
 import com.glebskorobogatov.subscriptiontracker.ui.design.trackerMotionDuration
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -36,8 +41,12 @@ internal fun TrackerRootPager(
 ) {
     val tabs = TrackerTab.entries
     val pager = rememberPagerState(initialPage = route.ordinal) { tabs.size }
+    // Lazy Pager may drop offscreen page state when its enclosing Android state is saved.
+    val pageStates = rememberSaveableStateHolder()
     val panels = tabs.map { tab -> key(tab) { rememberRootPanels(tab) } }
     val currentOnSettled by rememberUpdatedState(onSettled)
+    val currentRoute by rememberUpdatedState(route)
+    var reconciledRoute by remember { mutableStateOf<TrackerTab?>(null) }
     val motion = trackerMotionDuration() > 0
     val scope = rememberCoroutineScope()
     var selectionJob by remember { mutableStateOf<Job?>(null) }
@@ -49,9 +58,16 @@ internal fun TrackerRootPager(
             selectionJob?.cancel()
             pager.scrollToPage(route.ordinal)
         }
+        reconciledRoute = route
     }
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.drop(1).collect { currentOnSettled(tabs[it]) }
+        // A cancelled animation can leave currentPage on the closest page at a nonzero offset.
+        // Only a fully aligned, idle page becomes the route.
+        snapshotFlow {
+            pager.currentPage.takeIf {
+                reconciledRoute == currentRoute && !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < 0.001f
+            }
+        }.filterNotNull().distinctUntilChanged().collect { currentOnSettled(tabs[it]) }
     }
 
     val visible = tabs[pager.currentPage]
@@ -85,12 +101,17 @@ internal fun TrackerRootPager(
                     snapAnimationSpec = if (motion) spring(stiffness = TrackerMotion.pagerStiffness) else snap(),
                 ),
             ) { index ->
-                CompositionLocalProvider(
-                    LocalRootPanels provides panels[index],
-                    LocalBringIntoViewSpec provides verticalSpec,
-                ) {
-                    Box(Modifier.fillMaxSize().testTag("root_page_${tabs[index].tag}")) {
-                        page(tabs[index])
+                val tab = tabs[index]
+                val controller = panels[index]
+                val scroll = rememberRootScrollConnection(controller, motion)
+                pageStates.SaveableStateProvider(tab.name) {
+                    CompositionLocalProvider(
+                        LocalRootPanels provides controller,
+                        LocalBringIntoViewSpec provides verticalSpec,
+                    ) {
+                        Box(Modifier.fillMaxSize().nestedScroll(scroll).testTag("root_page_${tab.tag}")) {
+                            page(tab)
+                        }
                     }
                 }
             }

@@ -106,7 +106,7 @@ class NavigationUiTest {
         back(); tab("subscriptions").assertIsSelected()
     }
     @Test fun russianLabelsAndActionSemanticsAreVisible() {
-        for ((name, label) in listOf("subscriptions" to "Подписки", "finance" to "Статистика", "settings" to "Настройки")) {
+        for ((name, label) in listOf("subscriptions" to "Подписки", "finance" to "Финансы", "settings" to "Настройки")) {
             tab(name).assertContentDescriptionEquals(label).assertHasClickAction()
         }
         compose.onNodeWithContentDescription("Открыть настройки").assertDoesNotExist()

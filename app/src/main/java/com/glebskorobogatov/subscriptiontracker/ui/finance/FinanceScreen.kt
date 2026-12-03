@@ -73,10 +73,12 @@ internal fun FinancePane(
     onRetryPeriod: () -> Unit = {},
     onReloadPeriod: () -> Unit = {},
 ) {
-    val list = rememberLazyListState()
+    val savedList = rememberLazyListState()
+    val ready = state.phase != FinancePhase.Loading
+    val list = if (ready) savedList else rememberLazyListState()
     val chart = rememberCalendarChartState()
     var monthCount by rememberSaveable { mutableIntStateOf(ForecastMonthCounts.last()) }
-    BindRootList(TrackerTab.Finance, list, canHide = state.phase == FinancePhase.Content)
+    BindRootList(TrackerTab.Finance, list, canHide = state.phase == FinancePhase.Content, ready = ready)
     KeepRankingHeadingAboveIsland(list)
     val chrome = LocalRootContentPadding.current
     val snapshot = state.snapshot
@@ -114,12 +116,14 @@ internal fun FinancePane(
                     }
                     if (forecast != null && normalized != null) {
                         val firstMonth = YearMonth.from(forecast.fromInclusive)
-                        val selectedMonth = (state.month?.takeIf { it < firstMonth.plusMonths(monthCount.toLong()) }
+                        val untilMonth = firstMonth.plusMonths(monthCount.toLong())
+                        val selectedMonth = (state.month?.takeIf { it < untilMonth }
                             ?.let(forecast.months::get)) ?: forecast.months.getValue(firstMonth)
+                        val periodEmpty = forecast.months.values.take(monthCount).none { it.charges.isNotEmpty() }
                         item(key = "calendar_heading") {
                             FinanceHeading(stringResource(R.string.finance_months), Modifier.padding(top = 12.dp))
-                            if (state.phase == FinancePhase.Content && forecast.charges.isEmpty()) {
-                                Text(stringResource(R.string.finance_calendar_empty), Modifier.testTag("finance_calendar_empty"),
+                            if (state.phase == FinancePhase.Content && periodEmpty) {
+                                Text(stringResource(R.string.finance_calendar_empty_period), Modifier.testTag("finance_calendar_empty"),
                                     color = TrackerDesign.colors.textSecondary)
                             }
                             FinancePeriodSelector(

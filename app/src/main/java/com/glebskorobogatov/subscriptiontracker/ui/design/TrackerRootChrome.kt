@@ -158,7 +158,13 @@ internal fun WithoutVerticalSafeBringIntoView(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun BindRootList(tab: TrackerTab, state: LazyListState, canHide: Boolean = true) {
+internal fun BindRootList(
+    tab: TrackerTab,
+    state: LazyListState,
+    canHide: Boolean = true,
+    ready: Boolean = true,
+) {
+    if (!ready) return
     BindRootViewport(tab, canHide) {
         RootViewport(
             state.canScrollBackward || state.canScrollForward,
@@ -236,24 +242,11 @@ internal fun TrackerRootChrome(
         if (dragAnimated && !pinned && controller?.scrolling == true) 1f else 0f,
         tween(duration), label = "scroll edge fade",
     )
-    val density = LocalDensity.current
-    val connection = remember(controller, density, dragAnimated) {
-        object : NestedScrollConnection {
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput) {
-                    controller?.scroll(consumed.x / density.density, consumed.y / density.density, dragAnimated)
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                controller?.stop()
-                return Velocity.Zero
-            }
-        }
-    }
+    val nestedScroll = if (panelController == null) {
+        Modifier.nestedScroll(rememberRootScrollConnection(controller, dragAnimated))
+    } else Modifier
     val background = TrackerDesign.colors.background
-    SubcomposeLayout(modifier.fillMaxSize().safeDrawingPadding().clipToBounds().nestedScroll(connection)) { constraints ->
+    SubcomposeLayout(modifier.fillMaxSize().safeDrawingPadding().clipToBounds().then(nestedScroll)) { constraints ->
         val panels = constraints.copy(minHeight = 0)
         val header = subcompose(RootSlot.HEADER) {
             if (selected != null) RootHeader(selected, onAdd, duration)
@@ -319,6 +312,29 @@ internal fun TrackerRootChrome(
             feedback.forEach {
                 it.placeRelative((constraints.maxWidth - it.width) / 2,
                     constraints.maxHeight - bottom - feedbackGap - it.height, zIndex = 2f)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun rememberRootScrollConnection(
+    controller: RootPanelController?,
+    dragAnimated: Boolean,
+): NestedScrollConnection {
+    val density = LocalDensity.current
+    return remember(controller, density, dragAnimated) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    controller?.scroll(consumed.x / density.density, consumed.y / density.density, dragAnimated)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                controller?.stop()
+                return Velocity.Zero
             }
         }
     }

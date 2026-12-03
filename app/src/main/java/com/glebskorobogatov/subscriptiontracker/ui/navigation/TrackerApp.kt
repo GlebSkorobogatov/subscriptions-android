@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.*
@@ -77,12 +78,7 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
     val editor = destination?.hasRoute<SubscriptionEditor>() == true
     val archive = destination?.hasRoute<Archive>() == true
     val details = destination?.hasRoute<SubscriptionDetails>() == true
-    val root = when {
-        destination?.hasRoute<Finance>() == true -> TrackerTab.Finance
-        destination?.hasRoute<Settings>() == true -> TrackerTab.Settings
-        destination == null || destination.hasRoute<Subscriptions>() -> TrackerTab.Subscriptions
-        else -> null
-    }
+    val root = if (destination == null) TrackerTab.Subscriptions else destination.rootTab()
     var exitRequest by remember { mutableIntStateOf(0) }
     var exitBinding by rememberSaveable(stateSaver = com.glebskorobogatov.subscriptiontracker.ui.editor.ExitBindingSaver) {
         mutableStateOf(com.glebskorobogatov.subscriptiontracker.ui.editor.ExitBinding())
@@ -200,7 +196,8 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
         }
     }
     fun select(tab: TrackerTab) {
-        if (tab == root) return
+        val current = nav.currentDestination?.rootTab() ?: return
+        if (tab == current) return
         val route: Any = when (tab) {
             TrackerTab.Subscriptions -> Subscriptions
             TrackerTab.Finance -> Finance
@@ -242,9 +239,8 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
                 Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                     if (root != null) {
                         rootStateHolder.SaveableStateProvider("root pager") {
-                            TrackerRootPager(root, onSettled = { tab ->
-                                if (nav.currentBackStackEntry === entry) select(tab)
-                            }, onAdd = ::addSubscription, saveFeedback = saveMessage) { tab ->
+                            TrackerRootPager(root, onSettled = ::select, onAdd = ::addSubscription,
+                                saveFeedback = saveMessage) { tab ->
                                 when (tab) {
                                     TrackerTab.Subscriptions -> SubscriptionsScreen(
                                         state, onAdd = ::addSubscription, onOpen = { id ->
@@ -341,6 +337,13 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
             }
         }
     }
+}
+
+private fun NavDestination.rootTab(): TrackerTab? = when {
+    hasRoute<Subscriptions>() -> TrackerTab.Subscriptions
+    hasRoute<Finance>() -> TrackerTab.Finance
+    hasRoute<Settings>() -> TrackerTab.Settings
+    else -> null
 }
 
 private val DetailsUiState.requiresDetailsExit: Boolean
