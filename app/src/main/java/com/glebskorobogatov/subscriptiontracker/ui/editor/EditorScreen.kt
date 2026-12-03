@@ -197,7 +197,7 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
         state.loadFailure || state.notFound || state.done
     ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))) {
-        Column(Modifier.fillMaxSize().wrapContentWidth().widthIn(max = EditorPageMaxWidth).fillMaxWidth()
+        Column(Modifier.fillMaxSize().imePadding().wrapContentWidth().widthIn(max = EditorPageMaxWidth).fillMaxWidth()
             .testTag("subscription_editor")) {
             if (state.loading) {
                 Row(Modifier.padding(horizontal), verticalAlignment = Alignment.CenterVertically,

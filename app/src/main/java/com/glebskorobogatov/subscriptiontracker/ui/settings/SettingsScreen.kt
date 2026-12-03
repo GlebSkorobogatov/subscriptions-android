@@ -351,7 +351,7 @@ internal fun ReminderTimeRow(value: String) {
     val spacing = TrackerDimensions.itemSpacing
     val iconSize = 24.dp
     val measurer = rememberTextMeasurer()
-    val clockWidthPx = measurer.measure(value, valueStyle, softWrap = false, maxLines = 1).size.width
+    val clockWidthPx = measurer.measure(value, valueStyle, maxLines = 1).size.width
 
     Surface(
         Modifier.fillMaxWidth().semantics { stateDescription = description }.testTag("settings_time"),
@@ -360,6 +360,7 @@ internal fun ReminderTimeRow(value: String) {
     ) {
         BoxWithConstraints(Modifier.padding(TrackerDimensions.contentSpacing)) {
             val density = LocalDensity.current
+            val clockWidth = with(density) { clockWidthPx.toDp() }
             val labelMaxPx = with(density) { (maxWidth - iconSize - spacing - spacing).roundToPx() } - clockWidthPx
             val sideBySide = if (density.fontScale < 1.5f && labelMaxPx > 0) {
                 val constraints = Constraints(maxWidth = labelMaxPx)
@@ -380,7 +381,13 @@ internal fun ReminderTimeRow(value: String) {
                 }
             }
             val clock: @Composable (Modifier) -> Unit = { modifier ->
-                Text(value, modifier.testTag("settings_time_value"), style = valueStyle, maxLines = 1, softWrap = false)
+                Text(
+                    value,
+                    modifier.width(clockWidth).testTag("settings_time_value"),
+                    style = valueStyle,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                )
             }
             if (sideBySide) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing)) {

@@ -29,15 +29,22 @@ fun SubscriptionsScreen(
         canHide = state is SubscriptionsUiState.Content, ready = ready)
     val chrome = LocalRootContentPadding.current
     val horizontal = trackerPageHorizontalPadding()
-    val top = chrome.calculateTopPadding() + TrackerDimensions.itemSpacing
-    val bottom = chrome.calculateBottomPadding() + TrackerDimensions.itemSpacing
+    val chromeTop = chrome.calculateTopPadding()
+    val chromeBottom = chrome.calculateBottomPadding()
+    val empty = state is SubscriptionsUiState.Empty
+    val spacing = TrackerDimensions.itemSpacing
     val animateRows = state is SubscriptionsUiState.Content && trackerMotionDuration(LocalTrackerAnimations.current) > 0
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-        val safeHeight = (maxHeight - top - bottom).coerceAtLeast(0.dp)
+        val safeHeight = (maxHeight - chromeTop - chromeBottom - spacing * 2).coerceAtLeast(0.dp)
+        val emptyViewport = if (empty) Modifier.padding(top = chromeTop, bottom = chromeBottom) else Modifier
         LazyColumn(
-            modifier = Modifier.fillMaxSize().testTag("subscriptions_screen"),
+            modifier = Modifier.fillMaxSize().testTag("subscriptions_screen").then(emptyViewport),
             state = currentList,
-            contentPadding = PaddingValues(start = horizontal, end = horizontal, top = top, bottom = bottom),
+            contentPadding = PaddingValues(
+                start = horizontal, end = horizontal,
+                top = if (empty) spacing else chromeTop + spacing,
+                bottom = if (empty) spacing else chromeBottom + spacing,
+            ),
         ) {
             when (state) {
                 SubscriptionsUiState.Loading -> item("loading") { TrackerLoading(stringResource(R.string.subscriptions_loading)) }
