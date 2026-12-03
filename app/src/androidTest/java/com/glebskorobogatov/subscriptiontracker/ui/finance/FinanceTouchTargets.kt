@@ -3,19 +3,18 @@ package com.glebskorobogatov.subscriptiontracker.ui.finance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import org.junit.Assert.assertTrue
 
 /** Lazy content can be composed underneath floating controls. Make room for a real tap or swipe. */
 internal fun ComposeContentTestRule.revealForecastTouchTarget(tag: String): SemanticsNodeInteraction {
     val list = onNodeWithTag("finance_screen")
-    list.performScrollToNode(hasTestTag("finance_month_chart"))
+    list.performScrollToKey("monthly_chart")
     val target = onNodeWithTag(tag).performScrollTo()
 
     fun clearance(): Float {
