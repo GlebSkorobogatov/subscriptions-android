@@ -42,8 +42,7 @@ class FinanceNavigationTest {
         scrollTo("finance_horizon_6")
         compose.onNodeWithTag("finance_horizon_6").performClick().assertIsSelected()
         val month = YearMonth.now().plusMonths(1)
-        compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_month_$month"))
-        compose.onNodeWithTag("finance_month_$month").performClick().assertIsSelected()
+        compose.revealForecastTouchTarget("finance_month_$month").performClick().assertIsSelected()
         val eventName = hasText("Учебная подписка") and hasAnyAncestor(SemanticsMatcher("forecast event") {
             it.config.getOrElse(SemanticsProperties.TestTag) { "" }.startsWith("finance_charge_")
         })
@@ -104,7 +103,9 @@ class FinanceNavigationTest {
         scrollTo("finance_month_$month")
         compose.onNodeWithTag("finance_month_$month").assertIsSelected()
     }
-    @Test fun lastChartMonthSurvivesThemeTabReturnRecreationAndActualRotation() {
+    @Test fun lastChartMonthSurvivesThemeTabReturnRecreationAndActualRotation() = F4Evidence(
+        compose, "FinanceNavigationTest.lastChartMonthSurvivesThemeTabReturnRecreationAndActualRotation",
+    ).run {
         compose.waitUntil(5000) { compose.onAllNodesWithText("Добавить подписку").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Добавить подписку").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
@@ -121,8 +122,7 @@ class FinanceNavigationTest {
             // No explicit horizontal scroll: the selected column must be brought into view by the chart.
             compose.onNodeWithTag("finance_month_$last").assertIsSelected().assertIsDisplayed()
         }
-        scrollTo("finance_month_chart")
-        compose.onNodeWithTag("finance_month_$last").performScrollTo().performClick().assertIsSelected()
+        compose.revealForecastTouchTarget("finance_month_$last").performClick().assertIsSelected()
         compose.activityRule.scenario.recreate(); chartSelected()
         compose.onNodeWithTag("tab_settings").performClick()
         compose.onNodeWithTag("settings_theme_DARK").performScrollTo().performClick()

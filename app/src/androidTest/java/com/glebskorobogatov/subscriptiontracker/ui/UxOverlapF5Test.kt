@@ -16,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
 import com.glebskorobogatov.subscriptiontracker.notifications.dismissFirstSaveNotificationExplanationIfPermissionDenied
+import com.glebskorobogatov.subscriptiontracker.ui.finance.revealForecastTouchTarget
 import java.io.File
 import java.time.YearMonth
 import kotlin.math.roundToInt
@@ -81,8 +82,12 @@ class UxOverlapF5Test {
         compose.onNodeWithTag("tab_finance").performClick()
         awaitFinance()
         val month = YearMonth.now().plusMonths(1)
-        reveal("finance_month_$month")
-        compose.onNodeWithTag("finance_month_$month").performClick().assertIsSelected()
+        val monthTag = "finance_month_$month"
+        val monthTarget = if (baseline) {
+            reveal(monthTag)
+            compose.onNodeWithTag(monthTag)
+        } else compose.revealForecastTouchTarget(monthTag)
+        monthTarget.performClick().assertIsSelected()
         compose.onNodeWithTag("finance_screen").performScrollToNode(hasText(name))
         compose.waitUntil(5_000) { !exists(feedback) }
         reveal(year)

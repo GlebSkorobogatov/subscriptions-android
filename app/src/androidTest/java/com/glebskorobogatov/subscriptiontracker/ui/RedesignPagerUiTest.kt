@@ -30,6 +30,8 @@ class RedesignPagerUiTest {
         compose.onNodeWithTag(addTag).performClick()
         compose.onNodeWithTag("field_name").performTextInput(name)
         compose.onNodeWithTag("field_amount").performTextInput("99")
+        // Weekly series leave enough calendar rows to exercise a complete vertical drag.
+        compose.onNodeWithTag("frequency_week").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
         compose.onNodeWithText("Сохранить").performScrollToIfScrollable().performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
     }
@@ -124,17 +126,19 @@ class RedesignPagerUiTest {
         saveSubscription("root_action", "Учебная подписка 3")
         openFinance()
         val finance = compose.onNodeWithTag("finance_screen")
+        fun position() = finance.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
         finance.performScrollToNode(hasTestTag("finance_30_total"))
+        val beforeDrag = position()
         finance.performTouchInput {
             swipe(Offset(width * 0.7f, height * 0.76f), Offset(width * 0.52f, height * 0.22f), 400)
         }
+        assertTrue("The vertical-dominant diagonal must move the finance list", position() > beforeDrag)
         compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
         compose.onNodeWithTag("root_header").assertDoesNotExist()
 
         finance.performScrollToNode(hasTestTag("finance_ranking_heading"))
         val heading = compose.onNodeWithTag("finance_ranking_heading").assertIsDisplayed()
         val headingY = heading.fetchSemanticsNode().boundsInRoot.center.y - pager().fetchSemanticsNode().boundsInRoot.top
-        fun position() = finance.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
         val before = position()
         assertTrue(before > 0f)
         pager().performTouchInput {

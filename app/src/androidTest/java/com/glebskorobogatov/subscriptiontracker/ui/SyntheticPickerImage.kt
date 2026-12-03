@@ -53,6 +53,11 @@ internal class SyntheticPickerImage {
     }
 
     fun pick(device: UiDevice, automation: UiAutomation, pickerPackage: String, record: (String) -> Unit) {
+        if (isDocumentsUi(pickerPackage)) {
+            // DocumentsUI's grid may show only thumbnails. Its list view exposes the exact file name.
+            device.findObjects(By.res(pickerPackage, "sub_menu_list")).singleOrNull()
+                ?.takeIf { it.isEnabled }?.click()
+        }
         val deadline = SystemClock.uptimeMillis() + 8_000
         var previous: PickerMatch? = null
         var matches = emptyList<PickerMatch>()
@@ -98,14 +103,21 @@ internal class SyntheticPickerImage {
                     .takeIf { matches(screenshot, it) }
             else -> null
         } ?: return null
-        val item = generateSequence(node) { it.parent }
-            .takeWhile { it.applicationPackage == pickerPackage }
-            .firstOrNull { it.isEnabled && it.isClickable }
+        val ancestors = generateSequence(node) { it.parent }.takeWhile { it.applicationPackage == pickerPackage }
+        val item = ancestors.firstOrNull { it.isEnabled && it.isClickable }
+            ?: node.takeIf {
+                // DocumentsUI handles taps at the directory level without exposing a clickable row.
+                named && isDocumentsUi(pickerPackage) && it.isEnabled &&
+                    ancestors.any { parent -> parent.resourceName == "$pickerPackage:id/dir_list" }
+            }
             ?: return null
         val itemBounds = item.visibleBounds
         if (!itemBounds.contains(area.centerX(), area.centerY())) return null
         return PickerMatch(itemBounds, area, named)
     }
+
+    private fun isDocumentsUi(packageName: String): Boolean =
+        packageName == "com.google.android.documentsui" || packageName == "com.android.documentsui"
 
     private data class PickerMatch(val item: Rect, val area: Rect, val named: Boolean)
 }

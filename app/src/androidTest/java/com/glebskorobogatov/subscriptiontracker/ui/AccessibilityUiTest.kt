@@ -2,7 +2,9 @@ package com.glebskorobogatov.subscriptiontracker.ui
 
 import android.content.Context
 import android.content.res.Configuration
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -51,6 +53,10 @@ class AccessibilityUiTest {
     private var archiveOverride: Flow<List<SubscriptionEntity>>? = null
     private val settingsReadFails = MutableStateFlow(false)
     @Before fun open() = runBlocking {
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.enableEdgeToEdge()
+            activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         com.glebskorobogatov.subscriptiontracker.fixtures.authorizeFreshFixture(context, dataset); db = TrackerDatabaseFactory.open(context,dataset); lease = DatasetSettingsFactory.acquire(context,dataset)
         use = SubscriptionUseCases(db,lease.repository,CurrentDate(day))
         InstrumentationRegistry.getInstrumentation().runOnMainSync {

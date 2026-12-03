@@ -13,16 +13,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
+import com.glebskorobogatov.subscriptiontracker.ui.finance.revealForecastTouchTarget
 import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.*
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Real layout/gestures/pixels when run on Android; entirely synthetic, no dataset. */
 class RootChromeUiTest {
@@ -50,9 +53,18 @@ class RootChromeUiTest {
         compose.mainClock.autoAdvance = false
         var animations by mutableStateOf(false)
         var forced by mutableStateOf<Boolean?>(null)
-        compose.setContent { TrackerTheme(Theme.DARK) { TrackerRootChrome(TrackerTab.Subscriptions,{},{},animationsEnabled = animations,visibleOverride = forced) {
-            SubscriptionsScreen(state(),{},{},{})
-        } } }
+        val resolvedDuration = AtomicInteger(-1)
+        compose.setContent {
+            TrackerTheme(Theme.DARK) {
+                ProvideTrackerMotion(animations) {
+                    val duration = trackerMotionDuration()
+                    SideEffect { resolvedDuration.set(duration) }
+                    TrackerRootChrome(TrackerTab.Subscriptions, {}, {}, visibleOverride = forced) {
+                        SubscriptionsScreen(state(), {}, {}, {})
+                    }
+                }
+            }
+        }
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithTag("subscriptions_screen").performTouchInput {
             swipe(Offset(centerX,height*0.7f),Offset(centerX,height*0.25f),1000)
@@ -79,7 +91,12 @@ class RootChromeUiTest {
         assertTrue("Island still drawn at 32 ms: before=$before mid=$mid late=$late",kotlin.math.abs(mid-before) < kotlin.math.abs(late-before))
         assertTrue("Island gone after 220 ms: before=$before late=$late",kotlin.math.abs(late-before) > 0.02f)
 
+        // The global setting arrives through a ContentObserver on the main thread. Measure
+        // the first frame from the override change after that observer has updated Compose.
+        compose.mainClock.autoAdvance = true
         shell("settings put global animator_duration_scale 0")
+        compose.waitUntil(5_000) { resolvedDuration.get() == 0 }
+        compose.mainClock.autoAdvance = false
         compose.runOnUiThread { forced = true }
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithTag("bottom_navigation").assertIsDisplayed()
@@ -168,10 +185,20 @@ class RootChromeUiTest {
         compose.setContent { TrackerTheme { TrackerRootChrome(TrackerTab.Finance,{},{},animationsEnabled = false) {
             com.glebskorobogatov.subscriptiontracker.ui.finance.FinancePane(com.glebskorobogatov.subscriptiontracker.ui.preview.FinancePreviewData.chartState())
         } } }
+        val navigation = compose.onNodeWithTag("bottom_navigation")
+        val header = compose.onNodeWithTag("root_header")
+        val initialNavigation = navigation.fetchSemanticsNode().boundsInWindow
+        val initialHeader = header.fetchSemanticsNode().boundsInWindow
         compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_month_chart"))
-        compose.onNodeWithTag("finance_month_chart").performTouchInput { swipeLeft() }
-        compose.onNodeWithTag("bottom_navigation").assertIsDisplayed()
-        compose.onNodeWithTag("root_header").assertIsDisplayed()
+        assertEquals(initialNavigation, navigation.assertIsDisplayed().fetchSemanticsNode().boundsInWindow)
+        assertEquals(initialHeader, header.assertIsDisplayed().fetchSemanticsNode().boundsInWindow)
+        val chart = compose.revealForecastTouchTarget("finance_month_chart")
+        fun chartOffset() = chart.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value()
+        val beforeSwipe = chartOffset()
+        chart.performTouchInput { swipeLeft() }
+        assertTrue("The swipe must scroll the chart", chartOffset() > beforeSwipe)
+        assertEquals(initialNavigation, navigation.assertIsDisplayed().fetchSemanticsNode().boundsInWindow)
+        assertEquals(initialHeader, header.assertIsDisplayed().fetchSemanticsNode().boundsInWindow)
     }
     @Test fun islandBackgroundSelectionAndIconsAreOpaque() {
         compose.setContent { TrackerTheme(Theme.LIGHT) { Box(Modifier.fillMaxSize().background(Color.Black)) {

@@ -249,26 +249,40 @@ class SettingsRedesignUiTest {
             val header = compose.onNodeWithTag("root_header").fetchSemanticsNode().boundsInRoot
             val islandShown = meanIn(island)
             val headerShown = meanIn(header)
-            compose.onNodeWithTag("settings_screen").performTouchInput {
-                swipe(Offset(centerX,height * 0.75f),Offset(centerX,height * 0.22f),32)
+            val settings = compose.onNodeWithTag("settings_screen")
+            settings.performTouchInput {
+                down(Offset(centerX, height * 0.75f))
+                moveTo(Offset(centerX, height * 0.55f), delayMillis = 64)
+                moveTo(Offset(centerX, height * 0.22f), delayMillis = 64)
             }
-            repeat(2) { compose.mainClock.advanceTimeByFrame() }
-            val islandHiding = meanIn(island)
-            val headerHiding = meanIn(header)
-            compose.mainClock.advanceTimeBy(280)
-            val islandHidden = meanIn(island)
-            val headerHidden = meanIn(header)
-            assertInstant("island hide",islandShown,islandHiding,islandHidden)
-            assertInstant("header hide",headerShown,headerHiding,headerHidden)
-            compose.onNodeWithTag("settings_screen").performTouchInput {
-                swipe(Offset(centerX,height * 0.22f),Offset(centerX,height * 0.75f),32)
+            try {
+                // Keep the pointer down while sampling the chrome. Content would otherwise
+                // keep moving under the former island bounds during scroll deceleration.
+                repeat(2) { compose.mainClock.advanceTimeByFrame() }
+                compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
+                compose.onNodeWithTag("root_header").assertDoesNotExist()
+                val islandHiding = meanIn(island)
+                val headerHiding = meanIn(header)
+                compose.mainClock.advanceTimeBy(280)
+                val islandHidden = meanIn(island)
+                val headerHidden = meanIn(header)
+                assertInstant("island hide",islandShown,islandHiding,islandHidden)
+                assertInstant("header hide",headerShown,headerHiding,headerHidden)
+                settings.performTouchInput {
+                    moveTo(Offset(centerX, height * 0.45f), delayMillis = 64)
+                    moveTo(Offset(centerX, height * 0.75f), delayMillis = 64)
+                }
+                repeat(2) { compose.mainClock.advanceTimeByFrame() }
+                assertEquals(island, compose.onNodeWithTag("bottom_navigation").fetchSemanticsNode().boundsInRoot)
+                assertEquals(header, compose.onNodeWithTag("root_header").fetchSemanticsNode().boundsInRoot)
+                val islandShowing = meanIn(island)
+                val headerShowing = meanIn(header)
+                compose.mainClock.advanceTimeBy(280)
+                assertInstant("island show",islandHidden,islandShowing,meanIn(island))
+                assertInstant("header show",headerHidden,headerShowing,meanIn(header))
+            } finally {
+                settings.performTouchInput { cancel() }
             }
-            repeat(2) { compose.mainClock.advanceTimeByFrame() }
-            val islandShowing = meanIn(island)
-            val headerShowing = meanIn(header)
-            compose.mainClock.advanceTimeBy(280)
-            assertInstant("island show",islandHidden,islandShowing,meanIn(island))
-            assertInstant("header show",headerHidden,headerShowing,meanIn(header))
         } finally {
             compose.mainClock.autoAdvance = true
             shell("settings put global animator_duration_scale 1")
