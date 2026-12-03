@@ -1,6 +1,6 @@
 # Отчёт о редизайне R-01–R-07
 
-**IMPLEMENTED — VERIFICATION PENDING.** Реализованы плавающая навигация с горизонтальными жестами, новый список и переход деталей, финансовая аналитика, нижняя часть деталей и настройки уведомлений. На `a8daed0` пройдены локальные JVM, Lint, Debug и компиляция Android-тестов. Изолированная сборка проверена. Draft PR #18 опубликован. Третий прогон API 31 остановился по 30-минутному лимиту после 433 из 495 тестов, зафиксировано 5 падений. Полный повтор после исправлений тестовых сценариев и приёмка на A55 ожидаются. [Трассировка 30 решений](UI_REDESIGN_R01_R07_SPEC.md) · [Тестовая матрица](UI_REDESIGN_R01_R07_TEST_MATRIX.md) · [Чек-лист A55](UI_REDESIGN_R01_R07_MANUAL_ACCEPTANCE.md)
+Плавающая навигация с горизонтальными жестами, новый список и переход деталей, финансовая аналитика, нижняя часть деталей и настройки уведомлений реализованы. На `cb1cb35` GitHub Actions завершил все 495 Android-тестов. Четыре сбоя оставались в тестах настроек. Уточнения независимого тестового стенда сохранены в `1b71637`. Итог повторного прогона для текущего HEAD и статус готовности отражаются в Draft PR №18. [Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18) · [Трассировка 30 решений](UI_REDESIGN_R01_R07_SPEC.md) · [Тестовая матрица](UI_REDESIGN_R01_R07_TEST_MATRIX.md) · [Чек-лист A55](UI_REDESIGN_R01_R07_MANUAL_ACCEPTANCE.md)
 
 ## Git и точка отсчёта
 
@@ -10,7 +10,7 @@
 | Исходная ветка и SHA | `codex/post-regression-baseline` · [c8c4f7d16f8d867b7bed8dd9a7f3cdd9f2f123d9](https://github.com/GlebSkorobogatov/subscriptions-android/commit/c8c4f7d16f8d867b7bed8dd9a7f3cdd9f2f123d9) |
 | Рабочая ветка | [`codex/ui-redesign-r01-r07`](https://github.com/GlebSkorobogatov/subscriptions-android/tree/codex/ui-redesign-r01-r07) |
 | Коммит приложения для локальной APK | `a8daed048bb62ac707e0da25a67ee6347a96385a` |
-| Публикация | 3 декабря 2026 года GitHub подтвердил `ce2bdc58b25375bef4fa2be5dcb6664feed940ae` в рабочей ветке. Удалённая контрольная ветка подтверждена на `c8c4f7d`. |
+| Публикация | История и актуальный HEAD доступны в Draft PR №18. Удалённая контрольная ветка подтверждена на `c8c4f7d`. [Коммиты PR](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18/commits) |
 | Draft PR | Открыт 3 декабря 2026 года в 04:13 UTC с базой `codex/post-regression-baseline`. [Draft PR #18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18) |
 
 Предоставленный облачный checkout первоначально был на самостоятельной ветке `work` с другим HEAD. Точный контрольный SHA получен из GitHub после проверки удалённой ветки. Для редизайна создан новый worktree. Рабочая ветка содержит отдельно семь этапов реализации и документацию. Коммиты этапов указаны ниже.
@@ -45,6 +45,8 @@
 | GitHub Actions, эмулятор API 31, `2f5bb70`, 3 декабря 2026 | **495 всего / 464 PASS / 31 FAIL / 0 SKIP**, `ReminderWorkManagerTest` **15/15 PASS**. [Запуск №47072416235](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47072416235) · [JUnit XML и 203 PNG](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47072416235/artifacts/15703723190) |
 | GitHub Actions, `ce2bdc5`, 3 декабря 2026 | JVM **433/433 PASS**, Lint, Debug и компиляция Android-тестов **PASS**. [Запуск №47077179688](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47077179688) |
 | GitHub Actions, эмулятор API 31, `ce2bdc5` | **TIMEOUT**. Последний счётчик журнала показывает **433 завершённых / 428 PASS / 5 FAIL / 0 SKIP**, 62 из 495 без итогового результата. Артефакт содержит logcat. Итоговый Android JUnit XML и PNG отсутствуют. [Запуск №47077179688](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47077179688) · [Артефакт](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47077179688/artifacts/15705923273) |
+| GitHub Actions, эмулятор API 31, `cb1cb35` | **495 всего / 491 PASS / 4 FAIL / 0 SKIP** по JUnit XML. JVM **433/433 PASS**, Lint, Debug, компиляция Android-тестов и изолированная APK **PASS**. [Запуск №47124417006](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47124417006) · [JUnit XML и 232 PNG](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47124417006/artifacts/15733995921) |
+| Дополнительные задания API 33 и 35 | **SKIPPED** по условиям веток для прошлых этапов уведомлений и доступности. Для пары веток текущего PR настроен обязательный полный набор API 31. [Условия workflow](../../.github/workflows/android-integration.yml) |
 | Визуальный просмотр ранней сборки `2f5bb70` | Просмотрены 17 подлинных кадров из 203 PNG с синтетическими записями. Экраны подписок, пустого состояния, финансов, деталей и настроек видны в разных темах. Есть ландшафтные кадры. [JUnit XML и 203 PNG](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47072416235/artifacts/15703723190) |
 | TalkBack, замеры кадров и ручная приёмка | **NOT RUN**. Кадры API 31 показывают статическое состояние тестовых сценариев. |
 
@@ -71,21 +73,32 @@
 
 В `fcabc22` финансовые тесты прокручивают список к разделам по стабильным ключам. Проверки выбранного периода, месяца, состояния после пересоздания и реального нажатия «За год» сохранены. В logcat добавлены отметки перед пересозданием и проверками восстановления для диагностики возможного повтора остановки. Исходники и конфигурация приложения совпадают с ревизией проверенной APK `a8daed0`.
 
-В `b877c66` для PR редизайна введён 90-секундный предел отдельного Android-теста. Workflow проверяет подпись и публикует изолированную APK после JVM, сборки, Lint и компиляции, затем выполняет полный инструментальный прогон. Последующий запуск ожидается. [Workflow Android integration](../../.github/workflows/android-integration.yml)
+В `b877c66` для PR редизайна введён 90-секундный предел отдельного Android-теста. Workflow проверяет подпись и публикует изолированную APK после JVM, сборки, Lint и компиляции, затем выполняет полный инструментальный прогон. В четвёртом запуске финансовое восстановление, тесты Pager и исправленный сценарий напоминаний прошли. [Workflow Android integration](../../.github/workflows/android-integration.yml)
+
+## Завершение регрессии настроек
+
+| Сценарий из запуска №47124417006 | Причина и исправление в `1b71637` |
+|---|---|
+| Сохранение маршрута и прокрутки | Тест сам прокрутил экран к переключателю перед проверкой видимости версии. Теперь после пересоздания Activity проверяются выбранная вкладка, ненулевая сохранённая позиция с допуском в один пиксель и видимость версии. Затем отдельно проверяется значение переключателя и выполняется реальный тап. |
+| Системные настройки уведомлений | Системный экран не открылся после касания, а прежняя прокрутка допускала перекрытие нижним островком. Тест прокручивает кнопку в свободную область, проверяет её границы и выполняет тач. Сохранены проверка системного назначения и сравнение статуса с фактическим разрешением. |
+| Глобальные напоминания, время и архив | Тест с прежней прокруткой мог нажать в занятое островком место. Касание выполняется по проверенной свободной цели. Сохранены проверки глобальных смещений, времени и возврата из архива. |
+| Нулевой системный масштаб | Островки исчезли к двум кадрам, ранний и поздний кадры совпали по старому среднему, а изменение средней яркости составило 0,0092 при пороге 0,02. Попиксельное сравнение учитывает изменения без взаимокомпенсации. Сохранены двухкадровая проверка, геометрия, отсутствие скрытых интерактивных узлов и исходный допуск остаточного движения. |
+
+Независимое ревью `1b71637` не выявило замечаний P0–P3. Коммит изменяет два файла Android-тестов, проверка `git diff --check` прошла. Исходники и конфигурация приложения совпадают с ревизией `a8daed0`. [Коммит](https://github.com/GlebSkorobogatov/subscriptions-android/commit/1b7163734417fbb5d0d355e7227a1b044c19bd8b) · [Актуальные проверки PR](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18/checks)
 
 ## Изолированная APK
 
 | Поле | Проверенное значение |
 |---|---|
 | Файл | `subscriptions-r01-r07-f04test.apk` |
-| Ревизия локального артефакта | `a8daed0` |
+| Ревизия опубликованного артефакта | `cb1cb35`. Исходники приложения идентичны `a8daed0`. |
 | Package ID | `com.glebskorobogatov.subscriptiontracker.f04test` |
 | Version name / version code | `0.1-f04-test` / `1` |
-| Размер / compile SDK | 35 627 870 байт / 36 |
-| SHA-256 | `8542d4a1908b0b5e1766853b728ab4165ab1546879e661e6126c9b3b0ce14438` |
+| Минимальный / целевой API | 31 / 36 |
+| SHA-256 опубликованной APK этого запуска | `9928288c390c441e5a7127bd3eed6e307c99ae9caffc8c2d72579c127877ca38` |
 | Подпись | Проверена APK Signature Scheme v2 |
-| Получение | Общий файл облачной задачи. Workflow собирает отдельный артефакт `subscriptions-r01-r07-f04test` после успешных проверок JVM, Lint, Debug и компиляции Android-тестов |
-| Сборка | `./gradlew :app:assembleDebug -Pf04DeviceTest=true` на `a8daed0` |
+| Получение | [Артефакт GitHub Actions](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47124417006/artifacts/15731987364). Свежий запуск публикует APK с собственным `SHA256SUMS`. [Текущий PR](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18/checks) |
+| Сборка | `./gradlew :app:assembleDebug -Pf04DeviceTest=true` |
 
 Перед установкой сверьте хеш через `sha256sum subscriptions-r01-r07-f04test.apk` и пакет через `aapt2 dump badging subscriptions-r01-r07-f04test.apk`. На тестовом устройстве установите файл через Android или `adb install subscriptions-r01-r07-f04test.apk`. Для уже установленной тестовой версии нужна совпадающая подпись. Основной экземпляр приложения использует пакет `com.glebskorobogatov.subscriptiontracker`. Сценарий изоляции проверяется пунктом 45 чек-листа.
 
