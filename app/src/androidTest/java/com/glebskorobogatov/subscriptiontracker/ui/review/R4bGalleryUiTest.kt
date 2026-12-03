@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.glebskorobogatov.subscriptiontracker.data.settings.Settings
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
 import com.glebskorobogatov.subscriptiontracker.notifications.NotificationAccess
+import com.glebskorobogatov.subscriptiontracker.ui.openSettingsOffsets
 import com.glebskorobogatov.subscriptiontracker.ui.preview.SettingsDemo
 import com.glebskorobogatov.subscriptiontracker.ui.settings.SettingsPhase
 import com.glebskorobogatov.subscriptiontracker.ui.settings.SettingsUiState
@@ -67,7 +68,7 @@ class R4bGalleryUiTest {
         for(frame in frames) {
             compose.runOnIdle { current.value = frame }
             compose.waitForIdle()
-            if(frame.openOffsets) compose.onNodeWithTag("settings_payment_offsets").performScrollTo().performClick()
+            if(frame.openOffsets) compose.openSettingsOffsets()
             if(frame.scrollBottom) compose.onNodeWithText("Локальный трекер подписок. Без аккаунта, банковских подключений и синхронизации с сервером.").performScrollTo()
             if(frame.variant == "animations-off") compose.onNodeWithText("Выключены").assertIsDisplayed()
             if(frame.variant == "notifications-disabled") compose.onNodeWithText("Уведомления отключены в системе").performScrollTo().assertIsDisplayed()

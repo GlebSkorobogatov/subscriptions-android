@@ -133,16 +133,23 @@ class RedesignPagerUiTest {
             swipe(Offset(width * 0.7f, height * 0.76f), Offset(width * 0.52f, height * 0.22f), 400)
         }
         assertTrue("The vertical-dominant diagonal must move the finance list", position() > beforeDrag)
+        // A lazy-list search can restart at index zero and reveal the islands. Keep the
+        // position produced by the real drag and start the tab swipe outside the chart.
+        val viewport = pager().fetchSemanticsNode().boundsInRoot
+        val chart = compose.onAllNodesWithTag("finance_month_chart")
+            .fetchSemanticsNodes().singleOrNull()?.boundsInRoot
+        val swipeY = if (chart == null || chart.isEmpty) viewport.height / 2 else {
+            val spaceAbove = (chart.top - viewport.top).coerceIn(0f, viewport.height)
+            val spaceBelow = (viewport.bottom - chart.bottom).coerceIn(0f, viewport.height)
+            assertTrue("The tab swipe needs visible content outside the chart", maxOf(spaceAbove, spaceBelow) > 0f)
+            if (spaceAbove >= spaceBelow) spaceAbove / 2 else viewport.height - spaceBelow / 2
+        }
         compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
         compose.onNodeWithTag("root_header").assertDoesNotExist()
-
-        finance.performScrollToNode(hasTestTag("finance_ranking_heading"))
-        val heading = compose.onNodeWithTag("finance_ranking_heading").assertIsDisplayed()
-        val headingY = heading.fetchSemanticsNode().boundsInRoot.center.y - pager().fetchSemanticsNode().boundsInRoot.top
         val before = position()
         assertTrue(before > 0f)
         pager().performTouchInput {
-            swipe(Offset(width * 0.85f, headingY), Offset(width * 0.15f, headingY))
+            swipe(Offset(width * 0.85f, swipeY), Offset(width * 0.15f, swipeY))
         }
         tab("settings").assertIsSelected()
         compose.activityRule.scenario.recreate()
@@ -153,6 +160,7 @@ class RedesignPagerUiTest {
         finance.assertIsDisplayed()
         assertEquals(before, position(), 0.001f)
         compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
+        compose.onNodeWithTag("root_header").assertDoesNotExist()
         finance.performTouchInput {
             swipe(Offset(centerX, height * 0.3f), Offset(centerX, height * 0.62f), 400)
         }

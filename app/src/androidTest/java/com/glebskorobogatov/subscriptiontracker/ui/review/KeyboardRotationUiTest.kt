@@ -1,6 +1,7 @@
 package com.glebskorobogatov.subscriptiontracker.ui.review
 
 import com.glebskorobogatov.subscriptiontracker.ui.openArchive
+import com.glebskorobogatov.subscriptiontracker.ui.openSettingsOffsets
 import com.glebskorobogatov.subscriptiontracker.ui.performScrollToIfScrollable
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -90,7 +91,7 @@ class KeyboardRotationUiTest {
         try {
             compose.openArchive()
             compose.onNodeWithContentDescription("Назад").performClick()
-            compose.onNodeWithTag("settings_payment_offsets").performScrollTo().performClick()
+            compose.openSettingsOffsets()
             compose.onNodeWithTag("settings_payment_3").assertIsOn()
             compose.activityRule.scenario.recreate()
             compose.onNodeWithTag("settings_offsets_dialog").assertExists()
