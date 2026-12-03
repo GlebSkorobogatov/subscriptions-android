@@ -1,0 +1,82 @@
+# Матрица тестирования R-01–R-07
+
+Область — исходные проверки и новые критерии R-01–R-07 для Android-приложения. Предыдущий контрольный результат 429/429 JVM, 487/487 инструментальных тестов и успешный Lint приведён для сравнения. Покрытие по коду и факт исполнения проверок учитываются отдельно. [Контрольная точка](https://github.com/GlebSkorobogatov/subscriptions-android/commit/c8c4f7d16f8d867b7bed8dd9a7f3cdd9f2f123d9) · [Решения 1–30](UI_REDESIGN_R01_R07_SPEC.md) · [Ручная приёмка](UI_REDESIGN_R01_R07_MANUAL_ACCEPTANCE.md)
+
+## Команды облачной проверки
+
+JDK 21, Gradle Wrapper 8.13, Android SDK Platform 36 и Build Tools 35.0.0. Задачи записи и проверки запускаются из отдельного worktree. Команда инструментальной проверки применяется там, где `adb devices` показывает готовое тестовое устройство.
+
+```sh
+git diff --check
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:compileDebugAndroidTestKotlin --no-daemon --max-workers=2 --console=plain
+./gradlew :app:connectedDebugAndroidTest --no-daemon --max-workers=2 --console=plain
+./gradlew :app:assembleDebug -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
+```
+
+Отчёты JVM находятся в `app/build/test-results/testDebugUnitTest`, отчёты Lint — в `app/build/reports`, результаты Android-тестов — в `app/build/outputs/androidTest-results`. Для итоговых счётчиков суммируются атрибуты `tests`, `failures`, `errors`, `skipped` из JUnit XML. PASS = tests − failures − errors − skipped. Компиляция Android-тестов фиксируется как отдельная проверка от запуска. [Инфраструктура CI](../../.github/workflows/android-integration.yml)
+
+## Автоматическое и ручное покрытие
+
+| Область | Проверки в репозитории или метод верификации | Ручные пункты |
+|---|---|---|
+| Настройка, добавление, редактор, несохранённый черновик | `SubscriptionsUiTest`, `EditorUiTest`, `R5aEditorUiTest`, `EditorDraftRegressionTest`, `EditorExitRequestTest` | 1, 13, 26, 42, 44 |
+| Архивирование, восстановление, возобновление и удаление | `R5bLifecycleUiTest`, `DetailsOperationsIntegrationTest`, `LifecycleRepositoryTest`, `ArchiveSettingsUiTest` | 11, 23, 27–30 |
+| Логотип и пользовательское изображение | `OfflineIconCatalogIntegrationTest`, `AssetStoreTest`, `SubscriptionCardModelTest` | 1, 19, 20, 24, 26 |
+| Сохранение пользовательских данных | `TrackerDatabaseTest`, `StorageOpeningTest`, `StorageSafetyTest`, `SettingsIntegrationTest`, статическая сверка схем, манифеста и сборочных настроек | 44–45 |
+| Резервное копирование | N/A по текущему контракту H | 48 |
+| Островки, скрытие, устойчивость состояния | `RootChromeUiTest`, `RootNavigationUiTest`, `RootScrollPolicyTest`, `NavigationRestoreTest` | 2–9, 39, 41, 44, 49 |
+| Свайпы, быстрая смена цели, диагонали, скролл графика | `RedesignPagerUiTest`, `FinanceNavigationTest`, `HorizontalChartBringIntoViewTest` | 4–9, 16–18 |
+| Вложенные экраны, системный Back, уведомительный вход и гонки | `NavigationUiTest`, `NavigationRestoreTest`, `NotificationNavigationUiTest`, `NotificationNavigationRaceUiTest`, `DetailsOperationNavigationUiTest` | 9–13, 23, 26–27, 44 |
+| Пустое состояние и первая подписка | `SubscriptionsRedesignUiTest`, `SubscriptionsUiTest`, проверка узкого окна и крупного текста | 12–13, 40, 42 |
+| Прогноз, расчётная стоимость и долгие суммы | `ForecastEngineTest`, `NormalizedCostTest`, `ForecastRecoveryIntegrationTest`, `FinanceIntegrationTest`, `FinanceStatisticsUiTest` | 14–22, 40 |
+| Столбцы, нули, выбор, период, рейтинг | `ChartHeightTest`, `MonthlyChartUiTest`, `LargeFontChartUiTest`, `RankingBarTest`, UI-тесты нового периода | 15–22, 39–40 |
+| Разрешения, расписание, повторные доставки | `NotificationPermissionUiTest`, `NotificationPublisherTest`, `ReminderInfrastructureTest`, `ReminderWorkManagerTest`, `ReminderSystemRegressionTest` | 31–34, 46–47 |
+| Светлая, тёмная и системная темы, анимации и параметры | `TrackerThemeTest`, `TrackerContrastTest`, `SettingsRedesignUiTest`, `SettingsIntegrationTest` | 35–39, 44 |
+| Короткий экран, ландшафт, большой шрифт, планшет, IME | `CrossScreenDesignUiTest`, `LargeFontWindowUiTest`, `KeyboardRotationUiTest`, визуальная проверка устройства | 12, 18, 24–25, 35–43 |
+| TalkBack, области нажатия, фокус и роль | `AccessibilityUiTest`, `RootChromeUiTest`, семантика графика. Полноценное чтение и системный фокус на устройстве | 3, 7, 18–21, 27, 41 |
+| Плавность и стабильность композиций | Воспроизводимые сценарии по чек-листу, при наличии сравнение системных трасс на одном устройстве | 4–11, 16–18, 39, 49–50 |
+
+## Реестр запусков
+
+| Среда и ревизия | Проверка | Всего / PASS / FAIL / SKIP | Фактический результат |
+|---|---|---|---|
+| Контрольный SHA, исторические сведения | JVM | 429 / 429 / 0 / 0 | Исторические данные, вне результата редизайна |
+| Контрольный SHA, исторические сведения | Instrumented | 487 / 487 / 0 / 0 | Исторические данные, вне результата редизайна |
+| Codex Cloud, отдельный чистый `c8c4f7d` | JVM | 429 / 429 / 0 / 0 | PASS, 49 JUnit XML |
+| Codex Cloud, отдельный чистый `c8c4f7d` | Lint | — | PASS, 0 ошибок, 8 предупреждений |
+| Codex Cloud, отдельный чистый `c8c4f7d` | Debug и компиляция Android-тестов | — | PASS, собран `app-debug.apk` (35 359 638 байт), создан выход Kotlin компиляции Android-тестов |
+| Codex Cloud, отдельный чистый `c8c4f7d` | Instrumented | — | NOT RUN |
+| Codex Cloud, первый полный прогон рабочей ветки | JVM | 432 / 431 / 1 / 0 | FAIL, несинхронизированное завершение тестовых корутин из `HomeProjectionTest` выявилось в `SubscriptionsViewModelTest.overflowNeverProducesEmptyOrPartialTotals` |
+| Codex Cloud, рабочая ветка, `bfa82ec` | JVM | 432 / 432 / 0 / 0 | PASS, 49 JUnit XML, 0 ошибок |
+| Codex Cloud, рабочая ветка, `bfa82ec` | Lint | — | PASS, 0 ошибок, 2 исходных предупреждения (`ObsoleteSdkInt`, `UnusedResources`) |
+| Codex Cloud, рабочая ветка, `bfa82ec` | Debug и компиляция Android-тестов | — | PASS для `:app:assembleDebug` и `:app:compileDebugAndroidTestKotlin` |
+| Codex Cloud, рабочая ветка, `bfa82ec` | Изолированная APK | — | PASS, собрана с `-Pf04DeviceTest=true`, метаданные и подпись v2 сверены |
+| Codex Cloud, рабочая ветка | Instrumented | — | NOT RUN, ADB без подключённых устройств, локальный эмулятор и KVM отсутствуют |
+| GitHub Actions, рабочая ветка | JVM, Android, Lint, APK | — | NOT RUN на момент фиксации отчёта. [Проверки рабочей ветки](https://github.com/GlebSkorobogatov/subscriptions-android/actions?query=branch%3Acodex%2Fui-redesign-r01-r07) |
+| Samsung Galaxy A55 / другие размеры окна | 50 ручных проверок | — | NOT RUN |
+| Графические кадры и профилирование | Скриншоты, TalkBack, прокрутка, переходы | — | NOT RUN |
+
+Запуск контрольного SHA на JDK 21.0.9 завершился `BUILD SUCCESSFUL in 6m 31s`, 61 выполненная задача. Предварительные попытки упирались в служебный каталог ADB, ограничение FileLockContentionHandler в песочнице и отсутствие Espresso 3.7.0 в offline-кэше. Успешный запуск контрольной точки использовал управляемое облачное окружение с разрешённым доступом к зависимостям. В промежуточной сборке рабочей копии компилятор остановился на строковом ресурсе, пока шли параллельные правки. Ресурс добавлен. Финальный прогон `bfa82ec` завершился `BUILD SUCCESSFUL in 2m 12s`. Из 61 задачи выполнено 27, ещё 34 использовали актуальные выходные данные.
+
+## Изменённые и новые регрессионные проверки
+
+Добавлено 8 инструментальных методов и 3 JVM-метода. Статический инвентарь инструментальных тестов содержит 495 методов с `@Test` против 487 в контрольной точке. Количество исполненных методов приводится по итоговым XML.
+
+| Проверка | Характер изменения | Гарантия |
+|---|---|---|
+| `RootScrollPolicyTest` | Добавлены тесты промежуточного положения, немедленного разворота и сохранённой экспозиции после первого измерения. Пересмотрены размеры, контраст и непрозрачность. | Панели следуют за вертикальным входом, не реагируют на горизонтальную ось, имеют контраст и остаются доступны. |
+| `RootChromeUiTest`, `DesignSystemUiTest` | Обновлены прежние размеры 204 × 60 dp и альфа 0,85 под новое решение. | Компактная центрированная капсула 256 × 58 dp, контраст, непрозрачность и отсутствие перехвата вне островка. |
+| `NavigationUiTest`, `RootNavigationUiTest` | Обновлены ожидания для заголовка финансов и отбора активного корня. | Переключение, выбор и возврат остаются проверяемыми. |
+| `SubscriptionsRedesignUiTest` | Ожидания пустого состояния приведены к Canvas-иллюстрации и новому тексту. | Пустое состояние удерживает кнопку добавления и доступность в коротком окне. |
+| `RedesignPagerUiTest` | Добавлены сценарии движения/разворота индикатора до отпускания, быстрых переключений, защиты вложенного редактора, обоих краёв графика и диагонального жеста с восстановлением. | Проверка устойчивости и действительного выбора вкладки. |
+| `RedesignPagerStateUiTest` | Добавлено сохранение состояния во время удерживаемого свайпа и новый свайп после восстановления. | Восстанавливается подтверждённая вкладка, движение нового жеста остаётся доступным. |
+| `DetailsUiTest` | Добавлена проверка быстрого повторного касания и закрытия нижнего меню первым Back. | Карточка открывает один экран, меню доступно и закрывается раньше выхода из деталей. |
+| `FinanceNavigationTest`, `MonthlyChartUiTest`, `FinanceUiTest`, `FinanceStatisticsUiTest` | Прежний запрет переключателей заменён новой проверкой 3 / 6 / 12 месяцев и точных значений. Добавлена быстрая смена горизонта. | Ожидаемые события, доступные периоды, закрепление выбора и доступность полной суммы. |
+| `HomeProjectionTest` | Завершение тестовых корутин синхронизировано с восстановлением Dispatchers.Main. | Сохранены сценарии и утверждения исходного теста. |
+| `UxOverlapF5Test` | Координатный тап по «За год» и пересоздание адаптированы к новому порогу жеста и восстановлению скрытого состояния. | Проверяются неперекрытая цель, фактическое нажатие и сохранение YEAR. |
+| `RankingBarTest` | Замена шкалы относительно максимума на долю от суммы. Сохранены сценарии округления и больших рациональных значений. Добавлен случай одной записи. | Точная доля, одинаковый период числителя и знаменателя, отсутствие неопределённого значения в UI при нулевой сумме. |
+| `SettingsNotificationRedesignUiTest` | Добавлена проверка отображения реального состояния разрешений и делегирования перехода в настройки. | Кнопка вызывает существующий сценарий, карточка отражает фактический статус. |
+
+## CI и артефакты
+
+Для пары веток `codex/ui-redesign-r01-r07 → codex/post-regression-baseline` из того же репозитория подготовлен имеющийся workflow `Android integration API 31`. Он сохраняет прежние условия остальных веток, выполняет JVM, сборку, Lint и полный инструментальный прогон на эмуляторе API 31. Отчёты и отдельно собранный пакет .f04test предусмотрены как артефакты соответствующих шагов. Запуск и итог отслеживаются по фактической ревизии PR. API 31 покрывает минимальную версию приложения. В эмуляторе системные анимации отключены. Пружинные переходы с включённым системным масштабом, разрешения Android 17 и TalkBack требуют отдельной проверки. [CI](../../.github/workflows/android-integration.yml) · [Итоговый отчёт](UI_REDESIGN_R01_R07_FINAL_REPORT.md)
