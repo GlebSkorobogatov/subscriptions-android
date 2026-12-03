@@ -25,6 +25,14 @@ class RedesignPagerUiTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("finance_summary").fetchSemanticsNodes().isNotEmpty() }
     }
 
+    private fun saveSubscription(addTag: String, name: String) {
+        compose.onNodeWithTag(addTag).performClick()
+        compose.onNodeWithTag("field_name").performTextInput(name)
+        compose.onNodeWithTag("field_amount").performTextInput("99")
+        compose.onNodeWithText("Сохранить").performScrollToIfScrollable().performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
+    }
+
     @Before fun homeReady() {
         compose.waitUntil(5_000) {
             compose.onAllNodesWithTag("subscriptions_empty_add").fetchSemanticsNodes().isNotEmpty()
@@ -103,12 +111,10 @@ class RedesignPagerUiTest {
     }
 
     @Test fun verticalDominantDiagonalHidesChromeAndSwipeAwayRestoresPositionAndVisibility() {
-        compose.onNodeWithTag("subscriptions_empty_add").performClick()
-        compose.onNodeWithTag("field_name").performTextInput("Учебная подписка для навигации")
-        compose.onNodeWithTag("field_amount").performTextInput("99")
-        compose.onNodeWithText("Сохранить").performScrollToIfScrollable().performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
+        saveSubscription("subscriptions_empty_add", "Учебная подписка 1")
         compose.dismissFirstSaveNotificationExplanationIfPermissionDenied(compose.activity)
+        saveSubscription("root_action", "Учебная подписка 2")
+        saveSubscription("root_action", "Учебная подписка 3")
         openFinance()
         val finance = compose.onNodeWithTag("finance_screen")
         finance.performScrollToNode(hasTestTag("finance_30_total"))

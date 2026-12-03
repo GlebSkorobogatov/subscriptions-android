@@ -73,6 +73,11 @@ class UxOverlapF5Test {
         val name = "F5 — годовой рейтинг"
         createSubscription(name, "499")
         compose.dismissFirstSaveNotificationExplanationIfPermissionDenied(compose.activity)
+        if (!baseline) {
+            // Keep the forecast long enough to exercise both chrome states on taller viewports.
+            createSubscription("F5 — второй сервис", "199")
+            createSubscription("F5 — третий сервис", "99")
+        }
         compose.onNodeWithTag("tab_finance").performClick()
         awaitFinance()
         val month = YearMonth.now().plusMonths(1)

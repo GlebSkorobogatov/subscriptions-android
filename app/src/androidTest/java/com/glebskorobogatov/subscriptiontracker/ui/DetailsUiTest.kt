@@ -56,6 +56,8 @@ class DetailsUiTest {
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.onNodeWithTag("details_menu_sheet").assertDoesNotExist()
         compose.onNodeWithTag("details_content").assertIsDisplayed()
+        compose.onNodeWithTag("details_next_payment").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("details_subscription_period").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("details_primary").assertHasClickAction().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("details_menu").assertHasClickAction().assertHeightIsAtLeast(48.dp)
         instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
