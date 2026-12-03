@@ -78,6 +78,18 @@ class RootScrollPolicyTest {
         p.scroll(0f, -100f, animated = true)
         assertTrue(p.hidden)
     }
+    @Test fun controllerOnlyHidesForVerticalDragFromItsOwnScrollState() {
+        val controller = RootPanelController(TrackerTab.Finance)
+        var viewport = RootViewport(scrollable = true, top = false, scrolling = true)
+        controller.readViewport = { viewport }
+        controller.scroll(0f, -80f, animated = true)
+        assertFalse(controller.hidden)
+        viewport = viewport.copy(dragging = true)
+        controller.scroll(-80f, -15f, animated = true)
+        assertFalse(controller.hidden)
+        controller.scroll(0f, -80f, animated = true)
+        assertTrue(controller.hidden)
+    }
     @Test fun restoredExposureSurvivesFirstMeasuredScrolledViewport() {
         val p = RootScrollPolicy(0.25f)
         p.viewport(true, false)

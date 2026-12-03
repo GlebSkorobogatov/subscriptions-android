@@ -56,7 +56,8 @@ fun TrackerBottomNavigation(
     ) {
         Surface(
             modifier = Modifier.widthIn(max = TrackerDimensions.navigationMaxWidth).fillMaxWidth()
-                .height(TrackerDimensions.navigationHeight).testTag("bottom_navigation"),
+                .height(TrackerDimensions.navigationHeight)
+                .then(if (enabled) Modifier.testTag("bottom_navigation") else Modifier),
             shape = TrackerShapes.capsule,
             color = colors.surfaceRaised,
             border = BorderStroke(TrackerDimensions.outlineWidth, colors.divider),
@@ -68,7 +69,8 @@ fun TrackerBottomNavigation(
                         val page = pagePosition().coerceIn(0f, TrackerTab.entries.lastIndex.toFloat())
                         IntOffset((tabWidth.toPx() * page).roundToInt(), 0)
                     }.width(tabWidth).fillMaxHeight().clip(TrackerShapes.capsule)
-                        .background(colors.selectedTabBg).testTag("root_nav_indicator"),
+                        .background(colors.selectedTabBg)
+                        .then(if (enabled) Modifier.testTag("root_nav_indicator") else Modifier),
                 )
                 Row(Modifier.fillMaxSize().selectableGroup()) {
                     TrackerTab.entries.forEach { tab ->
@@ -78,13 +80,15 @@ fun TrackerBottomNavigation(
                             TrackerTab.Finance -> ImageVector.vectorResource(R.drawable.ic_finance)
                             TrackerTab.Settings -> Icons.Outlined.Settings
                         }
+                        val tabAction = if (enabled) {
+                            Modifier.selectable(active, role = Role.Tab, onClick = { onSelect(tab) }).testTag(tab.tag)
+                        } else Modifier
                         Box(
-                            Modifier.weight(1f).fillMaxHeight().clip(TrackerShapes.capsule)
-                                .selectable(active, enabled = enabled, role = Role.Tab, onClick = { onSelect(tab) })
-                                .testTag(tab.tag),
+                            Modifier.weight(1f).fillMaxHeight().clip(TrackerShapes.capsule).then(tabAction),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(icon, stringResource(tab.label), Modifier.size(TrackerDimensions.navigationIconSize),
+                            Icon(icon, if (enabled) stringResource(tab.label) else null,
+                                Modifier.size(TrackerDimensions.navigationIconSize),
                                 tint = if (active) colors.textPrimary else colors.textSecondary)
                         }
                     }

@@ -78,7 +78,9 @@ fun TrackerApp(state: SubscriptionsUiState,onRetry: () -> Unit,owner: Subscripti
     val editor = destination?.hasRoute<SubscriptionEditor>() == true
     val archive = destination?.hasRoute<Archive>() == true
     val details = destination?.hasRoute<SubscriptionDetails>() == true
-    val root = if (destination == null) TrackerTab.Subscriptions else destination.rootTab()
+    // The flow initially has no entry while NavHost restores its graph. Mounting the Pager
+    // against a guessed route here would overwrite its restored page and could navigate home.
+    val root = destination?.rootTab()
     var exitRequest by remember { mutableIntStateOf(0) }
     var exitBinding by rememberSaveable(stateSaver = com.glebskorobogatov.subscriptiontracker.ui.editor.ExitBindingSaver) {
         mutableStateOf(com.glebskorobogatov.subscriptiontracker.ui.editor.ExitBinding())

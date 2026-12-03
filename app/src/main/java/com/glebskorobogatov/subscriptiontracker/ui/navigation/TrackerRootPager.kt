@@ -23,6 +23,7 @@ import com.glebskorobogatov.subscriptiontracker.ui.design.WithoutVerticalSafeBri
 import com.glebskorobogatov.subscriptiontracker.ui.design.rememberRootPanels
 import com.glebskorobogatov.subscriptiontracker.ui.design.rememberRootScrollConnection
 import com.glebskorobogatov.subscriptiontracker.ui.design.trackerMotionDuration
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -78,9 +79,15 @@ internal fun TrackerRootPager(
         selected = visible,
         onSelect = { tab ->
             selectionJob?.cancel()
-            selectionJob = scope.launch {
-                if (motion) pager.animateScrollToPage(tab.ordinal, animationSpec = spring(stiffness = TrackerMotion.pagerStiffness))
-                else pager.scrollToPage(tab.ordinal)
+            if (motion) {
+                selectionJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    pager.animateScrollToPage(tab.ordinal, animationSpec = spring(stiffness = TrackerMotion.pagerStiffness))
+                }
+            } else {
+                // A reduced-motion tap moves both the Pager and the real route in the same event.
+                selectionJob = null
+                pager.requestScrollToPage(tab.ordinal)
+                onSettled(tab)
             }
         },
         onAdd = onAdd,

@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
@@ -95,6 +96,7 @@ internal data class RootViewport(
     val top: Boolean,
     val scrolling: Boolean = false,
     val measured: Boolean = true,
+    val dragging: Boolean = false,
 )
 
 internal class RootPanelController(val tab: TrackerTab, exposure: Float = 1f) {
@@ -116,6 +118,7 @@ internal class RootPanelController(val tab: TrackerTab, exposure: Float = 1f) {
     }
 
     fun scroll(x: Float, y: Float, animated: Boolean) {
+        if (readViewport?.invoke()?.dragging != true) return
         refresh()
         policy.scroll(x, y, animated)
         exposure = policy.exposure
@@ -165,21 +168,24 @@ internal fun BindRootList(
     ready: Boolean = true,
 ) {
     if (!ready) return
+    val dragging by state.interactionSource.collectIsDraggedAsState()
     BindRootViewport(tab, canHide) {
         RootViewport(
             state.canScrollBackward || state.canScrollForward,
             !state.canScrollBackward,
             state.isScrollInProgress,
             measured = state.layoutInfo.viewportSize.height > 0,
+            dragging = dragging,
         )
     }
 }
 
 @Composable
 internal fun BindRootScroll(tab: TrackerTab, state: ScrollState, canHide: Boolean = true) {
+    val dragging by state.interactionSource.collectIsDraggedAsState()
     BindRootViewport(tab, canHide) {
         RootViewport(state.maxValue > 0, state.value == 0, state.isScrollInProgress,
-            measured = state.maxValue != Int.MAX_VALUE)
+            measured = state.maxValue != Int.MAX_VALUE, dragging = dragging)
     }
 }
 
@@ -245,15 +251,24 @@ internal fun TrackerRootChrome(
     val nestedScroll = if (panelController == null) {
         Modifier.nestedScroll(rememberRootScrollConnection(controller, dragAnimated))
     } else Modifier
+    fun currentExposure() = when {
+        visibleOverride != null -> if (dragAnimated) forcedExposure else if (visibleOverride) 1f else 0f
+        pinned -> 1f
+        else -> (controller?.exposure ?: 1f).let { if (dragAnimated || it == 0f) it else 1f }
+    }
+    val interactive by remember(controller, pinned, dragAnimated, visibleOverride) {
+        derivedStateOf { visibleOverride != false && currentExposure() > 0f }
+    }
     val background = TrackerDesign.colors.background
     SubcomposeLayout(modifier.fillMaxSize().safeDrawingPadding().clipToBounds().then(nestedScroll)) { constraints ->
         val panels = constraints.copy(minHeight = 0)
         val header = subcompose(RootSlot.HEADER) {
-            if (selected != null) RootHeader(selected, onAdd, duration)
+            if (selected != null) RootHeader(selected, onAdd, duration, interactive)
         }.map { it.measure(panels) }
         val island = subcompose(RootSlot.ISLAND) {
             if (selected != null) TrackerBottomNavigation(
-                selected, onSelect, windowInsets = WindowInsets(0, 0, 0, 0), pagePosition = pagePosition,
+                selected, onSelect, windowInsets = WindowInsets(0, 0, 0, 0),
+                enabled = interactive, pagePosition = pagePosition,
             )
         }.map { it.measure(panels) }
         val top = header.maxOfOrNull { it.height } ?: 0
@@ -291,11 +306,7 @@ internal fun TrackerRootChrome(
         }
         layout(constraints.maxWidth, constraints.maxHeight) {
             body.forEach { it.placeRelative(0, 0) }
-            val shown = when {
-                visibleOverride != null -> if (dragAnimated) forcedExposure else if (visibleOverride) 1f else 0f
-                pinned -> 1f
-                else -> (controller?.exposure ?: 1f).let { if (dragAnimated || it == 0f) it else 1f }
-            }
+            val shown = currentExposure()
             if (shown == 1f) {
                 header.forEach { it.placeRelative(0, 0, zIndex = 1f) }
                 island.forEach { it.placeRelative(0, constraints.maxHeight - bottom, zIndex = 1f) }
@@ -356,16 +367,17 @@ private fun Modifier.scrollEdgeFade(background: Color, amount: () -> Float) = dr
 }
 
 @Composable
-private fun RootHeader(tab: TrackerTab, onAdd: () -> Unit, duration: Int) {
+private fun RootHeader(tab: TrackerTab, onAdd: () -> Unit, duration: Int, interactive: Boolean) {
     val colors = TrackerDesign.colors
     val minimum = TrackerDimensions.minimumTouchTarget
     val sidePadding = trackerPageHorizontalPadding()
     val gap = TrackerDimensions.itemSpacing
     val showAction = tab == TrackerTab.Subscriptions
-    Box(Modifier.fillMaxWidth().padding(horizontal = sidePadding, vertical = TrackerDimensions.navigationGap)) {
+    val semantics = if (interactive) Modifier else Modifier.clearAndSetSemantics {}
+    Box(Modifier.then(semantics).fillMaxWidth().padding(horizontal = sidePadding, vertical = TrackerDimensions.navigationGap)) {
         Surface(
             Modifier.padding(end = if (showAction || duration > 0) minimum + gap else 0.dp)
-                .align(Alignment.TopStart).testTag("root_header"),
+                .align(Alignment.TopStart).then(if (interactive) Modifier.testTag("root_header") else Modifier),
             shape = TrackerShapes.capsule,
             color = colors.surface,
             border = BorderStroke(TrackerDimensions.outlineWidth, colors.divider),
@@ -389,7 +401,8 @@ private fun RootHeader(tab: TrackerTab, onAdd: () -> Unit, duration: Int) {
                 shape = TrackerShapes.capsule, color = colors.surface,
                 border = BorderStroke(TrackerDimensions.outlineWidth, colors.divider),
             ) {
-                IconButton(onClick = onAdd, enabled = showAction, modifier = Modifier.size(minimum).testTag("root_action")) {
+                val tag = if (interactive && showAction) Modifier.testTag("root_action") else Modifier
+                IconButton(onClick = onAdd, enabled = interactive && showAction, modifier = Modifier.size(minimum).then(tag)) {
                     Icon(Icons.Default.Add, stringResource(R.string.add_subscription), tint = colors.textPrimary)
                 }
             }
