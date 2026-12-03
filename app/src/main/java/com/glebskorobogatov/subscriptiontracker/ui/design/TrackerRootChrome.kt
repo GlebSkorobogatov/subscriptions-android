@@ -311,12 +311,15 @@ internal fun TrackerRootChrome(
                 header.forEach { it.placeRelative(0, 0, zIndex = 1f) }
                 island.forEach { it.placeRelative(0, constraints.maxHeight - bottom, zIndex = 1f) }
             } else if (shown > 0f) {
+                // Travel ends at the visual surface edges, before the outer layout gaps.
+                val topTravel = (top - feedbackGap).coerceAtLeast(0)
+                val bottomTravel = (bottom - feedbackGap).coerceAtLeast(0)
                 header.forEach {
-                    it.placeRelativeWithLayer(0, (-top * (1f - shown)).roundToInt(), zIndex = 1f) { alpha = shown }
+                    it.placeRelativeWithLayer(0, (-topTravel * (1f - shown)).roundToInt(), zIndex = 1f) { alpha = shown }
                 }
                 island.forEach {
                     it.placeRelativeWithLayer(
-                        0, constraints.maxHeight - bottom + (bottom * (1f - shown)).roundToInt(), zIndex = 1f,
+                        0, constraints.maxHeight - bottom + (bottomTravel * (1f - shown)).roundToInt(), zIndex = 1f,
                     ) { alpha = shown }
                 }
             }
