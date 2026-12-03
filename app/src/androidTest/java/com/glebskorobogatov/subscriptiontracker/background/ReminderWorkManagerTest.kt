@@ -1,10 +1,13 @@
 package com.glebskorobogatov.subscriptiontracker.background
 
+import android.annotation.SuppressLint
 import com.glebskorobogatov.subscriptiontracker.domain.calendar.*
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.*
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.*
+import androidx.work.impl.WorkManagerImpl
 import androidx.work.testing.*
 import com.glebskorobogatov.subscriptiontracker.data.reminders.*
 import com.glebskorobogatov.subscriptiontracker.data.room.*
@@ -13,17 +16,26 @@ import com.glebskorobogatov.subscriptiontracker.domain.lifecycle.*
 import com.glebskorobogatov.subscriptiontracker.domain.model.*
 import java.time.*
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
 import org.junit.*
 import org.junit.Assert.*
 
+// Test-only access to the scheduler's serial queue and delegate for isolated fixture teardown.
+@SuppressLint("RestrictedApi")
 class ReminderWorkManagerTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private lateinit var manager: WorkManager
+    private lateinit var manager: WorkManagerImpl
+    private var previousManager: WorkManagerImpl? = null
+    private val releasedDelays = mutableSetOf<UUID>()
     private lateinit var scheduler: WorkManagerReminderScheduler
     private val now = Instant.parse("2027-01-01T00:00:00Z")
     private lateinit var dataset: UUID
@@ -33,6 +45,7 @@ class ReminderWorkManagerTest {
     private val entered = CompletableDeferred<Unit>()
     private lateinit var records: ReminderInfrastructureTest.RecordingScheduler
     @Before fun initialize() {
+        previousManager = WorkManagerImpl.getInstance()
         dataset = UUID.randomUUID(); com.glebskorobogatov.subscriptiontracker.fixtures.authorizeFreshFixture(context,dataset); records = ReminderInfrastructureTest.RecordingScheduler()
         access = ReminderInfrastructureTest.TestGeneration(dataset)
         factory = object : WorkerFactory() {
@@ -47,17 +60,44 @@ class ReminderWorkManagerTest {
         val config = Configuration.Builder().setWorkerFactory(factory).build()
         WorkManagerTestInitHelper.initializeTestWorkManager(context,config,
             WorkManagerTestInitHelper.ExecutorsMode.PRESERVE_EXECUTORS)
-        manager = WorkManager.getInstance(context)
+        manager = WorkManagerImpl.getInstance(context)
         scheduler = WorkManagerReminderScheduler(context, activeGeneration = access::current) { now }
     }
     @After fun close() {
-        manager.cancelAllWork().result.get(10,TimeUnit.SECONDS)
-        // Drain cancellation/cleanup on the serial task queue before closing the WorkManager scope.
-        manager.pruneWork().result.get(10,TimeUnit.SECONDS)
-        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-        WorkManagerTestInitHelper.closeWorkDatabase()
+        if (!::manager.isInitialized) return
+        try {
+            // These are the only workers eligible to start in this fixture. A terminal database
+            // state produced by cancelAllWork would not establish that their wrappers have exited.
+            blocked?.complete(Unit)
+            val controls = manager.getWorkInfosForUniqueWork(WorkManagerReminderScheduler.RECONCILE)
+                .get(10, TimeUnit.SECONDS)
+            runBlocking {
+                withTimeout(10_000) {
+                    for (id in releasedDelays + controls.map { it.id }) manager.getWorkInfoByIdFlow(id).firstFinished()
+                }
+            }
+            manager.cancelAllWork().result.get(10, TimeUnit.SECONDS)
+            manager.pruneWork().result.get(10, TimeUnit.SECONDS)
+            val executor = manager.workTaskExecutor
+            runBlocking { withTimeout(10_000) { executor.coroutineScope.coroutineContext.job.cancelAndJoin() } }
+            // Worker completion posts to main, where Processor schedules another database task.
+            // Closing the coroutine scope alone does not drain that Java task.
+            awaitQueue(executor.serialTaskExecutor)
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            awaitQueue(executor.serialTaskExecutor)
+            WorkManagerTestInitHelper.closeWorkDatabase()
+        } finally {
+            WorkManagerImpl.setDelegate(previousManager)
+        }
         context.deleteDatabase("subscriptions-$dataset.db").also { _ -> com.glebskorobogatov.subscriptiontracker.fixtures.forgetFixtureInitialization(context, "subscriptions-$dataset.db") }
         java.io.File(context.filesDir,"datastore/settings-$dataset.preferences_pb").delete()
+    }
+    private fun awaitQueue(executor: Executor) {
+        CompletableFuture.runAsync({}, executor).get(10, TimeUnit.SECONDS)
+    }
+    private fun releaseDelay(id: UUID) {
+        releasedDelays += id
+        requireNotNull(WorkManagerTestInitHelper.getTestDriver(context)).setInitialDelayMet(id)
     }
     private fun pending(tag: String) = manager.getWorkInfosByTag(tag).get(10,TimeUnit.SECONDS).filter { !it.state.isFinished }
     private fun task(at: Instant = now.plusSeconds(3600)) = ScheduledReminder(UUID(0,1),"a".repeat(64),at)
@@ -84,8 +124,7 @@ class ReminderWorkManagerTest {
     @Test fun officialTestDriverReleasesDelayedWorkWithoutRealWaiting(): Unit = runBlocking {
         scheduler.apply(dataset,listOf(task()),now.plusSeconds(86400))
         val work = pending(WorkManagerReminderScheduler.DELIVERY).single()
-        val driver = requireNotNull(WorkManagerTestInitHelper.getTestDriver(context))
-        driver.setInitialDelayMet(work.id)
+        releaseDelay(work.id)
         // Await an observable WorkManager state rather than Thread.sleep.
         val result = manager.getWorkInfoByIdFlow(work.id).firstFinished()
         assertEquals(WorkInfo.State.SUCCEEDED,result.state)
@@ -128,7 +167,7 @@ class ReminderWorkManagerTest {
         val release = CompletableDeferred<Unit>(); blocked = release
         scheduler.apply(dataset,listOf(task()),now.plusSeconds(86400))
         val original = pending(WorkManagerReminderScheduler.DELIVERY).single()
-        requireNotNull(WorkManagerTestInitHelper.getTestDriver(context)).setInitialDelayMet(original.id)
+        releaseDelay(original.id)
         kotlinx.coroutines.withTimeout(10_000) { entered.await() }
         repeat(2) { scheduler.apply(dataset,listOf(task()),now.plusSeconds(86400)) }
         val active = pending(WorkManagerReminderScheduler.DELIVERY)
