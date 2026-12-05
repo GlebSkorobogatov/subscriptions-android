@@ -161,7 +161,7 @@ class AccessibilityUiTest {
         compose.onNodeWithTag("settings_payment_0").performScrollTo().assertIsDisplayed().assertIsToggleable()
         compose.onNodeWithText("Готово").performClick()
         compose.onNodeWithTag("settings_time").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("settings_time").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        compose.onNodeWithTag("settings_time").assertHasClickAction()
         val settings = compose.onNodeWithTag("settings_screen")
         val offset = settings.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
         if (offset > 1f) settings.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -offset) }

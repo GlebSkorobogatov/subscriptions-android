@@ -8,6 +8,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val isolatedDeviceTest = providers.gradleProperty("f04DeviceTest").orNull == "true"
+
 android {
     namespace = "com.glebskorobogatov.subscriptiontracker"
     compileSdk = 36
@@ -23,12 +25,12 @@ android {
 
     // Optional separate sandbox for F-04 system/device testing; release identity is unchanged.
     buildTypes.getByName("debug") {
-        val isolated = providers.gradleProperty("f04DeviceTest").orNull == "true"
-        if (isolated) {
+        if (isolatedDeviceTest) {
             applicationIdSuffix = ".f04test"
-            versionNameSuffix = "-f04-test"
+            manifestPlaceholders["debugAppLabel"] = "@string/f04_test_app_name"
+        } else {
+            manifestPlaceholders["debugAppLabel"] = "@string/app_name"
         }
-        manifestPlaceholders["debugAppLabel"] = if (isolated) "@string/f04_test_app_name" else "@string/app_name"
     }
 
     compileOptions {
@@ -48,6 +50,17 @@ android {
     sourceSets.getByName("test").resources.apply {
         srcDir("src/main")
         include("AndroidManifest.xml", "res/values/strings.xml", "res/values/notifications.xml")
+    }
+}
+
+androidComponents {
+    if (isolatedDeviceTest) {
+        onVariants(selector().withBuildType("debug")) { variant ->
+            variant.outputs.forEach { output ->
+                output.versionName.set("0.2-f04-test")
+                output.versionCode.set(2)
+            }
+        }
     }
 }
 

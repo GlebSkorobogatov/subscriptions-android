@@ -12,11 +12,7 @@
     <string name="notification_group_title">Напоминания о подписках</string>
     <string name="notification_group_count">Подписок с напоминаниями: %1$d</string>
     <string name="notifications_heading">Системные уведомления</string>
-    <string name="notifications_allowed">Уведомления разрешены</string>
-    <string name="notifications_permission_required">Требуется разрешение на уведомления</string>
-    <string name="notifications_system_disabled">Уведомления отключены в системе</string>
     <string name="notifications_payment_disabled">Канал «Продления» отключён</string>
-    <string name="notifications_settings">Настройки уведомлений</string>
     <string name="notifications_explanation_title">Напоминания о подписках</string>
     <string name="notifications_explanation">Подписка сохранена. Разрешите уведомления, чтобы получать напоминания о предстоящих продлениях. Отказ не мешает пользоваться приложением.</string>
     <string name="notifications_continue">Продолжить</string>

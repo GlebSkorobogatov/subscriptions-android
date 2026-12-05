@@ -4,6 +4,7 @@ import com.glebskorobogatov.subscriptiontracker.data.integration.settingsChangeR
 import com.glebskorobogatov.subscriptiontracker.data.integration.updateStoredSettings
 import com.glebskorobogatov.subscriptiontracker.data.reminders.ReminderChanges
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerMotion
+import java.time.LocalTime
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -43,6 +44,17 @@ class SettingsUpdateTest {
         assertEquals(0,TrackerMotion.durationMillis(true,0f))
         assertEquals(0,TrackerMotion.durationMillis(false,0f))
         assertEquals(0,TrackerMotion.durationMillis(true,Float.NaN))
+    }
+
+    @Test fun changingTimeReconcilesOnceAndKeepsTheEnabledDays() = runTest {
+        val original = Settings(renewalOffsets = setOf(7, 1, 0))
+        val repository = MemorySettings(original)
+        val time = LocalTime.of(23, 59)
+        val snapshots = mutableListOf<Settings>()
+        val changes = ReminderChanges(request = { snapshots += repository.settings.first() })
+        repeat(2) { updateStoredSettings(repository, changes) { it.copy(reminderLocalTime = time) } }
+        assertEquals(listOf(original.copy(reminderLocalTime = time)), snapshots)
+        assertEquals(original.renewalOffsets, repository.settings.first().renewalOffsets)
     }
 
     private class MemorySettings(initial: Settings) : SettingsRepository {

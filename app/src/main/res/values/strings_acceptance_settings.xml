@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_reminders_dialog_title">Напоминания</string>
+    <string name="settings_reminders_before_renewal">До продления подписки</string>
+    <string name="settings_reminders_all_active">Для всех активных подписок</string>
+    <string name="settings_reminders_autosave">Изменения сохраняются сразу.</string>
+    <string name="settings_notifications_allowed">Разрешены</string>
+    <string name="settings_notifications_denied">Запрещены</string>
+    <string name="settings_notifications_denied_explanation">Напоминания о продлении подписок не будут приходить.</string>
+    <string name="settings_notifications_allow">Разрешить уведомления</string>
+    <string name="settings_time_cancel">Отмена</string>
+    <string name="settings_time_hour_tens">десятки часов</string>
+    <string name="settings_time_hour_units">единицы часов</string>
+    <string name="settings_time_minute_tens">десятки минут</string>
+    <string name="settings_time_minute_units">единицы минут</string>
+    <string name="settings_time_increase">Увеличить %1$s</string>
+    <string name="settings_time_decrease">Уменьшить %1$s</string>
+</resources>

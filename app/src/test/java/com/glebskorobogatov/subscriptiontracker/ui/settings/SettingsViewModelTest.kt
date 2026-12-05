@@ -60,6 +60,32 @@ class SettingsViewModelTest {
         assertFalse(vm.state.value.pending); assertEquals(0,writes); assertFalse(saved.contains("intent"))
     }
 
+    @Test fun renewalTimeRetryIsExplicitIdempotentAndScopedToTheOriginalDataset() = runTest(dispatcher) {
+        val saved = SavedStateHandle()
+        val initial = Settings(renewalOffsets = setOf(7, 1, 0))
+        var dataset = UUID(0, 1)
+        var writes = 0
+        val vm = model(saved, flowOf(initial), dataset = { dataset }, operation = { writes++ })
+        runCurrent()
+        vm.setReminderTime(LocalTime.of(23, 59))
+        runCurrent()
+        val intent = requireNotNull(saved.get<HashMap<String,String>>("intent"))
+        val applied = applySetting(initial, intent)
+        assertEquals(initial.copy(reminderLocalTime = LocalTime.of(23, 59)), applied)
+        assertEquals(applied, applySetting(applied, intent))
+        val restored = model(SavedStateHandle(mapOf("intent" to intent)), flowOf(initial),
+            dataset = { dataset }, operation = { writes++ })
+        runCurrent()
+        assertTrue(restored.state.value.pending)
+        assertEquals(1, writes)
+        restored.retryWrite(); runCurrent()
+        assertEquals(2, writes)
+        dataset = UUID(0, 2)
+        restored.retryWrite(); runCurrent()
+        assertEquals(2, writes)
+        assertFalse(restored.state.value.pending)
+    }
+
     @Test fun uncertainWriteKeepsIntentAndRestorationNeverResubmitsIt() = runTest(dispatcher) {
         var writes = 0; val saved = SavedStateHandle(); val vm = model(saved,operation = { writes++ }); runCurrent()
         vm.setTheme(Theme.DARK); runCurrent(); assertTrue(vm.state.value.pending); assertNotNull(vm.state.value.error)

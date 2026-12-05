@@ -40,6 +40,7 @@ fun SubscriptionsScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("subscriptions_screen").then(emptyViewport),
             state = currentList,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(
                 start = horizontal, end = horizontal,
                 top = if (empty) spacing else chromeTop + spacing,

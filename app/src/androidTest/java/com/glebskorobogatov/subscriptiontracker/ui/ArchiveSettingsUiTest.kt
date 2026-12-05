@@ -126,14 +126,23 @@ class ArchiveSettingsUiTest {
         theme("SYSTEM",systemDark)
         compose.onNodeWithTag("tab_finance").performClick(); compose.onNodeWithTag("tab_finance").assertIsSelected()
     }
-    @Test fun fixedNineSurvivesRecreationWithoutTimeDialog() {
+    @Test fun defaultTimeCanBeChangedAndPersistsAcrossActivityRecreation() {
         settings()
-        compose.onNodeWithTag("settings_time").performScrollTo().assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
-        compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).assertTextEquals("09:00")
+        compose.revealSettingsTouchTarget("settings_time").assertClockTime("09:00")
+            .performTouchInput { click() }
+        compose.onNodeWithTag("settings_time_increase_0").performClick()
+        compose.onNodeWithTag("settings_time_decrease_1").performClick()
+        compose.onNodeWithTag("settings_time_draft").assertClockTime("18:00")
+        compose.onNodeWithTag("settings_time_confirm").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("settings_time").fetchSemanticsNodes().any {
+            it.config.getOrElse(SemanticsProperties.StateDescription) { "" } == "Общее время: 18:00"
+        } }
         compose.activityRule.scenario.recreate()
-        compose.onNodeWithTag("settings_time").performScrollTo().assertExists()
-        compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).assertTextEquals("09:00")
+        compose.onNodeWithTag("settings_time").performScrollTo().assertClockTime("18:00")
         compose.onNodeWithTag("settings_time_dialog").assertDoesNotExist()
+        compose.openSettingsOffsets()
+        compose.onNodeWithTag("settings_payment_3").assertIsOn()
+        compose.onNodeWithTag("settings_payment_1").assertIsOn()
     }
 
     @Test fun globalOffsetsSupportMultipleSelectionEmptySetAndRecreation() {

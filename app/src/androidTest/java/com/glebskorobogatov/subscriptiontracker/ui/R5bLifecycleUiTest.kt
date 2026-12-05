@@ -50,7 +50,7 @@ class R5bLifecycleUiTest {
         compose.onNodeWithText("Удалить подписку").assertHasClickAction()
         compose.onNodeWithText("Изменить окончание доступа").assertDoesNotExist()
         compose.onNodeWithText("Отметить отмену").performClick()
-        compose.onNodeWithText("Отмена").performClick()
+        compose.onNodeWithText("Назад").performClick()
         compose.onNodeWithText("Активна").assertIsDisplayed()
         compose.openDetailsManagement()
         compose.onNodeWithText("Архивировать").performClick()
@@ -67,14 +67,14 @@ class R5bLifecycleUiTest {
         openDetails("Отмена R5b")
         compose.openDetailsManagement()
         compose.onNodeWithText("Отметить отмену").performClick()
-        val today = LocalDate.now().toString()
+        val today = LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yy"))
         compose.onNodeWithTag("details_field_end").assertTextContains(today)
         compose.onNodeWithTag("details_date_picker_end").performScrollTo().performClick()
         compose.onNodeWithTag("editor_date_sheet").assertExists()
         device.pressBack()
         compose.onNodeWithTag("editor_date_sheet").assertDoesNotExist()
         compose.onNodeWithTag("details_field_end").assertTextContains(today)
-        compose.onNodeWithText("Отмена").performClick()
+        compose.onNodeWithText("Назад").performClick()
         compose.onNodeWithText("Активна").assertIsDisplayed()
         compose.openDetailsManagement()
         compose.onNodeWithText("Отметить отмену").performClick()
@@ -208,15 +208,15 @@ class R5bLifecycleUiTest {
         openDetails("Поворот R5b")
         compose.openDetailsManagement()
         compose.onNodeWithText("Отметить отмену").performClick()
-        val today = LocalDate.now().toString()
+        val today = LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yy"))
         compose.activityRule.scenario.recreate()
         compose.onNodeWithTag("details_field_end").assertTextContains(today)
-        compose.onNodeWithText("Отметь отмену у поставщика. Приложение не отменяет подписку за тебя. Будущие ожидаемые платежи и напоминания будут исключены.").assertExists()
+        compose.onNodeWithText("Отмени подписку у поставщика. Будущие платежи и напоминания будут исключены из учёта.").assertExists()
         compose.onNodeWithTag("details_date_picker_end").performScrollTo().performClick()
         compose.onNodeWithTag("editor_date_sheet").assertExists()
         device.pressBack()
         compose.onNodeWithTag("details_field_end").assertTextContains(today)
-        compose.onNodeWithText("Отмена").performClick()
+        compose.onNodeWithText("Назад").performClick()
         compose.onNodeWithText("Активна").assertIsDisplayed()
     }
 
@@ -573,7 +573,7 @@ class R5bFontScaleUiTest {
         compose.waitForIdle(); shot("menu-font-2")
         compose.runOnIdle { dialog.value = true }
         compose.onNodeWithText("Подтвердить").assertIsDisplayed()
-        compose.onNodeWithText("Отмена").assertIsDisplayed()
+        compose.onNodeWithText("Назад").assertIsDisplayed()
         compose.onNodeWithTag("details_field_end").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("details_date_picker_end").performScrollTo().assertIsDisplayed()
         compose.waitForIdle(); shot("cancel-font-2")
@@ -596,7 +596,7 @@ class R5bFontScaleUiTest {
             }
         }
         compose.onNodeWithText("Подтвердить").assertIsDisplayed()
-        compose.onNodeWithText("Отмена").assertIsDisplayed()
+        compose.onNodeWithText("Назад").assertIsDisplayed()
         compose.onNodeWithTag("details_date_picker_end").performScrollTo().assertIsDisplayed()
         compose.waitForIdle(); shot("cancel-landscape-font-2")
     }
@@ -625,11 +625,11 @@ class R5bFontScaleUiTest {
         val end = compose.onNodeWithTag("details_field_end")
         end.performScrollTo().performTouchInput { click() }
         end.assertIsFocused().performTextInput("1")
-        for (action in listOf(compose.onNodeWithTag("details_submit"), compose.onNodeWithText("Отмена"))) {
+        for (action in listOf(compose.onNodeWithTag("details_submit"), compose.onNodeWithText("Назад"))) {
             if (!action.isDisplayed()) action.performScrollTo()
             action.assertIsDisplayed().assertIsEnabled()
         }
-        compose.onNodeWithText("Отмена").performClick()
+        compose.onNodeWithText("Назад").performClick()
         compose.runOnIdle { assertTrue(cancelled) }
     }
 

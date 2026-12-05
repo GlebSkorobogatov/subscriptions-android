@@ -13,7 +13,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,7 +20,9 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -29,17 +30,16 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
+import com.glebskorobogatov.subscriptiontracker.data.settings.MinutesPerDay
+import com.glebskorobogatov.subscriptiontracker.data.settings.minuteOfDay
+import com.glebskorobogatov.subscriptiontracker.data.settings.reminderTimeAtMinute
 import com.glebskorobogatov.subscriptiontracker.notifications.NotificationAccess
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-
-private val reminderTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+import java.time.LocalTime
 
 /** Explicit saver for the whole state: the old nullable Boolean MutableState must never be
  * restored by the new non-null MutableState saver (which could retain a null value). */
@@ -57,7 +57,8 @@ fun SettingsScreen(vm: SettingsViewModel, notifications: NotificationAccess? = n
         @Suppress("DEPRECATION")
         context.packageManager.getPackageInfo(context.packageName,0).versionName.orEmpty()
     }
-    SettingsPane(state,version,vm::setTheme,vm::setOffset,vm::retryRead,vm::retryWrite,notifications,onNotificationSettings,onArchive,vm::setAnimations)
+    SettingsPane(state,version,vm::setTheme,vm::setOffset,vm::retryRead,vm::retryWrite,notifications,
+        onNotificationSettings,onArchive,vm::setAnimations,vm::setReminderTime)
 }
 
 /** UI-only dialog selection. Preference writes and retry identity still belong to SettingsViewModel. */
@@ -65,11 +66,13 @@ fun SettingsScreen(vm: SettingsViewModel, notifications: NotificationAccess? = n
 internal fun SettingsPane(state: SettingsUiState,version: String,onTheme: (Theme) -> Unit,
     onOffset: (Int,Boolean) -> Unit,onRetryRead: () -> Unit,onRetryWrite: () -> Unit,
     notifications: NotificationAccess? = null,
-    onNotificationSettings: () -> Unit = {},onArchive: () -> Unit = {},onAnimations: (Boolean) -> Unit = {}) {
+    onNotificationSettings: () -> Unit = {},onArchive: () -> Unit = {},onAnimations: (Boolean) -> Unit = {},
+    onReminderTime: (LocalTime) -> Unit = {}) {
     val scroll = rememberScrollState()
-    BindRootScroll(TrackerTab.Settings,scroll,canHide = state.phase == SettingsPhase.Content)
+    BindRootScroll(TrackerTab.Settings, scroll, canHide = state.data != null)
     val chrome = LocalRootContentPadding.current
     var offsetsOpen by rememberSaveable(saver = renewalOffsetsDialogSaver) { mutableStateOf(false) }
+    var reminderTimeDraft by rememberSaveable { mutableStateOf<Int?>(null) }
     val enabled = state.phase == SettingsPhase.Content && !state.pending
     ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(lineHeightStyle =
         LineHeightStyle(LineHeightStyle.Alignment.Center,LineHeightStyle.Trim.None))) {
@@ -84,10 +87,11 @@ internal fun SettingsPane(state: SettingsUiState,version: String,onTheme: (Theme
                     AnimationSwitch(settings.animationsEnabled,enabled,onAnimations)
                 }
                 NotificationSettings(
-                    time = settings.reminderLocalTime.format(reminderTimeFormatter),
+                    time = settings.reminderLocalTime,
                     offsets = settings.renewalOffsets,
                     offsetsEnabled = enabled,
                     onOffsets = { offsetsOpen = true },
+                    onTime = { reminderTimeDraft = settings.reminderLocalTime.minuteOfDay() },
                     access = notifications,
                     onNotificationSettings = onNotificationSettings,
                 )
@@ -109,15 +113,18 @@ internal fun SettingsPane(state: SettingsUiState,version: String,onTheme: (Theme
         }
         if (offsetsOpen) {
             val selected = state.data?.renewalOffsets.orEmpty()
-            val title = stringResource(R.string.settings_payment_offsets)
+            val title = stringResource(R.string.settings_reminders_dialog_title)
             val scrollTitle = scrollDialogHeading()
             AlertDialog(onDismissRequest = { offsetsOpen = false },modifier = Modifier.imePadding().testTag("settings_offsets_dialog").semantics { paneTitle = title },
                 shape = TrackerShapes.card,containerColor = TrackerDesign.colors.surfaceRaised,tonalElevation = 0.dp,
-                title = if(scrollTitle) null else ({ Text(title) }),text = {
-                    Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                title = if(scrollTitle) null else ({ TrackerDialogHeading(title) }),text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if(scrollTitle) TrackerDialogHeading(title)
                         SettingsFeedback(state,onRetryRead,onRetryWrite)
-                        Text(stringResource(R.string.settings_offsets_immediate),color = TrackerDesign.colors.textSecondary)
+                        Text(stringResource(R.string.settings_reminders_before_renewal),style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.settings_reminders_all_active),color = TrackerDesign.colors.textSecondary)
+                        Text(stringResource(R.string.settings_reminders_autosave),color = TrackerDesign.colors.textSecondary,
+                            style = MaterialTheme.typography.bodySmall)
                         listOf(7,3,1,0).forEach { day ->
                             val text = offsetText(day)
                             val description = stringResource(R.string.settings_offset_description,stringResource(R.string.settings_payment_offsets),text)
@@ -126,22 +133,38 @@ internal fun SettingsPane(state: SettingsUiState,version: String,onTheme: (Theme
                                 .semantics { contentDescription = description }.testTag("settings_payment_$day"),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(day in selected,onCheckedChange = null,enabled = enabled)
-                                Text(text,Modifier.weight(1f).padding(vertical = 12.dp))
+                                Text(text,Modifier.weight(1f).padding(vertical = 6.dp))
                             }
                         }
                         if(selected.isEmpty() && state.data != null) Text(stringResource(R.string.settings_offsets_empty))
                     }
                 },confirmButton = { TrackerSecondaryButton(stringResource(R.string.settings_done),{ offsetsOpen = false }) })
         }
+        reminderTimeDraft?.takeIf { it in 0 until MinutesPerDay }?.let { minute ->
+            ReminderTimeDialog(
+                time = reminderTimeAtMinute(minute),
+                enabled = enabled,
+                onStep = { digit, direction ->
+                    val latest = reminderTimeDraft ?: return@ReminderTimeDialog
+                    reminderTimeDraft = changeReminderTimeDigit(reminderTimeAtMinute(latest), digit, direction).minuteOfDay()
+                },
+                onDismiss = { reminderTimeDraft = null },
+                onConfirm = {
+                    reminderTimeDraft?.let { onReminderTime(reminderTimeAtMinute(it)) }
+                    reminderTimeDraft = null
+                },
+            )
+        }
     }
 }
 
 @Composable
 private fun NotificationSettings(
-    time: String,
+    time: LocalTime,
     offsets: Set<Int>,
     offsetsEnabled: Boolean,
     onOffsets: () -> Unit,
+    onTime: () -> Unit,
     access: NotificationAccess?,
     onNotificationSettings: () -> Unit,
 ) {
@@ -154,7 +177,7 @@ private fun NotificationSettings(
             Modifier.semantics { heading() },
             style = MaterialTheme.typography.titleSmall,
         )
-        ReminderTimeRow(time)
+        ReminderTimeRow(time, offsetsEnabled, onTime)
         Row(
             Modifier.fillMaxWidth().heightIn(min = TrackerDimensions.minimumTouchTarget)
                 .clickable(enabled = offsetsEnabled, role = Role.Button, onClick = onOffsets)
@@ -166,15 +189,10 @@ private fun NotificationSettings(
                 Text(stringResource(R.string.settings_payment_offsets), style = MaterialTheme.typography.titleSmall)
                 Text(offsetSummary(offsets), color = TrackerDesign.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
             }
-            Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = TrackerDesign.colors.textSecondary)
+            SettingsNavigationArrow()
         }
         if (access != null) {
-            NotificationAccessCard(access)
-            TrackerOutlineButton(
-                stringResource(R.string.notifications_settings),
-                onNotificationSettings,
-                Modifier.testTag("settings_android_notifications"),
-            )
+            NotificationAccessCard(access, onNotificationSettings)
         }
         Text(
             stringResource(R.string.notifications_best_effort),
@@ -185,43 +203,75 @@ private fun NotificationSettings(
 }
 
 @Composable
-private fun NotificationAccessCard(access: NotificationAccess) {
-    val allowedByAndroid = access.runtimeGranted && access.appEnabled
-    val status = when {
-        !access.runtimeGranted -> R.string.notifications_permission_required
-        !access.appEnabled -> R.string.notifications_system_disabled
-        else -> R.string.notifications_allowed
-    }
+private fun SettingsNavigationArrow() {
+    Icon(
+        Icons.AutoMirrored.Filled.ArrowForward,
+        contentDescription = null,
+        modifier = Modifier.size(30.dp),
+        tint = TrackerDesign.colors.textSecondary,
+    )
+}
+
+@Composable
+private fun NotificationAccessCard(access: NotificationAccess, onOpenSettings: () -> Unit) {
+    val allowed = access.runtimeGranted && access.appEnabled
+    val colors = TrackerDesign.colors
+    val icon = if (allowed) R.drawable.ic_notifications_enabled else R.drawable.ic_notifications_blocked
     Surface(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.testTag("settings_notification_status"),
+        Modifier.fillMaxWidth(),
         shape = TrackerShapes.field,
-        color = TrackerDesign.colors.surfaceSubtle,
+        color = if (allowed) colors.surfaceSubtle else colors.error.copy(alpha = 0.1f).compositeOver(colors.surface),
     ) {
-        Row(
-            Modifier.padding(TrackerDimensions.contentSpacing),
-            horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Icon(
-                if (allowedByAndroid) Icons.Outlined.Check else Icons.Outlined.Close,
-                contentDescription = null,
-                tint = if (allowedByAndroid) TrackerDesign.colors.textPrimary else TrackerDesign.colors.error,
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.notifications_heading), style = MaterialTheme.typography.titleSmall)
-                Text(
-                    stringResource(status),
-                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    color = TrackerDesign.colors.textSecondary,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                if (!access.renewalsEnabled) {
+        if (allowed) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = TrackerDimensions.minimumTouchTarget)
+                    .clickable(role = Role.Button, onClick = onOpenSettings)
+                    .testTag("settings_android_notifications").padding(TrackerDimensions.itemSpacing),
+                horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(ImageVector.vectorResource(icon), null, tint = colors.statusCalm)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(stringResource(R.string.notifications_heading), style = MaterialTheme.typography.titleSmall)
                     Text(
-                        stringResource(R.string.notifications_payment_disabled),
-                        color = TrackerDesign.colors.textSecondary,
+                        stringResource(R.string.settings_notifications_allowed),
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = colors.textSecondary,
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    if (!access.renewalsEnabled) {
+                        Text(stringResource(R.string.notifications_payment_disabled), color = colors.textSecondary,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                 }
+                SettingsNavigationArrow()
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().padding(TrackerDimensions.contentSpacing),
+                verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
+            ) {
+                Row(
+                    Modifier.testTag("settings_notification_status").semantics(mergeDescendants = true) {
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Icon(ImageVector.vectorResource(icon), null, tint = colors.error)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.notifications_heading), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.settings_notifications_denied), color = colors.error,
+                            style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.settings_notifications_denied_explanation), color = colors.textSecondary,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                TrackerOutlineButton(
+                    stringResource(R.string.settings_notifications_allow),
+                    onOpenSettings,
+                    Modifier.testTag("settings_android_notifications"),
+                )
             }
         }
     }
@@ -261,9 +311,14 @@ private fun SettingsAbout(version: String) {
 @Composable private fun ThemeChoices(selected: Theme,enabled: Boolean,onTheme: (Theme) -> Unit) {
     val options = listOf(Theme.LIGHT to R.string.settings_theme_light,Theme.DARK to R.string.settings_theme_dark,Theme.SYSTEM to R.string.settings_theme_system)
     BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
-        // 360 dp is the window breakpoint. Card padding makes the row itself narrower, so the
-        // switch to a column uses the space three captions still need, or a large font.
-        val stacked = maxWidth < 280.dp || LocalDensity.current.fontScale >= 1.5f
+        val spacing = TrackerDimensions.itemSpacing
+        val cellWidth = (maxWidth - spacing * 2) / 3
+        val maxCellWidth = with(LocalDensity.current) { cellWidth.roundToPx().coerceAtLeast(0) }
+        val measurer = rememberTextMeasurer()
+        val style = MaterialTheme.typography.bodyMedium
+        val stacked = cellWidth < 72.dp || options.any { (_, label) ->
+            measurer.measure(stringResource(label), style, maxLines = 1).size.width > maxCellWidth
+        }
         if(stacked) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { (theme,label) -> ThemeChoice(theme,label,selected == theme,enabled,stacked = true,onTheme) }
         } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -275,14 +330,16 @@ private fun SettingsAbout(version: String) {
 @Composable private fun ThemeChoice(theme: Theme,label: Int,selected: Boolean,enabled: Boolean,stacked: Boolean,
     onTheme: (Theme) -> Unit,modifier: Modifier = Modifier) {
     val description = stringResource(if(selected) R.string.tracker_selected else R.string.tracker_not_selected)
+    val reveal = rememberThemeRevealClick(theme, onTheme)
+    val revealOrigin = Modifier.onGloballyPositioned(reveal::positionThumbnail)
     val choice = modifier.fillMaxWidth().heightIn(min = TrackerDimensions.minimumTouchTarget)
-        .selectable(selected,enabled = enabled,role = Role.RadioButton,onClick = { onTheme(theme) })
+        .selectable(selected, enabled = enabled, role = Role.RadioButton) { if (!selected) reveal.select() }
         .semantics { stateDescription = description }.testTag("settings_theme_${theme.name}")
     if(stacked) Row(choice,horizontalArrangement = Arrangement.spacedBy(12.dp),verticalAlignment = Alignment.CenterVertically) {
-        ThemeThumbnail(theme,selected,Modifier.size(width = 72.dp,height = 84.dp))
+        ThemeThumbnail(theme,selected,revealOrigin.size(width = 72.dp,height = 84.dp))
         Text(stringResource(label),Modifier.weight(1f),style = MaterialTheme.typography.bodyMedium)
     } else Column(choice,horizontalAlignment = Alignment.CenterHorizontally) {
-        ThemeThumbnail(theme,selected,Modifier.fillMaxWidth().height(84.dp))
+        ThemeThumbnail(theme,selected,revealOrigin.fillMaxWidth().height(84.dp))
         Text(stringResource(label),Modifier.fillMaxWidth().padding(top = 8.dp),style = MaterialTheme.typography.bodyMedium,textAlign = TextAlign.Center)
     }
 }
@@ -338,74 +395,8 @@ private fun SettingsAbout(version: String) {
     if(offsets.isEmpty()) stringResource(R.string.settings_offsets_empty)
     else offsets.sortedDescending().map { offsetText(it) }.joinToString(", ")
 
-@Composable
-internal fun ReminderTimeRow(value: String) {
-    val description = stringResource(R.string.settings_time, value)
-    val title = stringResource(R.string.settings_notification_time)
-    val subtitle = stringResource(R.string.settings_time_subtitle)
-    val titleStyle = MaterialTheme.typography.titleSmall.copy(lineHeightStyle =
-        LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
-    val captionStyle = MaterialTheme.typography.bodySmall.copy(lineHeightStyle =
-        LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))
-    val valueStyle = MaterialTheme.typography.displaySmall
-    val spacing = TrackerDimensions.itemSpacing
-    val iconSize = 24.dp
-    val measurer = rememberTextMeasurer()
-    val clockWidthPx = measurer.measure(value, valueStyle, maxLines = 1).size.width
-
-    Surface(
-        Modifier.fillMaxWidth().semantics { stateDescription = description }.testTag("settings_time"),
-        shape = TrackerShapes.card,
-        color = TrackerDesign.colors.surfaceSubtle,
-    ) {
-        BoxWithConstraints(Modifier.padding(TrackerDimensions.contentSpacing)) {
-            val density = LocalDensity.current
-            val clockWidth = with(density) { clockWidthPx.toDp() }
-            val labelMaxPx = with(density) { (maxWidth - iconSize - spacing - spacing).roundToPx() } - clockWidthPx
-            val sideBySide = if (density.fontScale < 1.5f && labelMaxPx > 0) {
-                val constraints = Constraints(maxWidth = labelMaxPx)
-                val titleFit = measurer.measure(title, titleStyle, constraints = constraints)
-                val subtitleFit = measurer.measure(subtitle, captionStyle, constraints = constraints)
-                titleFit.lineCount <= 2 && !titleFit.hasVisualOverflow && !subtitleFit.hasVisualOverflow
-            } else {
-                false
-            }
-
-            val label: @Composable (Modifier) -> Unit = { modifier ->
-                Row(modifier, horizontalArrangement = Arrangement.spacedBy(spacing), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(ImageVector.vectorResource(R.drawable.ic_clock), null, Modifier.size(iconSize), tint = TrackerDesign.colors.textSecondary)
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(title, Modifier.fillMaxWidth().testTag("settings_time_label"), style = titleStyle)
-                        Text(subtitle, Modifier.fillMaxWidth().testTag("settings_time_subtitle"), color = TrackerDesign.colors.textSecondary, style = captionStyle)
-                    }
-                }
-            }
-            val clock: @Composable (Modifier) -> Unit = { modifier ->
-                Text(
-                    value,
-                    modifier.width(clockWidth).testTag("settings_time_value"),
-                    style = valueStyle,
-                    textAlign = TextAlign.End,
-                    maxLines = 1,
-                )
-            }
-            if (sideBySide) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(spacing)) {
-                    label(Modifier.weight(1f))
-                    clock(Modifier)
-                }
-            } else {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing)) {
-                    label(Modifier.fillMaxWidth())
-                    clock(Modifier.align(Alignment.End))
-                }
-            }
-        }
-    }
-}
-
 @Composable private fun SettingsFeedback(state: SettingsUiState,onRetryRead: () -> Unit,onRetryWrite: () -> Unit) {
-    if(state.phase == SettingsPhase.Loading || state.phase == SettingsPhase.Saving) {
+    if(state.phase == SettingsPhase.Loading || (state.phase == SettingsPhase.Saving && state.data == null)) {
         CircularProgressIndicator(Modifier.padding(top = 12.dp)); Text(stringResource(if(state.phase == SettingsPhase.Loading) R.string.settings_loading else R.string.settings_saving))
     }
     state.error?.let { Text(stringResource(it),color = TrackerDesign.colors.error,modifier = Modifier.padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) }

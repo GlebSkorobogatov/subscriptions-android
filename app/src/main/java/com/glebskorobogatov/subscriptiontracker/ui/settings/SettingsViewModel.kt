@@ -4,22 +4,27 @@ import androidx.lifecycle.*
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.data.settings.*
 import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.*
+import java.time.LocalTime
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
 private const val COST_RANKING = "costRankingPeriod"
+private const val RENEWAL_TIME = "renewalTime"
 
 enum class SettingsPhase { Loading, Content, Saving, Error }
 data class SettingsUiState(val phase: SettingsPhase = SettingsPhase.Loading,val data: Settings? = null,
     val error: Int? = null,val pending: Boolean = false, val rankingPending: Boolean = false)
 
 /** Activity owner: one settings reader supplies both the theme and the settings route. */
-class SettingsViewModel(private val saved: SavedStateHandle,private val owner: SubscriptionsViewModel): ViewModel() {
+class SettingsViewModel(
+    private val saved: SavedStateHandle,
+    private val owner: SubscriptionsViewModel,
+    private val onThemePersisted: (Theme) -> Unit = {},
+): ViewModel() {
     private fun restorePending(): Boolean {
         listOf("timeOpen","hour","minute","hourInput","minuteInput").forEach { saved.remove<Any>(it) }
         val intent = saved.get<HashMap<String,String>>("intent")
         if (intent != null && !runCatching {
-            require(intent["kind"] in setOf("theme","payment","animations",COST_RANKING))
             applySetting(Settings(),intent)
         }.isSuccess) saved.remove<Any>("intent")
         return saved.contains("intent")
@@ -29,8 +34,10 @@ class SettingsViewModel(private val saved: SavedStateHandle,private val owner: S
         rankingPending = saved.get<HashMap<String,String>>("intent")?.get("kind") == COST_RANKING,
     ))
 
-    private fun isCurrent(intent: Map<String,String>): Boolean =
-        intent["kind"] != COST_RANKING || intent["dataset"] == owner.activeDatasetId()?.toString().orEmpty()
+    private fun isCurrent(intent: Map<String,String>): Boolean = when (intent["kind"]) {
+        COST_RANKING, RENEWAL_TIME -> intent["dataset"] == owner.activeDatasetId()?.toString().orEmpty()
+        else -> true
+    }
     val state = mutable.asStateFlow()
     private val attempts = MutableStateFlow(0)
     private var discardPendingAfterRead = false
@@ -41,6 +48,7 @@ class SettingsViewModel(private val saved: SavedStateHandle,private val owner: S
             try {
                 check(owner.state.first { it !is SubscriptionsUiState.Loading } .let { it !is SubscriptionsUiState.Error && it !is SubscriptionsUiState.StorageBlocked })
                 owner.settings().collect { value ->
+                    onThemePersisted(value.theme)
                     if(discardPendingAfterRead) { saved.remove<HashMap<String,String>>("intent"); discardPendingAfterRead = false }
                     val intent = saved.get<HashMap<String,String>>("intent")
                     if (intent != null && !isCurrent(intent)) saved.remove<HashMap<String,String>>("intent")
@@ -66,6 +74,12 @@ class SettingsViewModel(private val saved: SavedStateHandle,private val owner: S
             "dataset" to owner.activeDatasetId()?.toString().orEmpty()))
     }
     fun setAnimations(enabled: Boolean) = start(hashMapOf("kind" to "animations","value" to enabled.toString()))
+    fun setReminderTime(value: LocalTime) {
+        require(value.second == 0 && value.nano == 0)
+        if (state.value.data?.reminderLocalTime == value) return
+        start(hashMapOf("kind" to RENEWAL_TIME, "value" to value.minuteOfDay().toString(),
+            "dataset" to owner.activeDatasetId()?.toString().orEmpty()))
+    }
     fun setOffset(day: Int,enabled: Boolean) {
         require(day in setOf(7,3,1,0))
         start(hashMapOf("kind" to "payment","day" to day.toString(),"enabled" to enabled.toString()))
@@ -89,6 +103,7 @@ class SettingsViewModel(private val saved: SavedStateHandle,private val owner: S
                     use.updateSettings { current -> applySetting(current,intent) }
                 }
                 if (saved.get<HashMap<String,String>>("intent") != intent) return@launch
+                if (intent["kind"] == "theme") onThemePersisted(Theme.valueOf(intent.getValue("value")))
                 saved.remove<HashMap<String,String>>("intent")
                 mutable.value = state.value.copy(
                     phase = if (state.value.phase == SettingsPhase.Saving) SettingsPhase.Content else state.value.phase,
@@ -119,6 +134,7 @@ internal fun applySetting(current: Settings,intent: Map<String,String>): Setting
     return when(intent.getValue("kind")) {
         "theme" -> current.copy(theme = Theme.valueOf(intent.getValue("value")))
         "payment" -> current.copy(renewalOffsets = offsets(current.renewalOffsets))
+        RENEWAL_TIME -> current.copy(reminderLocalTime = reminderTimeAtMinute(intent.getValue("value").toInt()))
         COST_RANKING -> current.copy(costRankingPeriod = CostRankingPeriod.valueOf(intent.getValue("value")))
         "animations" -> current.copy(animationsEnabled = intent.getValue("value").toBooleanStrict())
         else -> error("Unknown preference")

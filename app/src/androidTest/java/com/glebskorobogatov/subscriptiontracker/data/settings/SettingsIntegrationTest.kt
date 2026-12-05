@@ -95,6 +95,27 @@ class SettingsIntegrationTest {
         } finally { lease.close(); java.io.File(context.filesDir,"datastore/settings-$id.preferences_pb").delete() }
     }
 
+    @Test fun customTimeAndDaysSurviveFinalDataStoreReopen() = runBlocking {
+        val id = UUID.randomUUID()
+        val file = context.preferencesDataStoreFile("settings-$id")
+        var lease = DatasetSettingsFactory.acquire(context, id)
+        try {
+            assertEquals(LocalTime.of(9, 0), lease.repository.settings.first().reminderLocalTime)
+            lease.repository.update { it.copy(renewalOffsets = setOf(7, 0)) }
+            lease.repository.update { it.copy(reminderLocalTime = LocalTime.of(23, 59)) }
+            lease.close()
+            lease = DatasetSettingsFactory.acquire(context, id)
+            val stored = lease.repository.settings.first()
+            assertEquals(LocalTime.of(23, 59), stored.reminderLocalTime)
+            assertEquals(setOf(7, 0), stored.renewalOffsets)
+            lease.repository.update { it.copy(theme = Theme.DARK) }
+            assertEquals(stored.copy(theme = Theme.DARK), lease.repository.settings.first())
+        } finally {
+            lease.close()
+            file.delete()
+        }
+    }
+
     @Test fun legacyStoredValuesAreIgnoredAndRemainIntactAfterCurrentWriteAndReopen() = runBlocking {
         val id = UUID.randomUUID()
         val file = context.preferencesDataStoreFile("settings-$id")

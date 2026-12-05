@@ -124,6 +124,9 @@ class SubscriptionsUiTest {
             val feedback = compose.onNodeWithTag("editor_save_feedback").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val island = compose.onNodeWithTag("bottom_navigation").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertTrue(feedback.bottom <= island.top)
+            compose.onNodeWithText("Подписка создана").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Закрыть уведомление").assertHasClickAction().performClick()
+            compose.onNodeWithTag("editor_save_feedback").assertDoesNotExist()
             val saved = runBlocking(Dispatchers.IO) { db.subscriptions().all().single() }
             assertEquals(12345L, saved.priceMinor)
             assertEquals("Учебное сохранение R7", saved.name)

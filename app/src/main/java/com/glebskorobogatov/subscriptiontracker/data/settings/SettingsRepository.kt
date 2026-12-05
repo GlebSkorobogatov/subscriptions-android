@@ -18,6 +18,8 @@ interface SettingsRepository {
 internal object SettingsCodec {
     private val theme = stringPreferencesKey("theme")
     private val payment = stringSetPreferencesKey("payment_offsets")
+    // The retired reminder_time key must not reactivate an earlier schedule after upgrade.
+    private val renewalTime = intPreferencesKey("renewal_time_minutes")
     private val animations = booleanPreferencesKey("animations_enabled")
     private val costRankingPeriod = stringPreferencesKey("cost_ranking_period")
     private val version = intPreferencesKey("settings_version")
@@ -32,10 +34,14 @@ internal object SettingsCodec {
         costRankingPeriod = p[costRankingPeriod]?.let { raw ->
             CostRankingPeriod.entries.firstOrNull { it.name == raw }
         } ?: CostRankingPeriod.MONTH,
+        reminderLocalTime = (p.asMap()[renewalTime] as? Int)
+            ?.takeIf { it in 0 until MinutesPerDay }
+            ?.let(::reminderTimeAtMinute) ?: DefaultReminderTime,
     )
     fun write(p: MutablePreferences, value: Settings) {
         p[theme] = value.theme.name
         p[payment] = value.renewalOffsets.map(Int::toString).toSet()
+        p[renewalTime] = value.reminderLocalTime.minuteOfDay()
         p[animations] = value.animationsEnabled
         p[version] = value.version
         p[costRankingPeriod] = value.costRankingPeriod.name

@@ -1,6 +1,7 @@
 package com.glebskorobogatov.subscriptiontracker.ui
 
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import org.junit.Assert.assertTrue
@@ -14,6 +15,9 @@ internal fun ComposeContentTestRule.openSettingsOffsets() {
     waitUntil(5_000) { onAllNodesWithTag(dialog).fetchSemanticsNodes().isNotEmpty() }
     onNodeWithTag(dialog).assertIsDisplayed()
 }
+
+internal fun SemanticsNodeInteraction.assertClockTime(time: String): SemanticsNodeInteraction =
+    assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Общее время: $time"))
 
 /** Leave enough room for a physical tap when the Settings viewport extends under the island. */
 internal fun ComposeContentTestRule.revealSettingsTouchTarget(tag: String): SemanticsNodeInteraction {

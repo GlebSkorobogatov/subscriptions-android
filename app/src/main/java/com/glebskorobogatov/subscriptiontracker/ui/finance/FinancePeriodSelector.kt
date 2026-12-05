@@ -23,6 +23,7 @@ import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerDesign
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerDimensions
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerMotion
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerShapes
+import com.glebskorobogatov.subscriptiontracker.ui.design.graphite
 import com.glebskorobogatov.subscriptiontracker.ui.design.trackerMotionDuration
 import kotlin.math.roundToInt
 
@@ -32,11 +33,10 @@ internal fun FinancePeriodSelector(
     selectedIndex: Int,
     tag: (Int) -> String,
     onSelect: (Int) -> Unit,
-    enabled: Boolean = true,
 ) {
     val duration = trackerMotionDuration(animatedMillis = TrackerMotion.chartMillis)
     val position by animateFloatAsState(selectedIndex.toFloat(), tween(duration), label = "finance period")
-    val colors = TrackerDesign.colors
+    val colors = TrackerDesign.graphite
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val cell = maxWidth / labels.size
         val indicatorWidth = (cell - 16.dp).coerceIn(0.dp, 72.dp)
@@ -47,14 +47,14 @@ internal fun FinancePeriodSelector(
                     Modifier.weight(1f)
                         .heightIn(min = TrackerDimensions.minimumTouchTarget)
                         .testTag(tag(index))
-                        .selectable(selected, enabled = enabled, role = Role.Tab, onClick = { onSelect(index) })
+                        .selectable(selected, role = Role.Tab, onClick = { onSelect(index) })
                         .padding(horizontal = 4.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         label,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (selected && enabled) colors.textPrimary else colors.textSecondary,
+                        color = if (selected) colors.textPrimary else colors.textSecondary,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         textAlign = TextAlign.Center,
                     )
@@ -67,7 +67,7 @@ internal fun FinancePeriodSelector(
                 .width(indicatorWidth)
                 .height(2.dp)
                 .clip(TrackerShapes.capsule)
-                .background(if (enabled) colors.textPrimary else colors.textSecondary),
+                .background(colors.textPrimary),
         )
     }
 }

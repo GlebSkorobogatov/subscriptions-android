@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -310,13 +311,19 @@ class R5aEditorUiTest {
 
     @Test fun pinnedSaveStaysAvailableWithImeScrollFontAndLandscape() {
         open()
+        compose.onNodeWithTag("editor_title").assertIsDisplayed()
         compose.onNodeWithTag("field_name").performClick().performTextInput("Клавиатура")
         showIme()
-        compose.onNodeWithTag("editor_save").assertIsDisplayed()
+        compose.onNodeWithTag("editor_title").assertDoesNotExist()
+        compose.onNodeWithTag("editor_ime_back").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("editor_save").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("field_name").assertIsDisplayed().assertIsFocused().assertTextContains("Клавиатура")
         editorAboveIme()
         shot("ime")
         back()
         compose.waitUntil(5_000) { !imeVisible() }
+        compose.onNodeWithTag("editor_title").assertIsDisplayed()
+        compose.onNodeWithTag("editor_ime_back").assertDoesNotExist()
         compose.onNodeWithTag("editor_extra").performScrollTo().performClick()
         compose.onNodeWithTag("field_start").performScrollTo()
         val field = compose.onNodeWithTag("field_start").fetchSemanticsNode().boundsInRoot

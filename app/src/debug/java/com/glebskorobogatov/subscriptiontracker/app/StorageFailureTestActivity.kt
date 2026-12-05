@@ -9,6 +9,7 @@ import java.util.UUID
 
 /** Synthetic failure host: never resolves a production pointer or opens any user storage. */
 class StorageFailureTestActivity : MainActivity() {
+    override val usesPlatformAppearance = false
     override fun createSubscriptionsSource(): SubscriptionsSource = object : SubscriptionsSource {
         private var attempts = 0
         override fun settings() = flowOf(Settings())

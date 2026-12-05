@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subscription_created_feedback">Подписка создана</string>
+    <string name="subscription_archived_feedback">Подписка архивирована</string>
+    <string name="subscription_restored_feedback">Подписка восстановлена</string>
+    <string name="subscription_deleted_feedback">Подписка удалена</string>
+    <string name="dismiss_operation_feedback">Закрыть уведомление</string>
+</resources>

@@ -15,6 +15,7 @@ import com.glebskorobogatov.subscriptiontracker.data.settings.Settings
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
 import com.glebskorobogatov.subscriptiontracker.notifications.NotificationAccess
 import com.glebskorobogatov.subscriptiontracker.ui.openSettingsOffsets
+import com.glebskorobogatov.subscriptiontracker.ui.revealSettingsTouchTarget
 import com.glebskorobogatov.subscriptiontracker.ui.preview.SettingsDemo
 import com.glebskorobogatov.subscriptiontracker.ui.settings.SettingsPhase
 import com.glebskorobogatov.subscriptiontracker.ui.settings.SettingsUiState
@@ -28,8 +29,9 @@ class R4bGalleryUiTest {
     @Test fun captureSettingsStates() {
         data class Frame(val variant: String,val theme: Theme,val state: SettingsUiState,val width: Int,val height: Int,
             val font: Float,val night: Boolean? = null,val access: NotificationAccess? = null,val openOffsets: Boolean = false,
-            val scrollBottom: Boolean = false)
+            val scrollBottom: Boolean = false,val openTime: Boolean = false)
         val disabled = NotificationAccess(runtimeGranted = true,appEnabled = false,renewalsEnabled = true)
+        val enabled = NotificationAccess(runtimeGranted = true,appEnabled = true,renewalsEnabled = true)
         val frames = listOf(
             Frame("light",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.LIGHT)),390,844,1f,false),
             Frame("dark",Theme.DARK,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.DARK)),390,844,1f,true),
@@ -38,7 +40,10 @@ class R4bGalleryUiTest {
             Frame("animations-off",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.LIGHT,animationsEnabled = false)),390,844,1f,false),
             Frame("offsets",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.LIGHT)),390,844,1f,false,openOffsets = true),
             Frame("offsets-empty",Theme.DARK,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.DARK,renewalOffsets = emptySet())),390,844,1f,true,openOffsets = true),
+            Frame("time-editor",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.LIGHT)),390,844,1f,false,openTime = true),
+            Frame("time-editor-large-font",Theme.DARK,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.DARK)),320,720,2f,true,openTime = true),
             Frame("notifications-disabled",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.LIGHT)),390,844,1f,false,access = disabled),
+            Frame("notifications-enabled",Theme.DARK,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.DARK)),390,844,1f,true,access = enabled),
             Frame("large-font",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.LIGHT)),320,720,2f,false),
             Frame("landscape",Theme.DARK,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.DARK)),844,390,1f,true),
             Frame("bottom",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.LIGHT)),390,844,1f,false,scrollBottom = true),
@@ -69,13 +74,17 @@ class R4bGalleryUiTest {
             compose.runOnIdle { current.value = frame }
             compose.waitForIdle()
             if(frame.openOffsets) compose.openSettingsOffsets()
+            if(frame.openTime) compose.revealSettingsTouchTarget("settings_time").performTouchInput { click() }
             if(frame.scrollBottom) compose.onNodeWithText("Локальный трекер подписок. Без аккаунта, банковских подключений и синхронизации с сервером.").performScrollTo()
             if(frame.variant == "animations-off") compose.onNodeWithText("Выключены").assertIsDisplayed()
-            if(frame.variant == "notifications-disabled") compose.onNodeWithText("Уведомления отключены в системе").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithTag("settings_time_dialog").assertDoesNotExist()
+            if(frame.variant == "notifications-disabled") compose.onNodeWithText("Запрещены").performScrollTo().assertIsDisplayed()
+            if(frame.variant == "notifications-enabled") compose.onNodeWithText("Разрешены").performScrollTo().assertIsDisplayed()
+            if(frame.openTime) compose.onNodeWithTag("settings_time_dialog").assertIsDisplayed()
+            else compose.onNodeWithTag("settings_time_dialog").assertDoesNotExist()
             compose.onAllNodes(hasText("Резерв",substring = true)).assertCountEquals(0)
             artifacts.capture(compose,ReviewScene.Settings,frame.theme.name.lowercase(),frame.font,density,frame.variant)
             if(frame.openOffsets) compose.onNodeWithText("Готово").performClick()
+            if(frame.openTime) compose.onNodeWithTag("settings_time_cancel").performClick()
         }
         artifacts.finish()
     }

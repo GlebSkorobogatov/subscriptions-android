@@ -8,24 +8,15 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionState
-import com.glebskorobogatov.subscriptiontracker.ui.settings.SettingsViewModel
 import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.SubscriptionsViewModel
 import java.io.File
 import java.time.LocalDate
 import java.util.UUID
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -39,13 +30,13 @@ internal class F4Evidence(
     private val tags = setOf(
         "details_primary", "details_dialog", "details_field_date", "details_submit",
         "editor_save_feedback", "bottom_navigation", "root_header", "finance_screen",
-        "finance_ranking_period_MONTH", "finance_ranking_period_YEAR", "finance_ranking_write_error",
+        "finance_horizon_3", "finance_horizon_6", "finance_horizon_12", "finance_chart_previous", "finance_chart_next",
     )
     private val overlays = setOf("editor_save_feedback", "bottom_navigation", "root_header")
     private val output = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
     private val diagnostics = output?.let {
         NavigationDiagnostics(
-            compose, testName, tags, setOf("Возобновить", "Отменена", "Активна", "За год"),
+            compose, testName, tags, setOf("Возобновить", "Отменена", "Активна", "12 месяцев"),
             artifactGroup = artifactGroup,
         )
     }
@@ -115,40 +106,7 @@ internal class F4Evidence(
         }
     }
 
-    fun ranking(activity: IsolatedMainActivity, phase: String, expected: String? = null) {
-        val dataset = checkNotNull(owner(activity).activeDatasetId())
-        val state = compose.runOnUiThread {
-            ViewModelProvider(activity)[SettingsViewModel::class.java].state.value
-        }
-        val file = activity.preferencesDataStoreFile("settings-$dataset")
-        val persisted = if (file.exists()) readRankingCopy(file, activity.cacheDir) else null
-        val selected = listOf("MONTH", "YEAR").filter { period ->
-            compose.onAllNodesWithTag("finance_ranking_period_$period", useUnmergedTree = true).fetchSemanticsNodes()
-                .any { it.config.getOrNull(SemanticsProperties.Selected) == true }
-        }
-        note("$phase selected=$selected model=${state.data?.costRankingPeriod} phase=${state.phase} " +
-            "pending=${state.pending} rankingPending=${state.rankingPending} error=${state.error} " +
-            "dataStoreFileExists=${file.exists()} persisted=${persisted ?: "<unset>"}")
-        if (expected != null) {
-            assertEquals(listOf(expected), selected)
-            assertEquals(expected, persisted)
-        }
-    }
-
     private fun owner(activity: IsolatedMainActivity) = compose.runOnUiThread {
         ViewModelProvider(activity)[SubscriptionsViewModel::class.java]
-    }
-
-    private fun readRankingCopy(file: File, cacheDir: File): String? = runBlocking {
-        val copy = File.createTempFile("f4-ranking-", ".preferences_pb", cacheDir)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        try {
-            file.copyTo(copy, overwrite = true)
-            val data = PreferenceDataStoreFactory.create(scope = scope, produceFile = { copy })
-            withTimeout(5_000) { data.data.first()[stringPreferencesKey("cost_ranking_period")] }
-        } finally {
-            scope.coroutineContext.job.cancelAndJoin()
-            copy.delete()
-        }
     }
 }

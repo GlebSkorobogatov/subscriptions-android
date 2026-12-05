@@ -13,7 +13,7 @@ class TrackerFoundationTest {
     @Test fun approvedBackgroundsAreExactAndSurfacesAreNeutral() {
         assertEquals(Color.White,LightTrackerColors.background)
         assertEquals(Color.White,LightTrackerColors.surface)
-        assertEquals(Color(0xFF212121),DarkTrackerColors.background)
+        assertEquals(Color(0xFF202020),DarkTrackerColors.background)
         assertEquals(Color(0xFF212121),DarkTrackerColors.surface)
         assertEquals(Color(0xFFF0F0EE),LightTrackerColors.surfaceSubtle)
         assertEquals(Color(0xFF303030),DarkTrackerColors.surfaceSubtle)

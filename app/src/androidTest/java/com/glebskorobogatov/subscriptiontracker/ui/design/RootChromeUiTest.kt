@@ -12,10 +12,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
@@ -32,6 +34,27 @@ class RootChromeUiTest {
     @get:Rule val compose = createComposeRule()
     private val rows = (1L..40L).map { SubscriptionsPreviewData.video.copy(id = UUID(0,it),name = "Учебная строка $it") }
     private fun state() = SubscriptionsPreviewData.content(rows,emptyList())
+
+    @Test fun narrowChromeKeepsItsTitleAndAddActionAtTheLargestFontSize() {
+        compose.setContent {
+            val density = Density(LocalDensity.current.density, fontScale = 2f)
+            CompositionLocalProvider(LocalDensity provides density) {
+                TrackerTheme(Theme.DARK) {
+                    Box(Modifier.width(220.dp).fillMaxHeight()) {
+                        TrackerRootChrome(TrackerTab.Subscriptions, {}, {}, animationsEnabled = false) {}
+                    }
+                }
+            }
+        }
+        val title = compose.onNodeWithText("Подписки").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val add = compose.onNodeWithTag("root_action").assertHasClickAction().assertHeightIsAtLeast(48.dp)
+            .assertWidthIsAtLeast(48.dp).fetchSemanticsNode().boundsInRoot
+        assertTrue("The whole heading and the add action must have distinct bounds", title.right <= add.left)
+        TrackerTab.entries.forEach {
+            compose.onNodeWithTag(it.tag).assertIsDisplayed().assertHasClickAction().assertHeightIsAtLeast(48.dp)
+        }
+    }
+
     @Test fun disabledAnimationsAndZeroScaleHideOnTheNextFrameWhileEnabledMotionStaysVisible() {
         val saved = shell("settings get global animator_duration_scale")
         try {
@@ -193,10 +216,8 @@ class RootChromeUiTest {
         assertEquals(initialNavigation, navigation.assertIsDisplayed().fetchSemanticsNode().boundsInWindow)
         assertEquals(initialHeader, header.assertIsDisplayed().fetchSemanticsNode().boundsInWindow)
         val chart = compose.revealForecastTouchTarget("finance_month_chart")
-        fun chartOffset() = chart.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value()
-        val beforeSwipe = chartOffset()
+        assertFalse(SemanticsProperties.HorizontalScrollAxisRange in chart.fetchSemanticsNode().config)
         chart.performTouchInput { swipeLeft() }
-        assertTrue("The swipe must scroll the chart", chartOffset() > beforeSwipe)
         assertEquals(initialNavigation, navigation.assertIsDisplayed().fetchSemanticsNode().boundsInWindow)
         assertEquals(initialHeader, header.assertIsDisplayed().fetchSemanticsNode().boundsInWindow)
     }

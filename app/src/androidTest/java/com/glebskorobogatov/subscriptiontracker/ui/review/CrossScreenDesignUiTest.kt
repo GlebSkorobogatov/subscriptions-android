@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.graphics.ColorUtils
 import com.glebskorobogatov.subscriptiontracker.R
+import com.glebskorobogatov.subscriptiontracker.ui.assertClockTime
 import com.glebskorobogatov.subscriptiontracker.ui.openSettingsOffsets
 import com.glebskorobogatov.subscriptiontracker.ui.performScrollToIfScrollable
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
@@ -72,11 +73,13 @@ class CrossScreenDesignUiTest {
             compose.onNodeWithTag("settings_time").performScrollTo().assertIsDisplayed()
             noOverflow(compose.onNodeWithTag("settings_time_label",useUnmergedTree = true),"time $width/$font/$theme",2)
             noOverflow(compose.onNodeWithTag("settings_time_subtitle",useUnmergedTree = true),"time subtitle $width/$font/$theme")
-            noOverflow(compose.onNodeWithTag("settings_time_value",useUnmergedTree = true),"time value $width/$font/$theme",1)
-            compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).assertTextEquals("09:00")
+            repeat(4) { digit ->
+                compose.onNodeWithTag("settings_time_digit_$digit",useUnmergedTree = true).assertIsDisplayed()
+            }
+            compose.onNodeWithTag("settings_time").assertClockTime("09:00")
             val label = compose.onNodeWithTag("settings_time_label",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val value = compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            if(font == 1f) assertTrue("Time on right $width",value.left >= label.right)
+            assertTrue("Clock must clear the label at $width/$font", value.left >= label.right || value.top >= label.bottom)
             targets(density,"time $width/$font/$theme")
             // Scrolling to the row hides the island. R-UI-07 shows it again at the top.
             val settings = compose.onNodeWithTag("settings_screen")

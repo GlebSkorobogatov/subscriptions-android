@@ -8,6 +8,6 @@
     <string name="finance_period_six_months">6 месяцев</string>
     <string name="finance_period_twelve_months">12 месяцев</string>
     <string name="finance_calendar_empty_period">В выбранном периоде ожидаемых платежей нет.</string>
-    <string name="finance_ranking_less_than">&lt; %1$s</string>
-    <string name="finance_ranking_share_unavailable">—</string>
+    <string name="finance_chart_previous">На месяц назад</string>
+    <string name="finance_chart_next">На месяц вперёд</string>
 </resources>

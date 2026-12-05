@@ -51,7 +51,11 @@ internal fun resolveDarkTheme(theme: Theme, systemDark: Boolean) = when (theme) 
 
 @Composable
 fun TrackerTheme(theme: Theme = Theme.SYSTEM, content: @Composable () -> Unit) {
-    val dark = resolveDarkTheme(theme, isSystemInDarkTheme())
+    TrackerThemePalette(resolveDarkTheme(theme, isSystemInDarkTheme()), content)
+}
+
+@Composable
+internal fun TrackerThemePalette(dark: Boolean, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalTrackerColors provides if (dark) DarkTrackerColors else LightTrackerColors) {
         MaterialTheme(colorScheme = if (dark) Dark else Light, typography = TrackerTypography, shapes = TrackerShapes.material) {
             Surface(Modifier.fillMaxSize().testTag(if (dark) "theme_dark" else "theme_light"),

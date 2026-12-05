@@ -2,13 +2,10 @@ package com.glebskorobogatov.subscriptiontracker.ui.design
 
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.material.icons.Icons
@@ -23,18 +20,13 @@ import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import com.glebskorobogatov.subscriptiontracker.R
 import androidx.compose.ui.geometry.Offset
@@ -105,6 +97,8 @@ internal class RootPanelController(val tab: TrackerTab, exposure: Float = 1f) {
         private set
     var scrolling by mutableStateOf(false)
         private set
+    var scrolledPastTop by mutableStateOf(false)
+        private set
     val hidden get() = exposure <= 0f
     var readViewport: (() -> RootViewport)? = null
     var keepVisible = false
@@ -115,6 +109,7 @@ internal class RootPanelController(val tab: TrackerTab, exposure: Float = 1f) {
         policy.viewport(viewport.scrollable, viewport.top, keepVisible)
         exposure = policy.exposure
         scrolling = viewport.scrolling
+        scrolledPastTop = !viewport.top
     }
 
     fun scroll(x: Float, y: Float, animated: Boolean) {
@@ -142,12 +137,19 @@ internal val LocalRootContentPadding = staticCompositionLocalOf<PaddingValues> {
 /** Spec that was current before the island inset. Horizontal containers restore it. */
 internal val LocalVerticalSafeBringIntoViewParent = staticCompositionLocalOf<BringIntoViewSpec?> { null }
 
-internal fun verticalSafeBringIntoViewDistance(parentDistance: Float, offset: Float, size: Float, containerSize: Float, inset: Float): Float {
-    if (inset <= 0f) return parentDistance
+internal fun verticalSafeBringIntoViewDistance(
+    parentDistance: Float,
+    offset: Float,
+    size: Float,
+    containerSize: Float,
+    inset: Float,
+    topInset: Float,
+): Float {
     val safeEnd = (containerSize - inset).coerceAtLeast(0f)
+    if (size > safeEnd - topInset || (inset <= 0f && topInset <= 0f)) return parentDistance
     val newOffset = offset - parentDistance
     val newEnd = newOffset + size
-    val extra = if (size <= safeEnd && newEnd > safeEnd) newEnd - safeEnd else 0f
+    val extra = (newOffset - topInset).coerceAtMost(0f) + (newEnd - safeEnd).coerceAtLeast(0f)
     return parentDistance + extra
 }
 
@@ -229,8 +231,10 @@ internal fun TrackerRootChrome(
     animationsEnabled: Boolean = LocalTrackerAnimations.current,
     visibleOverride: Boolean? = null,
     saveFeedback: String? = null,
+    onFeedbackDismiss: () -> Unit = {},
     panelController: RootPanelController? = null,
     pagePosition: () -> Float = { (selected?.ordinal ?: 0).toFloat() },
+    titlePosition: () -> RootTitlePosition = { rootTitlePosition(pagePosition()) },
     content: @Composable () -> Unit,
 ) {
     val fallbackController = if (panelController == null && selected != null) {
@@ -260,10 +264,22 @@ internal fun TrackerRootChrome(
         derivedStateOf { visibleOverride != false && currentExposure() > 0f }
     }
     val background = TrackerDesign.colors.background
-    SubcomposeLayout(modifier.fillMaxSize().safeDrawingPadding().clipToBounds().then(nestedScroll)) { constraints ->
-        val panels = constraints.copy(minHeight = 0)
+    val topInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
+    val otherInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+    val density = LocalDensity.current
+    var consumedTopInsets by remember { mutableIntStateOf(0) }
+    SubcomposeLayout(
+        modifier.fillMaxSize()
+            .windowInsetsPadding(otherInsets)
+            .onConsumedWindowInsetsChanged { consumedTopInsets = it.getTop(density) }
+            .consumeWindowInsets(topInsets)
+            .clipToBounds()
+            .then(nestedScroll),
+    ) { constraints ->
+        val statusTop = (topInsets.getTop(this) - consumedTopInsets).coerceIn(0, constraints.maxHeight)
+        val panels = constraints.copy(minHeight = 0, maxHeight = constraints.maxHeight - statusTop)
         val header = subcompose(RootSlot.HEADER) {
-            if (selected != null) RootHeader(selected, onAdd, duration, interactive)
+            if (selected != null) RootHeader(selected, onAdd, duration, interactive, titlePosition, ::currentExposure)
         }.map { it.measure(panels) }
         val island = subcompose(RootSlot.ISLAND) {
             if (selected != null) TrackerBottomNavigation(
@@ -273,15 +289,18 @@ internal fun TrackerRootChrome(
         }.map { it.measure(panels) }
         val top = header.maxOfOrNull { it.height } ?: 0
         val bottom = island.maxOfOrNull { it.height } ?: 0
-        val insets = PaddingValues(top = top.toDp(), bottom = bottom.toDp())
+        val insets = PaddingValues(top = (statusTop + top).toDp(), bottom = bottom.toDp())
+        val safeTop = if (pinned) statusTop + top else statusTop
         val body = subcompose(RootSlot.CONTENT) {
             val parentBringIntoView = LocalBringIntoViewSpec.current
-            // Vertical accessibility/programmatic scroll ends above the floating navigation.
-            val safeBringIntoView = remember(bottom, parentBringIntoView) {
+            // Accessibility focus remains between both islands when touch exploration pins them.
+            val safeBringIntoView = remember(safeTop, bottom, parentBringIntoView) {
                 object : BringIntoViewSpec {
                     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
                         val base = parentBringIntoView.calculateScrollDistance(offset, size, containerSize)
-                        return verticalSafeBringIntoViewDistance(base, offset, size, containerSize, bottom.toFloat())
+                        return verticalSafeBringIntoViewDistance(
+                            base, offset, size, containerSize, bottom.toFloat(), safeTop.toFloat(),
+                        )
                     }
                 }
             }
@@ -291,32 +310,37 @@ internal fun TrackerRootChrome(
                 LocalBringIntoViewSpec provides safeBringIntoView,
                 LocalVerticalSafeBringIntoViewParent provides parentBringIntoView,
             ) {
-                Box(Modifier.fillMaxSize().scrollEdgeFade(background) { fadeAmount }) { content() }
+                Box(
+                    Modifier.fillMaxSize().rootScrollEdges(
+                        background, statusTop.toDp(),
+                        scrolledPastTop = { controller?.scrolledPastTop == true },
+                        bottomFade = { fadeAmount },
+                    ),
+                ) { content() }
             }
         }.map { it.measure(constraints) }
         val feedbackGap = TrackerDimensions.navigationGap.roundToPx()
         val feedback = if (saveFeedback == null) emptyList() else subcompose(RootSlot.FEEDBACK) {
-            TrackerSuccessCapsule(saveFeedback, Modifier.testTag("editor_save_feedback"))
+            TrackerSuccessCapsule(saveFeedback, Modifier.testTag("editor_save_feedback"), onDismiss = onFeedbackDismiss)
         }.map {
             it.measure(constraints.copy(
                 minWidth = 0, minHeight = 0,
-                maxWidth = (constraints.maxWidth - 2 * feedbackGap).coerceAtLeast(0),
-                maxHeight = (constraints.maxHeight - bottom - feedbackGap).coerceAtLeast(0),
+                maxWidth = minOf(
+                    (constraints.maxWidth - 2 * feedbackGap).coerceAtLeast(0),
+                    TrackerChrome.contentMaxWidth.roundToPx(),
+                ),
+                maxHeight = (constraints.maxHeight - statusTop - bottom - feedbackGap).coerceAtLeast(0),
             ))
         }
         layout(constraints.maxWidth, constraints.maxHeight) {
             body.forEach { it.placeRelative(0, 0) }
             val shown = currentExposure()
+            if (shown > 0f) header.forEach { it.placeRelative(0, statusTop, zIndex = 1f) }
             if (shown == 1f) {
-                header.forEach { it.placeRelative(0, 0, zIndex = 1f) }
                 island.forEach { it.placeRelative(0, constraints.maxHeight - bottom, zIndex = 1f) }
             } else if (shown > 0f) {
                 // Travel ends at the visual surface edges, before the outer layout gaps.
-                val topTravel = (top - feedbackGap).coerceAtLeast(0)
                 val bottomTravel = (bottom - feedbackGap).coerceAtLeast(0)
-                header.forEach {
-                    it.placeRelativeWithLayer(0, (-topTravel * (1f - shown)).roundToInt(), zIndex = 1f) { alpha = shown }
-                }
                 island.forEach {
                     it.placeRelativeWithLayer(
                         0, constraints.maxHeight - bottom + (bottomTravel * (1f - shown)).roundToInt(), zIndex = 1f,
@@ -354,67 +378,62 @@ internal fun rememberRootScrollConnection(
     }
 }
 
-private fun Modifier.scrollEdgeFade(background: Color, amount: () -> Float) = drawWithCache {
-    val depth = TrackerChrome.edgeFadeDepth.toPx().coerceAtMost(size.height / 2f)
-    val top = Brush.verticalGradient(listOf(background, background.copy(alpha = 0f)), endY = depth)
-    val bottom = Brush.verticalGradient(listOf(background.copy(alpha = 0f), background),
-        startY = size.height - depth, endY = size.height)
-    onDrawWithContent {
-        drawContent()
-        val alpha = amount()
-        if (alpha > 0f && depth > 0f) {
-            drawRect(top, size = Size(size.width, depth), alpha = alpha)
-            drawRect(bottom, topLeft = Offset(0f, size.height - depth), size = Size(size.width, depth), alpha = alpha)
-        }
-    }
-}
-
 @Composable
-private fun RootHeader(tab: TrackerTab, onAdd: () -> Unit, duration: Int, interactive: Boolean) {
+private fun RootHeader(
+    tab: TrackerTab,
+    onAdd: () -> Unit,
+    duration: Int,
+    interactive: Boolean,
+    titlePosition: () -> RootTitlePosition,
+    exposure: () -> Float,
+) {
     val colors = TrackerDesign.colors
     val minimum = TrackerDimensions.minimumTouchTarget
     val sidePadding = trackerPageHorizontalPadding()
     val gap = TrackerDimensions.itemSpacing
     val showAction = tab == TrackerTab.Subscriptions
     val semantics = if (interactive) Modifier else Modifier.clearAndSetSemantics {}
-    Box(Modifier.then(semantics).fillMaxWidth().padding(horizontal = sidePadding, vertical = TrackerDimensions.navigationGap)) {
-        Surface(
-            Modifier.padding(end = if (showAction || duration > 0) minimum + gap else 0.dp)
-                .align(Alignment.TopStart).then(if (interactive) Modifier.testTag("root_header") else Modifier),
-            shape = TrackerShapes.capsule,
-            color = colors.surface,
-            border = BorderStroke(TrackerDimensions.outlineWidth, colors.divider),
+    Box(Modifier.fillMaxWidth().clipToBounds(), contentAlignment = Alignment.TopCenter) {
+        Box(
+            Modifier.then(semantics).widthIn(max = TrackerChrome.contentMaxWidth).fillMaxWidth()
+                .graphicsLayer {
+                    val shown = exposure()
+                    translationY = -(size.height - TrackerDimensions.navigationGap.toPx()).coerceAtLeast(0f) * (1f - shown)
+                    alpha = shown
+                }
+                .padding(horizontal = sidePadding, vertical = TrackerDimensions.navigationGap),
         ) {
-            val label = stringResource(tab.label)
-            val title: @Composable (String) -> Unit = {
-                Box(Modifier.heightIn(min = minimum).padding(horizontal = 16.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.CenterStart) {
-                    Text(it, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            Surface(
+                Modifier.padding(end = if (showAction || duration > 0) minimum + gap else 0.dp)
+                    .align(Alignment.TopStart).then(if (interactive) Modifier.testTag("root_header") else Modifier),
+                shape = TrackerShapes.capsule,
+                color = colors.surface,
+                border = BorderStroke(TrackerDimensions.outlineWidth, colors.divider),
+            ) {
+                RootIslandTitle(tab, duration > 0, interactive, titlePosition)
+            }
+            val action: @Composable () -> Unit = {
+                Surface(
+                    shape = TrackerShapes.capsule, color = colors.surface,
+                    border = BorderStroke(TrackerDimensions.outlineWidth, colors.divider),
+                ) {
+                    val enabled = interactive && showAction
+                    val actionSemantics = if (enabled) Modifier.testTag("root_action")
+                        else Modifier.clearAndSetSemantics { hideFromAccessibility() }
+                    IconButton(onClick = onAdd, enabled = enabled, modifier = Modifier.size(minimum).then(actionSemantics)) {
+                        Icon(
+                            Icons.Default.Add, if (enabled) stringResource(R.string.add_subscription) else null,
+                            tint = colors.textPrimary,
+                        )
+                    }
                 }
             }
             if (duration > 0) {
-                AnimatedContent(label, transitionSpec = {
-                    (fadeIn(tween(duration / 2, delayMillis = duration / 2)) togetherWith
-                        fadeOut(tween(duration / 2))).using(SizeTransform(clip = true))
-                }, label = "root title") { title(it) }
-            } else title(label)
-        }
-        val action: @Composable () -> Unit = {
-            Surface(
-                shape = TrackerShapes.capsule, color = colors.surface,
-                border = BorderStroke(TrackerDimensions.outlineWidth, colors.divider),
-            ) {
-                val tag = if (interactive && showAction) Modifier.testTag("root_action") else Modifier
-                IconButton(onClick = onAdd, enabled = interactive && showAction, modifier = Modifier.size(minimum).then(tag)) {
-                    Icon(Icons.Default.Add, stringResource(R.string.add_subscription), tint = colors.textPrimary)
-                }
+                AnimatedVisibility(showAction, Modifier.align(Alignment.TopEnd), enter = fadeIn(tween(duration)),
+                    exit = fadeOut(tween(duration))) { action() }
+            } else if (showAction) {
+                Box(Modifier.align(Alignment.TopEnd)) { action() }
             }
-        }
-        if (duration > 0) {
-            AnimatedVisibility(showAction, Modifier.align(Alignment.TopEnd), enter = fadeIn(tween(duration)),
-                exit = fadeOut(tween(duration))) { action() }
-        } else if (showAction) {
-            Box(Modifier.align(Alignment.TopEnd)) { action() }
         }
     }
 }

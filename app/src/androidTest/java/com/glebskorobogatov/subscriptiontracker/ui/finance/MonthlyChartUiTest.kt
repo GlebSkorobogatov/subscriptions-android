@@ -1,7 +1,15 @@
 package com.glebskorobogatov.subscriptiontracker.ui.finance
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -10,6 +18,7 @@ import com.glebskorobogatov.subscriptiontracker.domain.forecast.ForecastEngine
 import com.glebskorobogatov.subscriptiontracker.domain.model.*
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme
 import com.glebskorobogatov.subscriptiontracker.ui.preview.FinancePreviewData
+import java.io.File
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -22,7 +31,7 @@ class MonthlyChartUiTest {
     private fun chart() = compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_month_chart"))
     private fun column(month: YearMonth) = compose.onNodeWithTag("finance_month_$month")
     private fun horizon(months: Int) = compose.onNodeWithTag("finance_horizon_$months")
-    private fun select(month: YearMonth) { chart(); column(month).performScrollTo().assertIsDisplayed().performClick().assertIsSelected() }
+    private fun select(month: YearMonth) { chart(); compose.seekForecastMonth(month).performScrollTo().assertIsDisplayed().performClick().assertIsSelected() }
     private fun description(month: YearMonth,money: Money) = "${month.format(format)}. Ожидаемые платежи: ${com.glebskorobogatov.subscriptiontracker.ui.design.formatTrackerRub(money.amountMinor)}"
     @Test fun everyHorizonMatchesForecastAmountsAndPixelProportions() {
         var ui by mutableStateOf(FinancePreviewData.state())
@@ -33,10 +42,13 @@ class MonthlyChartUiTest {
             horizon(horizon).performSemanticsAction(SemanticsActions.OnClick) { it() }
             horizon(horizon).assertIsSelected()
             chart()
-            val visibleMonths = forecast.months.entries.take(horizon)
-            val maximum = visibleMonths.maxOf { it.value.totalMinor }
-            for((month,data) in visibleMonths) {
-                column(month).performScrollTo().assertHasClickAction().assertContentDescriptionEquals(description(month,Money(data.totalMinor,CurrencyCode.of("RUB"))))
+            captureChart(horizon)
+            val entries = forecast.months.entries.toList()
+            for((month,data) in entries.take(horizon)) {
+                compose.seekForecastMonth(month).performScrollTo().assertHasClickAction().assertContentDescriptionEquals(description(month,Money(data.totalMinor,CurrencyCode.of("RUB"))))
+                val first = compose.visibleForecastMonths().first()
+                val periodStart = entries.indexOfFirst { it.key == first }.coerceAtMost(entries.size - horizon)
+                val maximum = entries.subList(periodStart, periodStart + horizon).maxOf { it.value.totalMinor }
                 val plot = compose.onNodeWithTag("finance_plot_$month",useUnmergedTree = true).fetchSemanticsNode().size.height
                 val actual = compose.onNodeWithTag("finance_bar_$month",useUnmergedTree = true).fetchSemanticsNode().size.height
                 val expected = java.math.BigInteger.valueOf(data.totalMinor)
@@ -66,7 +78,7 @@ class MonthlyChartUiTest {
         horizon(6).assertIsSelected()
         chart()
         column(months.first()).assertIsSelected()
-        column(months[5]).performScrollTo().assertIsDisplayed()
+        compose.seekForecastMonth(months[5]).performScrollTo().assertIsDisplayed()
         column(months[6]).assertDoesNotExist()
         screen.performScrollToNode(hasTestTag("finance_selected_total"))
         compose.onNodeWithTag("finance_selected_total").assertTextEquals("1 098 ₽")
@@ -102,8 +114,8 @@ class MonthlyChartUiTest {
             }
         }
         chart()
-        column(YearMonth.of(2026,12)).assertContentDescriptionEquals("декабрь 2026. Ожидаемые платежи: 0 ₽")
-        column(YearMonth.of(2027,1)).assertContentDescriptionEquals("январь 2027. Ожидаемые платежи: 0 ₽")
+        compose.seekForecastMonth(YearMonth.of(2026,12)).assertContentDescriptionEquals("декабрь 2026. Ожидаемые платежи: 0 ₽")
+        compose.seekForecastMonth(YearMonth.of(2027,1)).assertContentDescriptionEquals("январь 2027. Ожидаемые платежи: 0 ₽")
     }
     @Test fun reactivePriceAndCurrencySnapshotsUpdateBarsWithoutStaleCachedSums() {
         var ui by mutableStateOf(FinancePreviewData.state())
@@ -116,6 +128,70 @@ class MonthlyChartUiTest {
         compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_selected_total"))
         compose.onNodeWithTag("finance_selected_total").assertTextEquals("100 ₽")
         compose.runOnIdle { ui = FinancePreviewData.state() }
-        chart(); column(YearMonth.of(2027,1)).assertContentDescriptionEquals("январь 2027. Ожидаемые платежи: 1 098 ₽")
+        chart(); compose.seekForecastMonth(YearMonth.of(2027,1)).assertContentDescriptionEquals("январь 2027. Ожидаемые платежи: 1 098 ₽")
+    }
+
+    @Test fun arrowsShiftOneMonthAndKeepSelectedTotalUntilAnotherMonthIsChosen() {
+        var ui by mutableStateOf(FinancePreviewData.chartState())
+        compose.setContent { TrackerTheme { FinancePane(ui, onMonth = { ui = ui.copy(month = it) }) } }
+        chart()
+        val months = ui.snapshot!!.forecast!!.months.keys.toList()
+        val previous = compose.onNodeWithTag("finance_chart_previous").assertContentDescriptionEquals("На месяц назад")
+        val next = compose.onNodeWithTag("finance_chart_next").assertContentDescriptionEquals("На месяц вперёд")
+        previous.assertIsNotEnabled().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        next.assertIsEnabled().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        val shift = next.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread { repeat(2) { shift.invoke() } }
+        column(months[0]).assertDoesNotExist()
+        column(months[1]).assertDoesNotExist()
+        column(months[2]).assertIsDisplayed()
+        assertEquals(months[0], ui.month)
+        previous.performClick()
+        column(months[1]).assertIsDisplayed()
+        compose.seekForecastMonth(months.last()).assertIsDisplayed().performClick().assertIsSelected()
+        next.assertIsNotEnabled()
+        previous.assertIsEnabled()
+        assertEquals(months.last(), ui.month)
+    }
+
+    @Test fun shortHorizonIsCenteredAndUsesWiderBarsThanTheSixMonthHorizon() {
+        val forecast = FinancePreviewData.state().snapshot!!.forecast!!
+        val months = forecast.months.keys.toList()
+        var horizon by mutableIntStateOf(3)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
+                TrackerTheme {
+                    Box(Modifier.width(360.dp)) {
+                        MonthlyForecastChart(forecast.months, months.first(), visibleMonthCount = horizon) {}
+                    }
+                }
+            }
+        }
+        val start = column(months[0]).fetchSemanticsNode().boundsInRoot
+        val end = column(months[2]).fetchSemanticsNode().boundsInRoot
+        val previous = compose.onNodeWithTag("finance_chart_previous").assertIsNotEnabled().fetchSemanticsNode()
+        val next = compose.onNodeWithTag("finance_chart_next").assertIsEnabled()
+        assertEquals(
+            (previous.boundsInRoot.right + next.fetchSemanticsNode().boundsInRoot.left) / 2f,
+            (start.left + end.right) / 2f,
+            1f,
+        )
+        val bar = compose.onNodeWithTag("finance_bar_${months.first()}", useUnmergedTree = true)
+        val wider = bar.fetchSemanticsNode().size.width
+        next.performClick()
+        column(months[0]).assertDoesNotExist()
+        column(months[3]).assertIsDisplayed()
+        compose.onNodeWithTag("finance_chart_previous").performClick()
+        compose.runOnIdle { horizon = 6 }
+        assertTrue(wider > bar.fetchSemanticsNode().size.width)
+        compose.onNodeWithTag("finance_chart_next").assertIsEnabled()
+    }
+
+    private fun captureChart(period: Int) {
+        val output = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+        val node = compose.onNodeWithTag("finance_month_chart").performScrollTo()
+        val target = File(output, "r01-r07-recheck/finance-chart-${period}.png")
+        target.parentFile?.mkdirs()
+        target.outputStream().use { node.captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     }
 }

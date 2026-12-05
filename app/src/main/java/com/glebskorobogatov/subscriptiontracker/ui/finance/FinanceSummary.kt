@@ -11,8 +11,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
@@ -21,22 +23,42 @@ import com.glebskorobogatov.subscriptiontracker.ui.design.*
 internal fun FinanceSummary(nextThirtyDays: Long, annualEstimate: Long) {
     var showCalculation by rememberSaveable { mutableStateOf(false) }
     val title = stringResource(R.string.finance_calculation_details)
+    val expenses = stringResource(R.string.finance_expected_expenses)
+    val annual = stringResource(R.string.finance_annual_estimate)
+    val cardPadding = 16.dp
+    val graphite = TrackerDesign.graphite
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val titleStyle = MaterialTheme.typography.titleSmall
+    val annualMoneyStyle = MaterialTheme.typography.titleLarge
+    val primaryMinWidth = with(density) {
+        val label = expenses.split(' ').maxOf { textMeasurer.measure(it, style = titleStyle).size.width.toDp() }
+        val value = textMeasurer.measure(formatTrackerRub(nextThirtyDays), style = TrackerMoneyStyle).size.width.toDp()
+        maxOf(label + TrackerDimensions.minimumTouchTarget, value) + cardPadding * 2
+    }
+    val secondaryMinWidth = with(density) {
+        val label = annual.split(' ').maxOf { textMeasurer.measure(it, style = titleStyle).size.width.toDp() }
+        val value = textMeasurer.measure(formatTrackerRub(annualEstimate), style = annualMoneyStyle).size.width.toDp()
+        maxOf(label, value) + cardPadding * 2
+    }
     TrackerBentoLayout(
         modifier = Modifier.fillMaxWidth().testTag("finance_summary"),
+        primaryMinWidth = primaryMinWidth,
+        secondaryMinWidth = secondaryMinWidth,
         primary = {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = TrackerShapes.card,
-                color = MaterialTheme.colorScheme.inverseSurface,
-                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                color = graphite.accent,
+                contentColor = graphite.onAccent,
             ) {
                 Column(
-                    Modifier.padding(16.dp),
+                    Modifier.padding(cardPadding),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            stringResource(R.string.finance_expected_expenses),
+                            expenses,
                             Modifier.weight(1f),
                             style = MaterialTheme.typography.titleSmall,
                         )
@@ -49,7 +71,11 @@ internal fun FinanceSummary(nextThirtyDays: Long, annualEstimate: Long) {
                         }
                     }
                     TrackerMoney(nextThirtyDays, Modifier.testTag("finance_30_total"))
-                    Text(stringResource(R.string.forecast_30_days), style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        stringResource(R.string.forecast_30_days),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = graphite.onAccentSecondary,
+                    )
                 }
             }
         },
@@ -57,20 +83,20 @@ internal fun FinanceSummary(nextThirtyDays: Long, annualEstimate: Long) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = TrackerShapes.card,
-                color = TrackerDesign.colors.surface,
-                contentColor = TrackerDesign.colors.textPrimary,
-                border = BorderStroke(TrackerDimensions.outlineWidth, TrackerDesign.colors.divider),
+                color = graphite.background,
+                contentColor = graphite.textPrimary,
+                border = BorderStroke(TrackerDimensions.outlineWidth, graphite.outline),
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.padding(cardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        stringResource(R.string.finance_annual_estimate),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = TrackerDesign.colors.textSecondary,
+                        annual,
+                        style = titleStyle,
+                        color = graphite.textSecondary,
                     )
                     TrackerMoney(
                         annualEstimate,
                         Modifier.testTag("finance_total"),
-                        style = MaterialTheme.typography.titleLarge,
+                        style = annualMoneyStyle,
                     )
                 }
             }

@@ -23,7 +23,7 @@ class RootScrollPolicyTest {
         p.scroll(0f,-24f); assertTrue(p.hidden)
         repeat(30) { p.scroll(0f,5f); p.scroll(0f,-5f) }; assertTrue(p.hidden)
     }
-    @Test fun horizontalChartGesturesCannotHideThePanels() {
+    @Test fun horizontalGesturesCannotHideThePanels() {
         val p = scrolling(); repeat(30) { p.scroll(-100f,-3f) }; assertFalse(p.hidden)
     }
     @Test fun topAlwaysShowsBothPanels() {
@@ -101,5 +101,18 @@ class RootScrollPolicyTest {
         assertEquals(0,TrackerMotion.durationMillis(false,1f))
         assertEquals(0,TrackerMotion.durationMillis(true,0f))
         assertEquals(220,TrackerMotion.durationMillis(true,1f))
+    }
+
+    @Test fun aFocusTargetFitsBetweenBothIslandsWhenThereIsEnoughRoom() {
+        assertEquals(-48f, verticalSafeBringIntoViewDistance(0f, 24f, 40f, 640f, 82f, 72f), 0f)
+        assertEquals(35f, verticalSafeBringIntoViewDistance(10f, 545f, 48f, 640f, 82f, 72f), 0f)
+        assertEquals(8f, verticalSafeBringIntoViewDistance(8f, 24f, 520f, 640f, 82f, 72f), 0f)
+    }
+
+    @Test fun titleProgressDoesNotJumpWhenThePagerChangesItsClosestIndex() {
+        assertEquals(RootTitlePosition(0, 1, 0.25f), rootTitlePosition(0.25f))
+        assertEquals(RootTitlePosition(0, 1, 0.75f), rootTitlePosition(1f - 0.25f))
+        assertEquals(RootTitlePosition(1, 2, 0.25f), rootTitlePosition(1f + 0.25f))
+        assertEquals(RootTitlePosition(2, 2, 0f), rootTitlePosition(2f))
     }
 }

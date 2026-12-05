@@ -1,5 +1,6 @@
 package com.glebskorobogatov.subscriptiontracker.ui.review
 
+import com.glebskorobogatov.subscriptiontracker.ui.assertClockTime
 import com.glebskorobogatov.subscriptiontracker.ui.openArchive
 import com.glebskorobogatov.subscriptiontracker.ui.openSettingsOffsets
 import com.glebskorobogatov.subscriptiontracker.ui.performScrollToIfScrollable
@@ -86,7 +87,7 @@ class KeyboardRotationUiTest {
             }
         } finally { orient(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,Configuration.ORIENTATION_PORTRAIT) }
     }
-    @Test fun landscapeGlobalOffsetsRecreationPreservesOriginTabAndFixedTime() {
+    @Test fun landscapeGlobalOffsetsRecreationPreservesOriginTabAndDefaultTime() {
         orient(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,Configuration.ORIENTATION_LANDSCAPE)
         try {
             compose.openArchive()
@@ -97,7 +98,7 @@ class KeyboardRotationUiTest {
             compose.onNodeWithTag("settings_offsets_dialog").assertExists()
             compose.onNodeWithTag("settings_payment_3").assertIsOn()
             compose.onNodeWithText("Готово").assertIsDisplayed().performClick()
-            compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).performScrollTo().assertTextEquals("09:00")
+            compose.onNodeWithTag("settings_time").performScrollTo().assertClockTime("09:00")
             compose.onNodeWithTag("settings_time_dialog").assertDoesNotExist()
             compose.openArchive()
             compose.onNodeWithTag("archive_screen").assertExists()

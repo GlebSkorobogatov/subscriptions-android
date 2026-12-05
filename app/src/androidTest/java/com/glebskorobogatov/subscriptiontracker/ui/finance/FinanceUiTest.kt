@@ -26,8 +26,8 @@ class FinanceUiTest {
         var ui by mutableStateOf(FinancePreviewData.state())
         compose.setContent { TrackerTheme { FinancePane(ui,onMonth = { ui = ui.copy(month = it) }) } }
         compose.onNodeWithTag("finance_total").assertTextEquals("6 587 ₽")
-        compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_month_2027-02"))
-        compose.onNodeWithTag("finance_month_2027-02").performClick().assertIsSelected()
+        compose.onNodeWithTag("finance_screen").performScrollToKey("monthly_chart")
+        compose.seekForecastMonth(YearMonth.of(2027,2)).performScrollTo().performClick().assertIsSelected()
         val event = "finance_charge_00000000-0000-0000-0000-000000000321_2027-02-28"
         compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag(event))
         compose.onNode(hasText("Личный") and hasAnyAncestor(hasTestTag(event))).assertIsDisplayed()
@@ -69,8 +69,8 @@ class FinanceUiTest {
             val layouts = mutableListOf<TextLayoutResult>()
             total.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             assertTrue(layouts.isNotEmpty()); layouts.forEach { assertFalse(it.hasVisualOverflow) }
-            compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_month_2027-02"))
-            compose.onNodeWithTag("finance_month_2027-02").performClick().assertIsSelected()
+            compose.onNodeWithTag("finance_screen").performScrollToKey("monthly_chart")
+            compose.seekForecastMonth(YearMonth.of(2027,2)).performScrollTo().performClick().assertIsSelected()
             compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_month_empty"))
             compose.onNodeWithTag("finance_month_empty").assertIsDisplayed()
         }
@@ -86,14 +86,18 @@ class FinanceUiTest {
         compose.onNodeWithTag("finance_30_total").assertTextEquals("0 ₽")
         compose.onNodeWithTag("finance_total").assertTextEquals("0 ₽")
         compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_month_chart"))
-        for (month in f.months.keys) compose.onNodeWithTag("finance_month_$month").assertExists()
+        for (month in f.months.keys) {
+            compose.seekForecastMonth(month).assertContentDescriptionEquals(
+                "${month.format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", java.util.Locale.forLanguageTag("ru")))}. Ожидаемые платежи: 0 ₽",
+            )
+        }
     }
     @Test fun monthSelectionChangesDetailsButNeverThirtyDayTotal() {
         var ui by mutableStateOf(FinancePreviewData.state())
         compose.setContent { TrackerTheme { FinancePane(ui,onMonth = { ui = ui.copy(month = it) }) } }
         compose.onNodeWithTag("finance_30_total").assertTextEquals("1 597 ₽")
-        compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_month_2027-02"))
-        compose.onNodeWithTag("finance_month_2027-02").performClick()
+        compose.onNodeWithTag("finance_screen").performScrollToKey("monthly_chart")
+        compose.seekForecastMonth(YearMonth.of(2027,2)).performScrollTo().performClick()
         compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_selected_total"))
         compose.onNodeWithTag("finance_selected_total").assertTextEquals("499 ₽")
         compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_30_total"))

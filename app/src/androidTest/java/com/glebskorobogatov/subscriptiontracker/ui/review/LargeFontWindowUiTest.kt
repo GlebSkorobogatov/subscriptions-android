@@ -44,7 +44,7 @@ class LargeFontWindowUiTest {
 
                 Triple(ReviewScene.DeleteDialog,"Удалить","Отмена"),
                 Triple(ReviewScene.EditEndDialog,"Подтвердить","Отмена"),
-                Triple(ReviewScene.DisableDialog,"Подтвердить","Отмена"),Triple(ReviewScene.ReactivateDialog,"Сохранить","Отмена"),
+                Triple(ReviewScene.DisableDialog,"Подтвердить","Назад"),Triple(ReviewScene.ReactivateDialog,"Сохранить","Отмена"),
                 Triple(ReviewScene.ArchiveDialog,"Подтвердить","Отмена"),
 
                 Triple(ReviewScene.UnsavedDialog,text(R.string.editor_discard),text(R.string.editor_continue)))) {

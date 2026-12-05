@@ -20,6 +20,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
+import com.glebskorobogatov.subscriptiontracker.ui.assertClockTime
 import com.glebskorobogatov.subscriptiontracker.ui.openSettingsOffsets
 import com.glebskorobogatov.subscriptiontracker.ui.revealSettingsTouchTarget
 import org.junit.After
@@ -128,13 +129,14 @@ class SettingsRedesignUiTest {
                 androidx.compose.ui.state.ToggleableState.On && !it.config.contains(SemanticsProperties.Disabled)
         } }
     }
-    @Test fun offsetsStayGlobalTimeStaysFixedAndArchiveReturns() {
+    @Test fun offsetsStayGlobalAndArchiveReturns() {
         openSettings()
-        compose.onNodeWithTag("settings_time").performScrollTo().assert(SemanticsMatcher.keyNotDefined(androidx.compose.ui.semantics.SemanticsActions.OnClick))
-        compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).assertTextEquals("09:00")
+        compose.onNodeWithTag("settings_time").performScrollTo().assertHasClickAction()
+        compose.onNodeWithTag("settings_time").assertClockTime("09:00")
         compose.onNodeWithTag("settings_time_dialog").assertDoesNotExist()
         compose.openSettingsOffsets()
-        compose.onNodeWithText("Изменения сохраняются сразу и применяются ко всем активным подпискам.").assertExists()
+        compose.onNodeWithText("Для всех активных подписок").assertExists()
+        compose.onNodeWithText("Изменения сохраняются сразу.").assertExists()
         compose.onAllNodes(hasText("Индивидуальные",substring = true)).assertCountEquals(0)
         compose.onNodeWithTag("settings_payment_7").performScrollTo().performClick()
         compose.waitUntil(5_000) { offsetReady("settings_payment_7",true) }
@@ -174,10 +176,10 @@ class SettingsRedesignUiTest {
         openSettings()
         val manager = compose.activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val disabled = !manager.areNotificationsEnabled()
-        val expected = if(disabled) "Уведомления отключены в системе" else "Уведомления разрешены"
+        val expected = if(disabled) "Запрещены" else "Разрешены"
         compose.onNodeWithText(expected).performScrollTo().assertIsDisplayed()
         compose.revealSettingsTouchTarget("settings_android_notifications")
-            .assert(hasText("Настройки уведомлений")).performTouchInput { click() }
+            .assert(hasText(if (disabled) "Разрешить уведомления" else "Системные уведомления")).performTouchInput { click() }
         val device = UiDevice.getInstance(instrumentation)
         assertNotNull("Tapping the app's notification settings must open Android Settings",
             device.wait(Until.findObject(By.pkg("com.android.settings")), 8_000))

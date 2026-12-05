@@ -117,6 +117,19 @@ class SubscriptionsRedesignUiTest {
         assertEquals("Visible track height must be 4dp", 4f * compose.density.density, track.size.height.toFloat(), 1f)
         assertTrue("Accessibility bounds must cover the visible track", progress(samples.video.id).fetchSemanticsNode().size.height >= track.size.height)
     }
+    @Test fun compactCardPlacesIdentityBetweenLogoAndPriceWithProgressBelow() {
+        val sample = samples.video
+        start(samples.content(active = listOf(sample), cancelledRows = emptyList()))
+        show(sample.id).assertHeightIsAtLeast(48.dp)
+        fun bounds(tag: String) = compose.onNodeWithTag("${tag}_${sample.id}", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val logo = bounds("subscription_icon")
+        val name = bounds("subscription_name")
+        val price = bounds("subscription_price")
+        val track = bounds("subscription_progress_track")
+        assertTrue(logo.right < name.left && name.right <= price.left)
+        assertTrue(track.top >= maxOf(logo.bottom, name.bottom, price.bottom))
+        assertTrue(track.left <= logo.left && track.right >= price.right)
+    }
 
     @Test fun activeStatusRemainsInSemanticsWhenTheIndicatorIsHidden() {
         val quiet = samples.video.copy(remainingFraction = null, remainingDays = null, eventDate = null)
@@ -156,6 +169,9 @@ class SubscriptionsRedesignUiTest {
         assertTrue("Scaled amount must expose its layout", layouts.isNotEmpty())
         assertTrue("Scaled amount must not overflow: " + layouts.joinToString { "${it.size}, ${it.multiParagraph.width}x${it.multiParagraph.height}, widthOverflow=${it.didOverflowWidth}, heightOverflow=${it.didOverflowHeight}" },
             layouts.none { it.hasVisualOverflow })
+        val name = compose.onNodeWithTag("subscription_name_${long.id}", useUnmergedTree = true).fetchSemanticsNode()
+        val amount = compose.onNodeWithTag("subscription_price_${long.id}", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue("The large amount belongs in its own row", amount.positionInRoot.y >= name.positionInRoot.y + name.size.height)
         show(samples.family.id).performClick()
         compose.onNodeWithTag("bottom_navigation").assertIsDisplayed()
     }

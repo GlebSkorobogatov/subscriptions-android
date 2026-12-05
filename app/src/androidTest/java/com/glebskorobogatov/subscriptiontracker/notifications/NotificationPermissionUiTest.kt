@@ -177,8 +177,19 @@ class NotificationPermissionUiTest {
             compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText(firstName))
             compose.onNodeWithText(firstName).assertIsDisplayed()
             compose.onNodeWithTag("tab_settings").performClick()
-            compose.onNodeWithText("Настройки уведомлений").performScrollTo().assertIsDisplayed()
-            if (Build.VERSION.SDK_INT >= 33) compose.onNodeWithText("Требуется разрешение на уведомления").performScrollTo().assertIsDisplayed()
+            val settingsAction = compose.onNodeWithTag("settings_android_notifications")
+            val enabled = context.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
+            if (Build.VERSION.SDK_INT < 33 && enabled) {
+                settingsAction.performScrollTo().assertIsDisplayed().assertHasClickAction()
+                    .assertTextContains(context.getString(R.string.settings_notifications_allowed))
+                capture(device, "settings-allowed")
+            } else {
+                compose.onNodeWithTag("settings_notification_status").performScrollTo().assertIsDisplayed()
+                    .assertTextContains(context.getString(R.string.settings_notifications_denied))
+                settingsAction.performScrollTo().assertIsDisplayed().assertHasClickAction()
+                    .assertTextContains(context.getString(R.string.settings_notifications_allow))
+                capture(device, "settings-denied")
+            }
             explanation.assertDoesNotExist()
             assertNull(device.findObject(allow))
             assertNull(device.findObject(deny))

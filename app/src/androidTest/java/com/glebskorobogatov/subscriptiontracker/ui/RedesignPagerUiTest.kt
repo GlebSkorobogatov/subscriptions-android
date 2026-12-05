@@ -12,7 +12,6 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import java.time.YearMonth
 
 class RedesignPagerUiTest {
     @get:Rule val compose = createAndroidComposeRule<IsolatedMainActivity>()
@@ -94,29 +93,21 @@ class RedesignPagerUiTest {
         tab("subscriptions").assertIsSelected()
     }
 
-    @Test fun chartConsumesHorizontalGesturesEvenWhenItCannotScrollFurther() {
+    @Test fun horizontalSwipesStartingInsideTheChartSwitchRootTabsInBothDirections() {
         openFinance()
         val finance = compose.onNodeWithTag("finance_screen")
         finance.performScrollToNode(hasTestTag("finance_month_chart"))
         val chart = compose.onNodeWithTag("finance_month_chart")
-        fun position() = chart.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value()
-        assertEquals(0f, position(), 1f)
         chart.performTouchInput {
             swipe(Offset(width * 0.2f, centerY), Offset(width * 0.8f, centerY))
         }
-        tab("finance").assertIsSelected()
-        assertEquals(0f, position(), 1f)
-        compose.onNodeWithTag("finance_month_${YearMonth.now().plusMonths(2)}").performClick().assertIsSelected()
-        val chartBounds = chart.fetchSemanticsNode().boundsInRoot
-        val tooltip = compose.onNodeWithTag("finance_chart_tooltip", useUnmergedTree = true)
-            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val start = tooltip.center - chartBounds.topLeft
-        val before = position()
+        tab("subscriptions").assertIsSelected()
+        openFinance()
+        finance.performScrollToNode(hasTestTag("finance_month_chart"))
         chart.performTouchInput {
-            swipe(start, Offset(width * 0.02f, start.y))
+            swipe(Offset(width * 0.8f, centerY), Offset(width * 0.2f, centerY + height * 0.06f))
         }
-        tab("finance").assertIsSelected()
-        assertTrue(position() > before)
+        tab("settings").assertIsSelected()
     }
 
     @Test fun verticalDominantDiagonalHidesChromeAndSwipeAwayRestoresPositionAndVisibility() {
@@ -133,23 +124,14 @@ class RedesignPagerUiTest {
             swipe(Offset(width * 0.7f, height * 0.76f), Offset(width * 0.52f, height * 0.22f), 400)
         }
         assertTrue("The vertical-dominant diagonal must move the finance list", position() > beforeDrag)
-        // A lazy-list search can restart at index zero and reveal the islands. Keep the
-        // position produced by the real drag and start the tab swipe outside the chart.
-        val viewport = pager().fetchSemanticsNode().boundsInRoot
-        val chart = compose.onAllNodesWithTag("finance_month_chart")
-            .fetchSemanticsNodes().singleOrNull()?.boundsInRoot
-        val swipeY = if (chart == null || chart.isEmpty) viewport.height / 2 else {
-            val spaceAbove = (chart.top - viewport.top).coerceIn(0f, viewport.height)
-            val spaceBelow = (viewport.bottom - chart.bottom).coerceIn(0f, viewport.height)
-            assertTrue("The tab swipe needs visible content outside the chart", maxOf(spaceAbove, spaceBelow) > 0f)
-            if (spaceAbove >= spaceBelow) spaceAbove / 2 else viewport.height - spaceBelow / 2
-        }
+        // Keep the position produced by the real drag. A lazy-list search can return
+        // to index zero and reveal the islands before the horizontal swipe.
         compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
         compose.onNodeWithTag("root_header").assertDoesNotExist()
         val before = position()
         assertTrue(before > 0f)
         pager().performTouchInput {
-            swipe(Offset(width * 0.85f, swipeY), Offset(width * 0.15f, swipeY))
+            swipe(Offset(width * 0.85f, centerY), Offset(width * 0.15f, centerY))
         }
         tab("settings").assertIsSelected()
         compose.activityRule.scenario.recreate()

@@ -1,6 +1,7 @@
 package com.glebskorobogatov.subscriptiontracker.ui
 
 import android.view.KeyEvent
+import androidx.activity.BackEventCompat
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
@@ -29,7 +30,7 @@ class DetailsUiTest {
         } else {
             compose.saveWithDiagnostics(diagnosticName, "Сервис D03", 5000, save)
         }
-        if (doubleTap) compose.dismissFirstSaveNotificationExplanationIfPermissionDenied(compose.activity)
+        compose.dismissFirstSaveNotificationExplanationIfPermissionDenied(compose.activity)
         compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText("Сервис D03"))
         val subscription = compose.onNodeWithText("Сервис D03")
         if (doubleTap) subscription.performTouchInput { doubleClick() } else subscription.performClick()
@@ -77,6 +78,7 @@ class DetailsUiTest {
         compose.waitUntil(5000) { compose.onAllNodesWithTag("tab_subscriptions").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("tab_subscriptions").assertIsSelected()
         compose.onNodeWithText("Подписок пока нет").assertIsDisplayed()
+        compose.onNodeWithText("Подписка удалена").assertIsDisplayed()
     }
     @Test fun archiveProvidesMinimalPathBackToDetailsAndReactivation() = compose.archiveNavigationDiagnostics(
         "DetailsUiTest.archiveProvidesMinimalPathBackToDetailsAndReactivation",
@@ -86,6 +88,7 @@ class DetailsUiTest {
         confirm()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("subscriptions_screen").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Сервис D03").assertDoesNotExist()
+        compose.onNodeWithText("Подписка архивирована").assertIsDisplayed()
         compose.openArchive(this)
         compose.waitUntil(5000) { compose.onAllNodesWithText("Сервис D03").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Сервис D03").performScrollTo().performClick()
@@ -93,12 +96,40 @@ class DetailsUiTest {
         compose.onNodeWithText("Сохранить").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("Активна").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Редактировать").assertHasClickAction()
+        compose.onNodeWithText("Подписка восстановлена").assertIsDisplayed()
+    }
+
+    @Test fun cancellingPredictiveBackKeepsDetailsAndCompletingReturnsToSource() {
+        createAndOpen()
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.onNodeWithTag("details_content").assertIsDisplayed()
+        fun backEvent(progress: Float) = BackEventCompat(0f, 124f, progress, BackEventCompat.EDGE_LEFT)
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.onBackPressedDispatcher.dispatchOnBackStarted(backEvent(0f))
+        }
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.onBackPressedDispatcher.dispatchOnBackProgressed(backEvent(0.55f))
+        }
+        compose.activityRule.scenario.onActivity { activity -> activity.onBackPressedDispatcher.dispatchOnBackCancelled() }
+        compose.onNodeWithTag("details_content").assertIsDisplayed()
+        compose.onNodeWithTag("subscriptions_screen").assertDoesNotExist()
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.onBackPressedDispatcher.dispatchOnBackStarted(backEvent(0f))
+        }
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.onBackPressedDispatcher.dispatchOnBackProgressed(backEvent(0.7f))
+            activity.onBackPressedDispatcher.onBackPressed()
+        }
+        compose.onNodeWithTag("details_content").assertDoesNotExist()
+        compose.onNodeWithText("Сервис D03").assertIsDisplayed()
     }
     @Test fun cancellationDefaultsToNearestExclusiveEndAndHidesProgressOnEndDay() {
         createAndOpen()
         compose.onNodeWithText("Отметить отмену").performClick()
-        compose.onNodeWithText("Отметь отмену у поставщика. Приложение не отменяет подписку за тебя. Будущие ожидаемые платежи и напоминания будут исключены.").assertIsDisplayed()
-        compose.onNodeWithTag("details_field_end").assertTextContains(java.time.LocalDate.now().toString())
+        compose.onNodeWithText("Отмена подписки").assertIsDisplayed()
+        compose.onNodeWithText("Отмени подписку у поставщика. Будущие платежи и напоминания будут исключены из учёта.").assertIsDisplayed()
+        compose.onNodeWithTag("details_field_end").assertTextContains(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yy")))
+        compose.onNodeWithTag("details_date_picker_end").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         confirm()
         compose.waitUntil(5000) { compose.onAllNodesWithText("Отменена").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("details_progress").assertDoesNotExist()
@@ -108,7 +139,8 @@ class DetailsUiTest {
     @Test fun knownAccessUsesDomainRemainingFraction() {
         createAndOpen(periodStart = true)
         compose.onNodeWithText("Отметить отмену").performClick()
-        compose.onNodeWithTag("details_field_end").performTextReplacement(java.time.LocalDate.now().plusDays(3).toString())
+        val end = java.time.LocalDate.now().plusDays(3).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yy"))
+        compose.onNodeWithTag("details_field_end").performTextReplacement(end)
         confirm()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("details_progress").fetchSemanticsNodes().any {
             it.config[androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo].current == 0.75f

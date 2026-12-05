@@ -45,18 +45,19 @@ class SettingsNotificationRedesignUiTest {
         status.assertDoesNotExist()
         action.assertDoesNotExist()
 
-        val states = listOf(
-            NotificationAccess(false, false, false) to R.string.notifications_permission_required,
-            NotificationAccess(true, false, true) to R.string.notifications_system_disabled,
-            NotificationAccess(true, true, true) to R.string.notifications_allowed,
-        )
-        for ((value, label) in states) {
+        for (value in listOf(NotificationAccess(false, false, false), NotificationAccess(true, false, true))) {
             compose.runOnIdle { access = value }
-            status.performScrollTo().assertTextContains(compose.activity.getString(label))
+            status.performScrollTo().assertTextContains(compose.activity.getString(R.string.settings_notifications_denied))
+                .assertTextContains(compose.activity.getString(R.string.settings_notifications_denied_explanation))
+            action.performScrollTo().assertTextContains(compose.activity.getString(R.string.settings_notifications_allow))
+                .assertHeightIsAtLeast(48.dp).assertHasClickAction().performClick()
         }
+        compose.runOnIdle { access = NotificationAccess(true, true, true) }
+        status.assertDoesNotExist()
+        action.performScrollTo().assertTextContains(compose.activity.getString(R.string.settings_notifications_allowed))
         compose.runOnIdle { access = NotificationAccess(true, true, false) }
-        status.assertTextContains(compose.activity.getString(R.string.notifications_payment_disabled))
+        action.assertTextContains(compose.activity.getString(R.string.notifications_payment_disabled))
         action.performScrollTo().assertHeightIsAtLeast(48.dp).assertHasClickAction().performClick()
-        compose.runOnIdle { assertEquals(1, opens) }
+        compose.runOnIdle { assertEquals(3, opens) }
     }
 }

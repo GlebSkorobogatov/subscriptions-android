@@ -34,7 +34,9 @@ enum class TrackerTab(@param:StringRes @get:StringRes val label: Int, val tag: S
 internal object TrackerChrome {
     const val reducedMotionThresholdDp = 24f
     const val dragDistanceDp = 56f
+    const val titleMotionMillis = 325
     val edgeFadeDepth = 20.dp
+    val contentMaxWidth = 840.dp
 }
 
 @Composable
@@ -47,49 +49,57 @@ fun TrackerBottomNavigation(
     pagePosition: () -> Float = { selected.ordinal.toFloat() },
 ) {
     val colors = TrackerDesign.colors
-    Box(
+    BoxWithConstraints(
         modifier.then(if (!enabled) Modifier.clearAndSetSemantics {} else Modifier)
             .fillMaxWidth()
             .windowInsetsPadding(windowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
-            .padding(horizontal = TrackerDimensions.compactScreenPadding, vertical = TrackerDimensions.navigationGap),
+            .padding(vertical = TrackerDimensions.navigationGap),
         contentAlignment = Alignment.Center,
     ) {
+        val inset = 5.dp
+        val targetsWidth = TrackerDimensions.minimumTouchTarget * TrackerTab.entries.size
+        val outerGap = ((maxWidth - targetsWidth) / 2 - inset)
+            .coerceIn(0.dp, TrackerDimensions.compactScreenPadding)
         Surface(
-            modifier = Modifier.widthIn(max = TrackerDimensions.navigationMaxWidth).fillMaxWidth()
+            modifier = Modifier.padding(horizontal = outerGap)
+                .widthIn(max = TrackerDimensions.navigationMaxWidth).fillMaxWidth()
                 .height(TrackerDimensions.navigationHeight)
                 .then(if (enabled) Modifier.testTag("bottom_navigation") else Modifier),
             shape = TrackerShapes.capsule,
             color = colors.surfaceRaised,
             border = BorderStroke(TrackerDimensions.outlineWidth, colors.divider),
         ) {
-            BoxWithConstraints(Modifier.padding(5.dp)) {
-                val tabWidth = maxWidth / TrackerTab.entries.size
-                Box(
-                    Modifier.offset {
-                        val page = pagePosition().coerceIn(0f, TrackerTab.entries.lastIndex.toFloat())
-                        IntOffset((tabWidth.toPx() * page).roundToInt(), 0)
-                    }.width(tabWidth).fillMaxHeight().clip(TrackerShapes.capsule)
-                        .background(colors.selectedTabBg)
-                        .then(if (enabled) Modifier.testTag("root_nav_indicator") else Modifier),
-                )
-                Row(Modifier.fillMaxSize().selectableGroup()) {
-                    TrackerTab.entries.forEach { tab ->
-                        val active = tab == selected
-                        val icon = when (tab) {
-                            TrackerTab.Subscriptions -> ImageVector.vectorResource(R.drawable.ic_subscription_stack)
-                            TrackerTab.Finance -> ImageVector.vectorResource(R.drawable.ic_finance)
-                            TrackerTab.Settings -> Icons.Outlined.Settings
-                        }
-                        val tabAction = if (enabled) {
-                            Modifier.selectable(active, role = Role.Tab, onClick = { onSelect(tab) }).testTag(tab.tag)
-                        } else Modifier
-                        Box(
-                            Modifier.weight(1f).fillMaxHeight().clip(TrackerShapes.capsule).then(tabAction),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(icon, if (enabled) stringResource(tab.label) else null,
-                                Modifier.size(TrackerDimensions.navigationIconSize),
-                                tint = if (active) colors.textPrimary else colors.textSecondary)
+            BoxWithConstraints {
+                val innerGap = ((maxWidth - targetsWidth) / 2).coerceIn(0.dp, inset)
+                val tabWidth = (maxWidth - innerGap * 2) / TrackerTab.entries.size
+                Box(Modifier.fillMaxSize().padding(horizontal = innerGap, vertical = inset)) {
+                    Box(
+                        Modifier.offset {
+                            val page = pagePosition().coerceIn(0f, TrackerTab.entries.lastIndex.toFloat())
+                            IntOffset((tabWidth.toPx() * page).roundToInt(), 0)
+                        }.width(tabWidth).fillMaxHeight().clip(TrackerShapes.capsule)
+                            .background(colors.selectedTabBg)
+                            .then(if (enabled) Modifier.testTag("root_nav_indicator") else Modifier),
+                    )
+                    Row(Modifier.fillMaxSize().selectableGroup()) {
+                        TrackerTab.entries.forEach { tab ->
+                            val active = tab == selected
+                            val icon = when (tab) {
+                                TrackerTab.Subscriptions -> ImageVector.vectorResource(R.drawable.ic_subscription_stack)
+                                TrackerTab.Finance -> ImageVector.vectorResource(R.drawable.ic_finance)
+                                TrackerTab.Settings -> Icons.Outlined.Settings
+                            }
+                            val tabAction = if (enabled) {
+                                Modifier.selectable(active, role = Role.Tab, onClick = { onSelect(tab) }).testTag(tab.tag)
+                            } else Modifier
+                            Box(
+                                Modifier.weight(1f).fillMaxHeight().clip(TrackerShapes.capsule).then(tabAction),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(icon, if (enabled) stringResource(tab.label) else null,
+                                    Modifier.size(TrackerDimensions.navigationIconSize),
+                                    tint = if (active) colors.textPrimary else colors.textSecondary)
+                            }
                         }
                     }
                 }

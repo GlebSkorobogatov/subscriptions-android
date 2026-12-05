@@ -3,9 +3,9 @@ package com.glebskorobogatov.subscriptiontracker.ui.design
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -56,16 +56,23 @@ fun TrackerPeriodIndicator(fraction: Double?, days: Long?, state: SubscriptionSt
 /** Short feedback supplied only by a caller which has received a successful commit.
  * No timers, navigation, mutation or speculative success is owned by this component. */
 @Composable
-fun TrackerSuccessCapsule(message: String, modifier: Modifier = Modifier) {
+fun TrackerSuccessCapsule(message: String, modifier: Modifier = Modifier, onDismiss: (() -> Unit)? = null) {
     Box(
         modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
             .shadow(2.dp, TrackerShapes.capsule)
             .background(TrackerDesign.colors.surfaceRaised, TrackerShapes.capsule),
     ) {
-        Row(Modifier.padding(horizontal = 20.dp,vertical = 12.dp),verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.padding(start = 16.dp, end = if (onDismiss == null) 16.dp else 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Outlined.Check,null,tint = TrackerDesign.colors.statusCalm)
-            Text(message,color = TrackerDesign.colors.textPrimary)
+            Text(message, Modifier.weight(1f, fill = false).padding(vertical = 12.dp), color = TrackerDesign.colors.textPrimary)
+            if (onDismiss != null) {
+                IconButton(onDismiss, Modifier.size(TrackerDimensions.minimumTouchTarget)) {
+                    Icon(Icons.Outlined.Close, stringResource(R.string.dismiss_operation_feedback),
+                        tint = TrackerDesign.colors.textPrimary)
+                }
+            }
         }
     }
 }

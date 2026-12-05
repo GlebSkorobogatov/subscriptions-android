@@ -4,7 +4,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -31,13 +33,54 @@ internal val LightTrackerColors = TrackerColors(
     Color.White, Color(0xFFFFDAD6), Color(0xFF410002),
 )
 internal val DarkTrackerColors = TrackerColors(
-    Color(0xFF212121), Color(0xFF212121), Color(0xFF303030), Color(0xFF303030),
+    Color(0xFF202020), Color(0xFF212121), Color(0xFF303030), Color(0xFF303030),
     Color(0xFFF5F5F5), Color(0xFFBFC2C8), Color(0xFF393B3F),
     Color(0xFFECECEC), Color(0xFF171717), Color(0xFF505050),
     Color(0xFF86B59A), Color(0xFFD7AD6A), Color(0xFFFFB4AB),
     Color(0xFF171717), Color(0xFF93000A), Color(0xFFFFDAD6),
 )
 internal val LocalTrackerColors = staticCompositionLocalOf { LightTrackerColors }
+
+@Immutable
+internal data class TrackerGraphiteColors(
+    val background: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val onAccentSecondary: Color,
+    val outline: Color,
+    val inactiveBar: Color,
+    val selectedBar: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+)
+
+private val LightGraphiteColors = TrackerGraphiteColors(
+    background = LightTrackerColors.background,
+    accent = Color(0xFF333333),
+    onAccent = Color(0xFFEEEEEE),
+    onAccentSecondary = Color(0xFFBCBCBC),
+    outline = Color(0xFF737373),
+    inactiveBar = LightTrackerColors.textSecondary,
+    selectedBar = LightTrackerColors.textPrimary,
+    textPrimary = LightTrackerColors.textPrimary,
+    textSecondary = LightTrackerColors.textSecondary,
+)
+
+private val DarkGraphiteColors = TrackerGraphiteColors(
+    background = Color(0xFF202020),
+    accent = Color(0xFF383838),
+    onAccent = Color(0xFFEEEEEE),
+    onAccentSecondary = Color(0xFFBCBCBC),
+    outline = Color(0xFF737373),
+    // #585858 has insufficient contrast for chart marks on #202020.
+    inactiveBar = Color(0xFF6D6D6D),
+    selectedBar = Color(0xFFEEEEEE),
+    textPrimary = Color(0xFFEEEEEE),
+    textSecondary = Color(0xFFBCBCBC),
+)
+
+internal val TrackerDesign.graphite: TrackerGraphiteColors
+    @Composable @ReadOnlyComposable get() = if (colors == DarkTrackerColors) DarkGraphiteColors else LightGraphiteColors
 
 object TrackerDimensions {
     val screenPadding = 20.dp
