@@ -216,7 +216,9 @@ jobs:
           sdkmanager --version
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
       - name: Build notification test APKs
-        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=2 --console=plain
+        run: >-
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=2 --console=plain
+          ${{ github.event.pull_request.number == 18 && '-Pf04DeviceTest=true' || '' }}
       - name: Free unused toolchains after API 33 APK build
         shell: bash
         run: |

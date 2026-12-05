@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+app_id="${1:-com.glebskorobogatov.subscriptiontracker}"
 report_dir=app/build/reports/notifications-api33
 mkdir -p "$report_dir"
 # Run permission flow first, with no install -g. Runtime denial must be genuine Android state.
@@ -17,7 +18,7 @@ for spec in "${specs[@]}"; do
   if ! adb shell am instrument -w -r \
     "${runner_args[@]}" \
     -e class "com.glebskorobogatov.subscriptiontracker.notifications.$test_class" \
-    com.glebskorobogatov.subscriptiontracker.test/androidx.test.runner.AndroidJUnitRunner > "$test_log" 2>&1; then
+    "$app_id.test/androidx.test.runner.AndroidJUnitRunner" > "$test_log" 2>&1; then
     failed=1
   fi
   # Capture only relevant platform diagnostics; this disposable emulator has fake test data.
