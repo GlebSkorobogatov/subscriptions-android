@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
 import java.time.LocalDate
@@ -130,12 +129,8 @@ class ArchiveSettingsUiTest {
         settings()
         compose.revealSettingsTouchTarget("settings_time").assertClockTime("09:00")
             .performTouchInput { click() }
-        compose.onNodeWithTag("settings_time_hours").performSemanticsAction(SemanticsActions.CustomActions) { actions ->
-            assertTrue(actions.single { it.label == "Увеличить" }.action())
-        }
-        compose.onNodeWithTag("settings_time_minutes").performSemanticsAction(SemanticsActions.CustomActions) { actions ->
-            assertTrue(actions.single { it.label == "Уменьшить" }.action())
-        }
+        compose.onNodeWithTag("settings_time_hours").performCustomAccessibilityActionWithLabel("Увеличить")
+        compose.onNodeWithTag("settings_time_minutes").performCustomAccessibilityActionWithLabel("Уменьшить")
         compose.onNodeWithTag("settings_time_draft").assertClockTime("10:59")
         compose.onNodeWithTag("settings_time_confirm").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("settings_time").fetchSemanticsNodes().any {

@@ -166,6 +166,32 @@ class SettingsReminderTimeUiTest {
         compose.runOnIdle { assertEquals(setOf(7, 0), fixture.settings.renewalOffsets) }
     }
 
+    @Test fun confirmationDuringFlingSubmitsOnlyTheFinalCenteredTime() {
+        val fixture = showSettings(LocalTime.of(9, 20), deferWrite = true)
+        open("09:20")
+        compose.mainClock.autoAdvance = false
+        try {
+            wheel("minutes").performTouchInput {
+                swipe(start = bottomCenter - Offset(0f, height * .08f), end = topCenter + Offset(0f, height * .08f),
+                    durationMillis = 72)
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("settings_time_confirm").performClick()
+            compose.mainClock.advanceTimeByFrame()
+            compose.runOnIdle { assertTrue(fixture.writes.isEmpty()) }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitForIdle()
+        val minute = wheelValue("minutes")
+        assertCentered("minutes", minute)
+        compose.runOnIdle {
+            assertEquals(listOf(LocalTime.of(9, minute.toInt())), fixture.writes)
+            fixture.finishWrite()
+        }
+        compose.onNodeWithTag("settings_time_dialog").assertDoesNotExist()
+    }
+
     @Test fun saveErrorRemainsInDialogAndRetryPublishesOnlyAfterSuccess() {
         val fixture = showSettings(LocalTime.of(9, 0), deferWrite = true)
         open("09:00")
@@ -345,9 +371,7 @@ class SettingsReminderTimeUiTest {
     }
 
     private fun accessibilityStep(column: String, action: String) {
-        wheel(column).performSemanticsAction(SemanticsActions.CustomActions) { actions ->
-            assertTrue(actions.single { it.label == action }.action())
-        }
+        wheel(column).performCustomAccessibilityActionWithLabel(action)
         compose.waitForIdle()
     }
 }
