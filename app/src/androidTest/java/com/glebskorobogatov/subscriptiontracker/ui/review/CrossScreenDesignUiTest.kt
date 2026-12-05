@@ -73,13 +73,14 @@ class CrossScreenDesignUiTest {
             compose.onNodeWithTag("settings_time").performScrollTo().assertIsDisplayed()
             noOverflow(compose.onNodeWithTag("settings_time_label",useUnmergedTree = true),"time $width/$font/$theme",2)
             noOverflow(compose.onNodeWithTag("settings_time_subtitle",useUnmergedTree = true),"time subtitle $width/$font/$theme")
-            repeat(4) { digit ->
-                compose.onNodeWithTag("settings_time_digit_$digit",useUnmergedTree = true).assertIsDisplayed()
-            }
+            compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).assertIsDisplayed()
             compose.onNodeWithTag("settings_time").assertClockTime("09:00")
             val label = compose.onNodeWithTag("settings_time_label",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val value = compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            assertTrue("Clock must clear the label at $width/$font", value.left >= label.right || value.top >= label.bottom)
+            val subtitle = compose.onNodeWithTag("settings_time_subtitle",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue("The time must be between the centered labels at $width/$font", label.bottom <= value.top && value.bottom <= subtitle.top)
+            assertTrue("The time and labels must share a horizontal center at $width/$font",
+                kotlin.math.abs(label.center.x - value.center.x) <= 1f && kotlin.math.abs(value.center.x - subtitle.center.x) <= 1f)
             targets(density,"time $width/$font/$theme")
             // Scrolling to the row hides the island. R-UI-07 shows it again at the top.
             val settings = compose.onNodeWithTag("settings_screen")

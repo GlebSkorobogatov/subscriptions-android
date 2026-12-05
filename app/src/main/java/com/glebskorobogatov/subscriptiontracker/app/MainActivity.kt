@@ -10,12 +10,10 @@ import android.Manifest
 import android.provider.Settings as AndroidSettings
 import androidx.activity.result.contract.ActivityResultContracts
 import com.glebskorobogatov.subscriptiontracker.notifications.*
-import android.view.ViewTreeObserver
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -73,13 +71,6 @@ open class MainActivity : ComponentActivity() {
         startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, packageName))
     }
-    private var firstDraw: ViewTreeObserver.OnPreDrawListener? = null
-    private var contentReadyForFirstDraw = false
-    override fun onDestroy() {
-        firstDraw?.let { window.decorView.viewTreeObserver.removeOnPreDrawListener(it) }
-        firstDraw = null
-        super.onDestroy()
-    }
     protected open fun createSubscriptionsSource(): SubscriptionsSource {
         val appContext = applicationContext
         return SubscriptionsComposition(appContext,
@@ -106,23 +97,14 @@ open class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null && intent?.action == NotificationRoute.OPEN) notifications.open(intent.dataString)
-        firstDraw = ViewTreeObserver.OnPreDrawListener {
-            if (contentReadyForFirstDraw) {
-                firstDraw?.let { window.decorView.viewTreeObserver.removeOnPreDrawListener(it) }
-                firstDraw = null
-            }
-            contentReadyForFirstDraw
-        }.also { window.decorView.viewTreeObserver.addOnPreDrawListener(it) }
         setContent {
             val state by subscriptions.state.collectAsStateWithLifecycle()
             val preferences by settings.state.collectAsStateWithLifecycle()
             val notificationState by notifications.state.collectAsStateWithLifecycle()
             val saved = preferences.data
             val blocked = state as? SubscriptionsUiState.StorageBlocked
-            val ready = saved != null || preferences.phase == SettingsPhase.Error || blocked != null
-            if (!ready && !contentReadyForFirstDraw) return@setContent
-
-            // Release the native starting window only after Compose applied the chosen palette.
+            // Android already knows the last persisted app night mode. Let the window draw
+            // the matching loading surface while storage opens and the saved theme is read.
             TrackerThemeReveal(saved?.theme ?: Theme.SYSTEM, window, saved?.animationsEnabled == true) {
                 if (blocked != null) StorageBlockedScreen(blocked.failure, subscriptions::retry)
                 else if(preferences.data == null) Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -144,7 +126,6 @@ open class MainActivity : ComponentActivity() {
                     }) { Text(stringResource(R.string.notifications_continue)) } },
                     dismissButton = { TextButton(onClick = notifications::dismissExplanation) { Text(stringResource(R.string.notifications_later)) } })
             }
-            SideEffect { contentReadyForFirstDraw = true }
         }
     }
 }

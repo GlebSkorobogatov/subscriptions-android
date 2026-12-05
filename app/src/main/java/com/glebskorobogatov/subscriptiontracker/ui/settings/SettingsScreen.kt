@@ -72,15 +72,23 @@ internal fun SettingsPane(state: SettingsUiState,version: String,onTheme: (Theme
     BindRootScroll(TrackerTab.Settings, scroll, canHide = state.data != null)
     val chrome = LocalRootContentPadding.current
     var offsetsOpen by rememberSaveable(saver = renewalOffsetsDialogSaver) { mutableStateOf(false) }
-    var reminderTimeDraft by rememberSaveable { mutableStateOf<Int?>(null) }
+    var reminderTimeInitial by rememberSaveable { mutableStateOf<Int?>(null) }
+    var reminderTimeSubmitted by rememberSaveable { mutableStateOf<Int?>(null) }
     val enabled = state.phase == SettingsPhase.Content && !state.pending
+    val savedTime = state.data?.reminderLocalTime?.minuteOfDay()
+    LaunchedEffect(reminderTimeSubmitted, savedTime, enabled) {
+        if (reminderTimeSubmitted != null && reminderTimeSubmitted == savedTime && enabled) {
+            reminderTimeInitial = null
+            reminderTimeSubmitted = null
+        }
+    }
     ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(lineHeightStyle =
         LineHeightStyle(LineHeightStyle.Alignment.Center,LineHeightStyle.Trim.None))) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).imePadding().verticalScroll(scroll)
             .padding(top = chrome.calculateTopPadding(),bottom = chrome.calculateBottomPadding())
             .padding(horizontal = trackerPageHorizontalPadding())
             .testTag("settings_screen")) {
-            if(!offsetsOpen) SettingsFeedback(state,onRetryRead,onRetryWrite)
+            if (!offsetsOpen && reminderTimeInitial == null) SettingsFeedback(state,onRetryRead,onRetryWrite)
             state.data?.let { settings ->
                 SettingsCard(R.string.settings_appearance) {
                     ThemeChoices(settings.theme,enabled,onTheme)
@@ -91,7 +99,7 @@ internal fun SettingsPane(state: SettingsUiState,version: String,onTheme: (Theme
                     offsets = settings.renewalOffsets,
                     offsetsEnabled = enabled,
                     onOffsets = { offsetsOpen = true },
-                    onTime = { reminderTimeDraft = settings.reminderLocalTime.minuteOfDay() },
+                    onTime = { reminderTimeInitial = settings.reminderLocalTime.minuteOfDay() },
                     access = notifications,
                     onNotificationSettings = onNotificationSettings,
                 )
@@ -140,18 +148,30 @@ internal fun SettingsPane(state: SettingsUiState,version: String,onTheme: (Theme
                     }
                 },confirmButton = { TrackerSecondaryButton(stringResource(R.string.settings_done),{ offsetsOpen = false }) })
         }
-        reminderTimeDraft?.takeIf { it in 0 until MinutesPerDay }?.let { minute ->
+        reminderTimeInitial?.takeIf { it in 0 until MinutesPerDay }?.let { minute ->
+            val submitted = reminderTimeSubmitted != null
+            val saveError = state.error.takeIf { submitted }
             ReminderTimeDialog(
                 time = reminderTimeAtMinute(minute),
-                enabled = enabled,
-                onStep = { digit, direction ->
-                    val latest = reminderTimeDraft ?: return@ReminderTimeDialog
-                    reminderTimeDraft = changeReminderTimeDigit(reminderTimeAtMinute(latest), digit, direction).minuteOfDay()
+                enabled = enabled && !submitted,
+                saving = submitted && saveError == null,
+                error = saveError,
+                onDismiss = {
+                    reminderTimeInitial = null
+                    reminderTimeSubmitted = null
                 },
-                onDismiss = { reminderTimeDraft = null },
-                onConfirm = {
-                    reminderTimeDraft?.let { onReminderTime(reminderTimeAtMinute(it)) }
-                    reminderTimeDraft = null
+                onConfirm = { time ->
+                    if (enabled && reminderTimeSubmitted == null) {
+                        reminderTimeSubmitted = time.minuteOfDay()
+                        onReminderTime(time)
+                    }
+                },
+                onRetry = {
+                    if (state.pending && state.phase == SettingsPhase.Content) onRetryWrite()
+                    else {
+                        reminderTimeSubmitted = null
+                        onRetryRead()
+                    }
                 },
             )
         }

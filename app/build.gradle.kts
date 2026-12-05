@@ -57,8 +57,8 @@ androidComponents {
     if (isolatedDeviceTest) {
         onVariants(selector().withBuildType("debug")) { variant ->
             variant.outputs.forEach { output ->
-                output.versionName.set("0.2-f04-test")
-                output.versionCode.set(2)
+                output.versionName.set("0.3-f04-test")
+                output.versionCode.set(3)
             }
         }
     }

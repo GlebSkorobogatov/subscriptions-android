@@ -130,15 +130,19 @@ class ArchiveSettingsUiTest {
         settings()
         compose.revealSettingsTouchTarget("settings_time").assertClockTime("09:00")
             .performTouchInput { click() }
-        compose.onNodeWithTag("settings_time_increase_0").performClick()
-        compose.onNodeWithTag("settings_time_decrease_1").performClick()
-        compose.onNodeWithTag("settings_time_draft").assertClockTime("18:00")
+        compose.onNodeWithTag("settings_time_hours").performSemanticsAction(SemanticsActions.CustomActions) { actions ->
+            assertTrue(actions.single { it.label == "Увеличить" }.action())
+        }
+        compose.onNodeWithTag("settings_time_minutes").performSemanticsAction(SemanticsActions.CustomActions) { actions ->
+            assertTrue(actions.single { it.label == "Уменьшить" }.action())
+        }
+        compose.onNodeWithTag("settings_time_draft").assertClockTime("10:59")
         compose.onNodeWithTag("settings_time_confirm").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("settings_time").fetchSemanticsNodes().any {
-            it.config.getOrElse(SemanticsProperties.StateDescription) { "" } == "Общее время: 18:00"
-        } }
+            it.config.getOrElse(SemanticsProperties.StateDescription) { "" } == "Общее время: 10:59"
+        } && compose.onAllNodesWithTag("settings_time_dialog").fetchSemanticsNodes().isEmpty() }
         compose.activityRule.scenario.recreate()
-        compose.onNodeWithTag("settings_time").performScrollTo().assertClockTime("18:00")
+        compose.onNodeWithTag("settings_time").performScrollTo().assertClockTime("10:59")
         compose.onNodeWithTag("settings_time_dialog").assertDoesNotExist()
         compose.openSettingsOffsets()
         compose.onNodeWithTag("settings_payment_3").assertIsOn()

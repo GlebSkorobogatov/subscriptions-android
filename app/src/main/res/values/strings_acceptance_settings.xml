@@ -9,10 +9,8 @@
     <string name="settings_notifications_denied_explanation">Напоминания о продлении подписок не будут приходить.</string>
     <string name="settings_notifications_allow">Разрешить уведомления</string>
     <string name="settings_time_cancel">Отмена</string>
-    <string name="settings_time_hour_tens">десятки часов</string>
-    <string name="settings_time_hour_units">единицы часов</string>
-    <string name="settings_time_minute_tens">десятки минут</string>
-    <string name="settings_time_minute_units">единицы минут</string>
-    <string name="settings_time_increase">Увеличить %1$s</string>
-    <string name="settings_time_decrease">Уменьшить %1$s</string>
+    <string name="settings_time_hours">Часы</string>
+    <string name="settings_time_minutes">Минуты</string>
+    <string name="settings_time_increase">Увеличить</string>
+    <string name="settings_time_decrease">Уменьшить</string>
 </resources>
