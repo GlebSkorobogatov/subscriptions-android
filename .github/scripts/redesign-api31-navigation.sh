@@ -20,6 +20,11 @@ classes="$notification_package.DetailsOperationNavigationUiTest,$notification_pa
 classes+=",$notification_package.NotificationNavigationUiTest#coldActivityIntentOpensCorrectUuidAndBackReturnsHome"
 classes+=",$notification_package.NotificationNavigationUiTest#actualImmutablePendingIntentStartsColdActivityAndBackWorks"
 classes+=",$app_id.ui.settings.SettingsReminderTimeUiTest,$app_id.ui.review.R4bGalleryUiTest"
+classes+=",$app_id.ui.ArchiveSettingsUiTest#defaultTimeCanBeChangedAndPersistsAcrossActivityRecreation"
+classes+=",$app_id.ui.SubscriptionsUiTest#cleanLaunchAndFirstAddNavigateToRealEditor"
+classes+=",$app_id.ui.design.RootChromeUiTest#disabledAnimationsAndZeroScaleHideOnTheNextFrameWhileEnabledMotionStaysVisible"
+classes+=",$app_id.ui.design.RootChromeUiTest#rowPlacesPriceRightOfNameAndProgressAcrossTheCardContent"
+classes+=",$app_id.ui.review.R5aGalleryUiTest#captureEditorStates"
 ./gradlew :app:connectedDebugAndroidTest --no-daemon --max-workers=2 --console=plain \
   "-Pandroid.testInstrumentationRunnerArguments.class=$classes" \
   -Pandroid.testInstrumentationRunnerArguments.timeout_msec=90000 |& tee "$report_dir/gradle.log"

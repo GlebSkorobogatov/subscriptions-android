@@ -1,6 +1,8 @@
 package com.glebskorobogatov.subscriptiontracker.ui.review
 
 import android.content.res.Configuration
+import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -10,9 +12,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.data.catalog.OfflineIconCatalog
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
@@ -27,9 +31,14 @@ import org.junit.Test
 
 /** Emulator pixels of the editor redesign. Fixtures are synthetic and are not committed. */
 class R5aGalleryUiTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun captureEditorStates() {
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.enableEdgeToEdge()
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                .hide(WindowInsetsCompat.Type.ime())
+        }
         data class Frame(val variant: String, val theme: Theme, val width: Int, val height: Int, val font: Float,
             val night: Boolean, val editing: Boolean, val state: EditorState, val action: String = "")
         val filled = DetailsEditorPreviewData.editor
@@ -96,7 +105,11 @@ class R5aGalleryUiTest {
             }
             compose.waitForIdle()
             when (frame.variant) {
-                "create-empty" -> compose.onNodeWithText("Добавление подписки").assertIsDisplayed()
+                "create-empty" -> {
+                    val title = compose.onNodeWithText("Добавление подписки")
+                    compose.waitUntil(5_000) { title.isDisplayed() }
+                    title.assertIsDisplayed()
+                }
                 "custom", "landscape" -> {
                     compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsSelected()
                     compose.onNodeWithTag("field_count").performScrollTo().assertTextContains("6")

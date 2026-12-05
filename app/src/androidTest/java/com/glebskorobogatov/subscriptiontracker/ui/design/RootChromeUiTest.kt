@@ -119,10 +119,9 @@ class RootChromeUiTest {
         compose.mainClock.autoAdvance = true
         shell("settings put global animator_duration_scale 0")
         compose.waitUntil(5_000) { resolvedDuration.get() == 0 }
-        compose.mainClock.autoAdvance = false
-        compose.runOnUiThread { forced = true }
-        compose.mainClock.advanceTimeByFrame()
+        compose.runOnIdle { forced = true }
         compose.onNodeWithTag("bottom_navigation").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
         compose.runOnUiThread { forced = false }
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
@@ -183,16 +182,18 @@ class RootChromeUiTest {
         val island = compose.onNodeWithTag("bottom_navigation").fetchSemanticsNode().boundsInRoot
         assertTrue(last.bottom <= island.top)
     }
-    @Test fun rowPlacesPriceRightOfNameAndProgressUnderEntireTextPart() {
+    @Test fun rowPlacesPriceRightOfNameAndProgressAcrossTheCardContent() {
         val row = rows.first()
         compose.setContent { TrackerTheme { Box(Modifier.requiredWidth(390.dp)) { SubscriptionsScreen(SubscriptionsPreviewData.content(listOf(row),emptyList()),{},{},{}) } } }
         val name = compose.onNodeWithTag("subscription_name_${row.id}",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val price = compose.onNodeWithTag("subscription_price_${row.id}",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val text = compose.onNodeWithTag("subscription_text_${row.id}",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val logo = compose.onNodeWithTag("subscription_icon_${row.id}",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val date = compose.onNodeWithTag("subscription_date_${row.id}",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val progress = compose.onNodeWithTag("subscription_progress_track_${row.id}",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         assertTrue(price.left >= name.right)
-        assertEquals(text.left,progress.left,1f); assertEquals(text.right,progress.right,1f)
-        assertTrue(progress.top >= price.bottom)
+        assertEquals(logo.left, progress.left, 1f)
+        assertEquals(price.right, progress.right, 1f)
+        assertTrue(progress.top >= maxOf(logo.bottom, date.bottom, price.bottom))
     }
     @Test fun emptyAndShortScreensKeepPanelsVisible() {
         var state by mutableStateOf<SubscriptionsUiState>(SubscriptionsUiState.Empty())
