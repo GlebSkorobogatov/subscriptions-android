@@ -286,7 +286,8 @@ internal fun ReminderTimeDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    TrackerTextButton(cancel, dismiss, Modifier.testTag("settings_time_cancel"), enabled = !saving)
+                    TrackerTextButton(cancel, dismiss,
+                        Modifier.align(Alignment.CenterVertically).testTag("settings_time_cancel"), enabled = !saving)
                     TrackerPrimaryButton(
                         text = if (error == null) done else retry,
                         onClick = {
@@ -303,9 +304,10 @@ internal fun ReminderTimeDialog(
                                 }
                             }
                         },
-                        modifier = Modifier.testTag("settings_time_confirm"),
+                        modifier = Modifier.align(Alignment.CenterVertically).testTag("settings_time_confirm"),
                         enabled = !waitingForIdle && (enabled || error != null),
                         loading = saving,
+                        compact = true,
                     )
                 }
             }

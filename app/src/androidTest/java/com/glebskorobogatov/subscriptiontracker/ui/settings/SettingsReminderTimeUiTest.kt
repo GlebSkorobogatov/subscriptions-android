@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,6 +26,8 @@ import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.data.settings.Settings
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
 import com.glebskorobogatov.subscriptiontracker.ui.assertClockTime
+import com.glebskorobogatov.subscriptiontracker.ui.design.DarkTrackerColors
+import com.glebskorobogatov.subscriptiontracker.ui.design.LightTrackerColors
 import com.glebskorobogatov.subscriptiontracker.ui.design.ProvideTrackerMotion
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme
 import com.glebskorobogatov.subscriptiontracker.ui.performWheelAction
@@ -231,6 +234,27 @@ class SettingsReminderTimeUiTest {
         card().assertClockTime("09:01")
     }
 
+    @Test fun compactConfirmKeepsFullTouchAreaAndSharesTheCancelAxisInBothThemes() {
+        val dark = mutableStateOf(false)
+        val fixture = showSettings(LocalTime.of(9, 0), dark = { dark.value })
+        for (isDark in listOf(false, true)) {
+            compose.runOnIdle { dark.value = isDark }
+            open("09:00")
+            val confirm = assertAlignedActions()
+            val bitmap = confirm.captureToImage().asAndroidBitmap()
+            val background = (if (isDark) DarkTrackerColors else LightTrackerColors).primaryButtonBg.toArgb()
+            val coloredRows = (0 until bitmap.height).count { y ->
+                (bitmap.width / 4 until bitmap.width * 3 / 4).any { x -> bitmap.getPixel(x, y) == background }
+            }
+            val density = compose.density.density
+            assertTrue("The capsule should measure 36–40 dp, got ${coloredRows / density}",
+                coloredRows.toFloat() in (36f * density - 1f)..(40f * density + 1f))
+            confirm.performTouchInput { click(Offset(center.x, 1f)) }
+            compose.onNodeWithTag("settings_time_dialog").assertDoesNotExist()
+        }
+        compose.runOnIdle { assertEquals(listOf(LocalTime.of(9, 0), LocalTime.of(9, 0)), fixture.writes) }
+    }
+
     @Test fun largeFontInBothThemesKeepsWheelActionsAndButtonsAccessible() = withMaxFont {
         val dark = mutableStateOf(false)
         showSettings(LocalTime.of(23, 59), dark = { dark.value })
@@ -251,10 +275,8 @@ class SettingsReminderTimeUiTest {
             wheel("minutes").performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> assertTrue(scroll(0f, 48f)) }
             assertCentered("minutes", "59")
             assertCentered("hours", "00")
-            compose.onNodeWithTag("settings_time_confirm").assertIsDisplayed().assertHasClickAction()
-                .assertHeightIsAtLeast(48.dp)
-            compose.onNodeWithTag("settings_time_cancel").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-                .performClick()
+            assertAlignedActions()
+            compose.onNodeWithTag("settings_time_cancel").performClick()
         }
     }
 
@@ -375,6 +397,17 @@ class SettingsReminderTimeUiTest {
     }
 
     private fun card() = compose.onNodeWithTag("settings_time")
+
+    private fun assertAlignedActions(): SemanticsNodeInteraction {
+        val confirm = compose.onNodeWithTag("settings_time_confirm").assertIsDisplayed().assertHasClickAction()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        val cancel = compose.onNodeWithTag("settings_time_cancel").assertIsDisplayed().assertHasClickAction()
+            .assertHeightIsAtLeast(48.dp)
+        val confirmCenter = confirm.fetchSemanticsNode().boundsInWindow.center.y
+        val cancelCenter = cancel.fetchSemanticsNode().boundsInWindow.center.y
+        assertTrue("The action buttons should share a horizontal center line", abs(confirmCenter - cancelCenter) <= 1f)
+        return confirm
+    }
     private fun wheel(column: String) = compose.onNodeWithTag("settings_time_$column")
     private fun wheelValue(column: String) = wheel(column).fetchSemanticsNode().config[SemanticsProperties.StateDescription]
     private fun itemCenter(column: String, value: String) =

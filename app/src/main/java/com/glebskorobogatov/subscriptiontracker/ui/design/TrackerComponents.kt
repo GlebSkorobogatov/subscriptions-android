@@ -25,9 +25,11 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 fun TrackerPrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-    loading: Boolean = false) {
+    loading: Boolean = false, compact: Boolean = false) {
     val pending = stringResource(R.string.tracker_loading)
-    Button(onClick, modifier.heightIn(min = TrackerDimensions.buttonHeight).semantics {
+    // The compact variant uses the Material button's visual size and its separate touch target.
+    val size = if (compact) modifier else modifier.heightIn(min = TrackerDimensions.buttonHeight)
+    Button(onClick, size.semantics {
         if(loading) stateDescription = pending
     }, enabled = enabled && !loading, colors = trackerButtonColors(),shape = TrackerShapes.capsule) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp),verticalAlignment = Alignment.CenterVertically) {
