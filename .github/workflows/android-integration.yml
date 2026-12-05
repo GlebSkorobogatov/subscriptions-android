@@ -87,8 +87,10 @@ jobs:
           sdkmanager --version
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
       - name: JVM regression tests
+        id: jvm_regression
+        shell: bash
         run: |
-          ./gradlew :app:testDebugUnitTest --no-daemon --max-workers=2 --console=plain
+          ./gradlew :app:testDebugUnitTest --no-daemon --max-workers=2 --console=plain --info --stacktrace 2>&1 | tee "$RUNNER_TEMP/subscriptions-jvm.log"
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           reports = [ET.parse(p).getroot() for p in pathlib.Path('app/build/test-results/testDebugUnitTest').glob('TEST-*.xml')]
@@ -97,6 +99,22 @@ jobs:
           print('JVM XML summary:', counts)
           assert counts['tests'] > 0 and counts['failures'] == counts['errors'] == counts['skipped'] == 0
           PY
+      - name: Diagnose unavailable KSP plugin
+        if: failure() && steps.jvm_regression.outcome == 'failure' && github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        run: |
+          if ! grep -Fq "Plugin [id: 'com.google.devtools.ksp'" "$RUNNER_TEMP/subscriptions-jvm.log"; then
+            exit 0
+          fi
+          ksp_version=$(sed -n 's/^ksp = "\([0-9.\-]*\)"$/\1/p' gradle/libs.versions.toml)
+          test -n "$ksp_version"
+          for registry in https://repo.maven.apache.org/maven2 https://repo1.maven.org/maven2 https://plugins.gradle.org/m2; do
+            for module in com.google.devtools.ksp.gradle.plugin symbol-processing-gradle-plugin; do
+              url="$registry/com/google/devtools/ksp/$module/$ksp_version/$module-$ksp_version.pom"
+              printf '%s ' "$url"
+              curl --location --silent --show-error --max-time 15 --output /dev/null --write-out '%{http_code}\n' "$url" || true
+            done
+          done
       - name: Debug build, Android test compilation and lint
         run: ./gradlew :app:assembleDebug :app:compileDebugAndroidTestKotlin :app:lintDebug --no-daemon --max-workers=2 --console=plain
       - name: Build isolated redesign APK
