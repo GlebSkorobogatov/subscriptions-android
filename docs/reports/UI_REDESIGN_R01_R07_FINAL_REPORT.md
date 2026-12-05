@@ -24,7 +24,17 @@
 
 ### Результаты сборки и проверок ad5b92b
 
-Локально выполнены `testDebugUnitTest`, `assembleDebug`, `assembleDebugAndroidTest`, `lintDebug`. JVM 444 PASS, 0 FAIL и 0 SKIP. Lint 0 ошибок, 20 предупреждений. В CI №47526463622 прошли JVM, компиляция, Lint и сборка APK. Целевой API 31 зафиксировал 26 PASS и 2 FAIL из 28, 0 SKIP и 0 NOT RUN. API 33 зафиксировал 60 PASS и 2 FAIL из 62, 0 SKIP и 0 NOT RUN. Полный API 31 выполняется. API 35 остановился до 8 системных сценариев из-за разрешения KSP. [GitHub Actions](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47526463622)
+Локально выполнены `testDebugUnitTest`, `assembleDebug`, `assembleDebugAndroidTest`, `lintDebug`. JVM 444 PASS, 0 FAIL и 0 SKIP. Lint 0 ошибок, 20 предупреждений. В CI №47526463622 прошли JVM, компиляция, Lint и сборка APK. [GitHub Actions](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47526463622)
+
+| Набор на ad5b92b | PASS | FAIL | SKIP | NOT RUN |
+|---|---:|---:|---:|---:|
+| JVM | 444 | 0 | 0 | 0 |
+| API 31, полный | 511 | 6 | 0 | 0 |
+| API 31, целевой | 26 | 2 | 0 | 0 |
+| API 33, уведомления | 60 | 2 | 0 | 0 |
+| API 35, внешние сценарии | 0 | 0 | 0 | 8 |
+
+Полный API 31 прошёл участок, который ранее останавливался в `startActivitySync`. Из шести ошибок одна повторила устаревший селектор D-17, другая воспроизвела сбой действия доступности в `ArchiveSettingsUiTest`. Две относятся к видимости заголовка «Добавление подписки» и две к `RootChromeUiTest` по навигации и геометрии карточки. Тест крупного шрифта с действием доступности прошёл в полном API 31. Программный API 31 в Cloud отдельно показал ANR Android SystemUI и перезапуск системного процесса, включая сбой установки с `Broken pipe`. Это наблюдалось до запуска APK 0.3. [Полный API 31 и галерея](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47526463622/artifacts/15935707843)
 
 Оба холодных входа по уведомлению и все семь тестов гонок локатора в целевой группе API 31 прошли. D-17 упал на устаревшем селекторе «Отмена» при действующей кнопке «Назад». Второй сбой сопровождался `SnapshotStateObserver` при тестовом вызове действия доступности вне главного потока. Тест теперь отправляет действие тем же путём главного потока, который использует Android. API 33 выполнил 24 навигационных, 21 проверку публикации и 15 системных проверок. Два теста разрешений завершились на защитном предусловии изолированного пакета. CI теперь собирает permission fixture под `.f04test`. [Целевой API 31](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47526463622/artifacts/15935801094) · [API 33](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47526463622/artifacts/15936125324)
 
