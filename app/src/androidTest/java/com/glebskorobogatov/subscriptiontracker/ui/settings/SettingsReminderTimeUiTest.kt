@@ -249,7 +249,10 @@ class SettingsReminderTimeUiTest {
             val density = compose.density.density
             assertTrue("The capsule should measure 36–40 dp, got ${coloredRows / density}",
                 coloredRows.toFloat() in (36f * density - 1f)..(40f * density + 1f))
-            confirm.performTouchInput { click(Offset(center.x, 1f)) }
+            val node = confirm.fetchSemanticsNode()
+            val touchPadding = node.boundsInRoot.top - node.touchBoundsInRoot.top
+            assertTrue("The touch target should extend beyond the capsule", touchPadding > 1f)
+            confirm.performTouchInput { click(Offset(center.x, -touchPadding / 2)) }
             compose.onNodeWithTag("settings_time_dialog").assertDoesNotExist()
         }
         compose.runOnIdle { assertEquals(listOf(LocalTime.of(9, 0), LocalTime.of(9, 0)), fixture.writes) }
@@ -400,12 +403,16 @@ class SettingsReminderTimeUiTest {
 
     private fun assertAlignedActions(): SemanticsNodeInteraction {
         val confirm = compose.onNodeWithTag("settings_time_confirm").assertIsDisplayed().assertHasClickAction()
-            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
         val cancel = compose.onNodeWithTag("settings_time_cancel").assertIsDisplayed().assertHasClickAction()
-            .assertHeightIsAtLeast(48.dp)
-        val confirmCenter = confirm.fetchSemanticsNode().boundsInWindow.center.y
-        val cancelCenter = cancel.fetchSemanticsNode().boundsInWindow.center.y
-        assertTrue("The action buttons should share a horizontal center line", abs(confirmCenter - cancelCenter) <= 1f)
+        val confirmNode = confirm.fetchSemanticsNode()
+        val cancelNode = cancel.fetchSemanticsNode()
+        val minimum = 48f * compose.density.density - 0.5f // Pixel rounding in the native window.
+        for (root in listOf(confirmNode, cancelNode)) {
+            val touch = root.touchBoundsInRoot
+            assertTrue("Both action touch targets must be at least 48 dp", touch.width >= minimum && touch.height >= minimum)
+        }
+        assertTrue("The action buttons should share a horizontal center line",
+            abs(confirmNode.boundsInWindow.center.y - cancelNode.boundsInWindow.center.y) <= 1f)
         return confirm
     }
     private fun wheel(column: String) = compose.onNodeWithTag("settings_time_$column")

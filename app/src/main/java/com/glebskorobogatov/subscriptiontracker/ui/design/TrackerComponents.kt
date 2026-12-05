@@ -29,9 +29,10 @@ fun TrackerPrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier =
     val pending = stringResource(R.string.tracker_loading)
     // The compact variant uses the Material button's visual size and its separate touch target.
     val size = if (compact) modifier else modifier.heightIn(min = TrackerDimensions.buttonHeight)
+    val padding = if (compact) PaddingValues(horizontal = 16.dp, vertical = 8.dp) else ButtonDefaults.ContentPadding
     Button(onClick, size.semantics {
         if(loading) stateDescription = pending
-    }, enabled = enabled && !loading, colors = trackerButtonColors(),shape = TrackerShapes.capsule) {
+    }, enabled = enabled && !loading, colors = trackerButtonColors(),shape = TrackerShapes.capsule, contentPadding = padding) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp),verticalAlignment = Alignment.CenterVertically) {
             if(loading) CircularProgressIndicator(Modifier.size(20.dp),color = TrackerDesign.colors.textSecondary,strokeWidth = 2.dp)
             Text(text)
