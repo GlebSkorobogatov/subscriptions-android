@@ -97,6 +97,10 @@ def fixture():
     assert PACKAGE.endswith('.f04test')
     shell('pm', 'clear', PACKAGE)
     shell('pm', 'grant', PACKAGE, 'android.permission.POST_NOTIFICATIONS')
+    return prepare_fixture()
+
+
+def prepare_fixture():
     start()
     until('Main screen loaded', ui_xml, home_xml)
     until('Startup reconciliation completed', probe,
@@ -108,6 +112,77 @@ def fixture():
     assert_fixture_delivery(state, state, 'PENDING')
     assert not state['notifications'] and state['currentTarget'] == state['fixture']['target'], state
     return state
+
+
+def isolated_build(apk, tools):
+    badging = subprocess.check_output([str(tools / 'aapt'), 'dump', 'badging', str(apk)], text=True)
+    package = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging, re.M)
+    assert package and package[1] == PACKAGE, f'Refusing non-isolated APK: {apk}'
+    return int(package[2]), package[3]
+
+
+def certificate_sha256(apk, tools):
+    details = subprocess.check_output([str(tools / 'apksigner'), 'verify', '--print-certs', str(apk)], text=True)
+    digests = re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$', details, re.M)
+    assert len(digests) == 1, details
+    return digests[0]
+
+
+def installed_build():
+    info = shell('dumpsys', 'package', PACKAGE)
+    version = re.search(r'^\s*versionCode=(\d+)\b', info, re.M)
+    if not version:
+        return None
+    name = re.search(r'^\s*versionName=(.+)$', info, re.M)
+    first_install = re.search(r'^\s*firstInstallTime=(.+)$', info, re.M)
+    assert name and first_install, info
+    return {'version_code': int(version[1]), 'version_name': name[1].strip(), 'first_install_time': first_install[1].strip()}
+
+
+def settings_sha256(generation):
+    assert re.fullmatch(r'[0-9a-f-]{36}', generation), generation
+    path = f'files/datastore/settings-{generation}.preferences_pb'
+    output = shell('run-as', PACKAGE, 'sha256sum', path)
+    digest, _, _ = output.partition(' ')
+    assert re.fullmatch(r'[0-9a-f]{64}', digest), output
+    return digest
+
+
+def package_upgrade(previous, candidate, tools):
+    assert isolated_build(previous, tools) == (2, '0.2-f04-test')
+    assert isolated_build(candidate, tools) == (3, '0.3-f04-test')
+    previous_cert = certificate_sha256(previous, tools)
+    candidate_cert = certificate_sha256(candidate, tools)
+    assert previous_cert == candidate_cert, (previous_cert, candidate_cert)
+    assert installed_build() is None, 'Upgrade requires a fresh emulator with no installed test package'
+
+    assert adb('install', '-t', str(previous)).splitlines()[-1] == 'Success'
+    before_install = installed_build()
+    assert before_install and before_install['version_code'] == 2 and before_install['version_name'] == '0.2-f04-test', before_install
+    before = prepare_fixture()
+    generation = before['fixture']['generation']
+    before_settings = settings_sha256(generation)
+    (REPORT / 'upgrade-before.json').write_text(json.dumps({
+        'installed': before_install, 'fixture': before['fixture'], 'settings_sha256': before_settings,
+        'certificate_sha256': previous_cert,
+    }, indent=2), encoding='utf-8')
+
+    assert adb('install', '-r', '-t', str(candidate)).splitlines()[-1] == 'Success'
+    after_install = installed_build()
+    assert after_install and after_install['version_code'] == 3 and after_install['version_name'] == '0.3-f04-test', after_install
+    assert after_install['first_install_time'] == before_install['first_install_time'], (before_install, after_install)
+    start()
+    xml = until('Saved subscription is shown by the upgraded app', ui_xml, lambda value: any(
+        node.get('package') == PACKAGE and 'F04 Test Service' in (node.get('text', '') + node.get('content-desc', ''))
+        for node in ET.fromstring(value).iter('node')))
+    (REPORT / 'upgrade-subscription.xml').write_text(xml, encoding='utf-8')
+    (REPORT / 'upgrade-subscription.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
+    after = probe()
+    assert after['fixture'] == before['fixture'], (before, after)
+    assert after['currentTarget'] == before['currentTarget'] and after['time'] == before['time'], (before, after)
+    assert settings_sha256(generation) == before_settings, 'Persisted reminder preferences changed during upgrade'
+    return {'from': before_install, 'to': after_install, 'certificate_sha256': candidate_cert,
+            'fixture': after['fixture'], 'settings_sha256': before_settings, 'subscription_visible': True}
 
 
 def recover(before, kick=True):
@@ -150,7 +225,7 @@ def kill_cached():
 
 
 def cold_launcher():
-    # This is the isolated app's first install in the CI job. The launcher path owns its process.
+    # The launcher path owns the process in both palettes after the install or upgrade.
     initial = shell('cmd', 'uimode', 'night').split(':', 1)[-1].strip()
     assert initial in ('auto', 'yes', 'no', 'custom_schedule', 'custom_bedtime'), initial
     launches = []
@@ -358,33 +433,42 @@ def wall_clock_receiver():
                 shell('settings', 'put', 'global', key, value, check=False)
 
 
+def record_scenario(name, test):
+    try:
+        result = {'scenario': name, 'status': 'PASS', 'evidence': test()}
+    except NotRun as error:
+        result = {'scenario': name, 'status': 'NOT RUN', 'reason': str(error)}
+    except Exception as error:
+        result = {'scenario': name, 'status': 'FAIL', 'error': str(error)}
+        try:
+            platform = adb('logcat', '-d', '-t', '300', '-s', 'ActivityManager', 'BroadcastQueue', 'AndroidRuntime', 'ReminderWorker')
+            (REPORT / f'{name}-logcat.txt').write_text(platform, encoding='utf-8')
+            (REPORT / f'{name}-anrs.txt').write_text(shell('logcat', '-b', 'events', '-d', '-s', 'am_anr'), encoding='utf-8')
+            print('SYSTEM_DIAGNOSTICS ' + name + '\n' + '\n'.join(platform.splitlines()[-35:]), flush=True)
+        except Exception as diagnostic_error:
+            result['diagnostic_error'] = str(diagnostic_error)
+    RESULTS.append(result)
+    print(json.dumps(result, ensure_ascii=False), flush=True)
+    (REPORT / 'results.json').write_text(json.dumps(RESULTS, ensure_ascii=False, indent=2), encoding='utf-8')
+
+
 def main():
     assert shell('getprop', 'ro.kernel.qemu') == '1', 'Refusing to run on a physical device'
     assert PACKAGE == 'com.glebskorobogatov.subscriptiontracker.f04test'
-    apk = 'app/build/outputs/apk/debug/app-debug.apk'
+    apk = Path('app/build/outputs/apk/debug/app-debug.apk')
     sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
     assert sdk, 'Missing Android SDK for APK identity check'
-    badging = subprocess.check_output([str(Path(sdk)/'build-tools/35.0.0/aapt'), 'dump', 'badging', apk], text=True)
-    assert re.search(r"^package: name='" + re.escape(PACKAGE) + r"'", badging), 'Refusing non-isolated APK'
-    adb('install', '-r', '-t', apk)
+    tools = Path(sdk) / 'build-tools/35.0.0'
+    isolated_build(apk, tools)
+    upgraded = False
+    if previous := os.environ.get('F04_UPGRADE_BASELINE_APK'):
+        record_scenario('package_upgrade', lambda: package_upgrade(Path(previous), apk, tools))
+        upgraded = RESULTS[-1]['status'] == 'PASS'
+    if not upgraded:
+        adb('install', '-r', '-t', str(apk))
     for name, test in [('cold_launcher', cold_launcher), ('finished_activity', activity_finished), ('process_and_cold_intent', process_restart),
                        ('real_reboot', reboot), ('force_stop_resume', force_stop), ('doze_recovery', doze), ('timezone_receiver', timezone_receiver), ('wall_clock_receiver', wall_clock_receiver)]:
-        try:
-            result = {'scenario': name, 'status': 'PASS', 'evidence': test()}
-        except NotRun as error:
-            result = {'scenario': name, 'status': 'NOT RUN', 'reason': str(error)}
-        except Exception as error:
-            result = {'scenario': name, 'status': 'FAIL', 'error': str(error)}
-            try:
-                platform = adb('logcat', '-d', '-t', '300', '-s', 'ActivityManager', 'BroadcastQueue', 'AndroidRuntime', 'ReminderWorker')
-                (REPORT / f'{name}-logcat.txt').write_text(platform, encoding='utf-8')
-                (REPORT / f'{name}-anrs.txt').write_text(shell('logcat', '-b', 'events', '-d', '-s', 'am_anr'), encoding='utf-8')
-                print('SYSTEM_DIAGNOSTICS ' + name + '\n' + '\n'.join(platform.splitlines()[-35:]), flush=True)
-            except Exception as diagnostic_error:
-                result['diagnostic_error'] = str(diagnostic_error)
-        RESULTS.append(result)
-        print(json.dumps(result, ensure_ascii=False), flush=True)
-        (REPORT / 'results.json').write_text(json.dumps(RESULTS, ensure_ascii=False, indent=2), encoding='utf-8')
+        record_scenario(name, test)
     assert all(r['status'] in ('PASS', 'NOT RUN') for r in RESULTS), 'System scenarios failed; inspect results.json'
 
 

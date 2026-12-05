@@ -275,6 +275,7 @@ jobs:
     timeout-minutes: 30
     env:
       GRADLE_OPTS: -Dorg.gradle.daemon=false
+      F04_UPGRADE_BASELINE_APK: ${{ github.event.pull_request.number == 18 && github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository && 'ci-f04-upgrade-baseline/app/build/outputs/apk/debug/app-debug.apk' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -304,6 +305,17 @@ jobs:
           sdkmanager --version
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
       - name: Build isolated F-04 test app
+        run: ./gradlew :app:assembleDebug -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
+      - name: Check out the previous isolated F-04 build
+        if: env.F04_UPGRADE_BASELINE_APK != ''
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 50ddadaf3bff54162d8a6f2c6583f74c04080d78
+          path: ci-f04-upgrade-baseline
+          persist-credentials: false
+      - name: Build previous F-04 APK with the runner's debug key
+        if: env.F04_UPGRADE_BASELINE_APK != ''
+        working-directory: ci-f04-upgrade-baseline
         run: ./gradlew :app:assembleDebug -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
       - name: Free unused toolchains after API 35 APK build
         shell: bash
