@@ -136,14 +136,14 @@ private fun SubscriptionCardContent(model: SubscriptionCardModel, date: String, 
 }
 
 @Composable private fun subscriptionCardDate(model: SubscriptionCardModel): String {
-    val date = model.eventDate?.format(ShortDate)
+    val date = model.eventDate
     val days = model.remainingDays
     return when {
         date == null -> stringResource(if (model.status == SubscriptionState.CANCELLED) R.string.access_unknown else R.string.event_unknown)
-        model.status == SubscriptionState.CANCELLED -> stringResource(R.string.access_until, date)
+        model.status == SubscriptionState.CANCELLED -> stringResource(R.string.access_until, date.format(ShortDate))
         days == 0L -> stringResource(R.string.event_today)
-        days != null && days > 0L -> stringResource(R.string.home_date_days, date, days)
-        else -> date
+        days != null && days > 0L -> stringResource(R.string.home_date_days, date.format(ShortDate), days)
+        else -> date.format(ShortDate)
     }
 }
 
