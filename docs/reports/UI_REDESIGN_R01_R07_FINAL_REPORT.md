@@ -22,6 +22,23 @@
 
 Сверены публичные тестовые сборки `0.1-f04-test` и две сборки `0.2-f04-test`. Отпечатки сертификатов SHA-256 `32742c0c7aee09ba6ac5d1d9285d94b2b20743522b39641d3d3c5228657d122d`, `bdcffc8f920d0466bfbfdcae97b685de4fc7fce71666d1b83ad24e3cd891ce2c` и `86d7e6bc5d9584de9f1500471750c27be7a06577a22cffe0618cf8f7dde5a055`. Обновление установленного публичного пакета требует совпадения ключа. P1 — результат холодного запуска и полной регрессии открыт. P2 — обновление старого APK с сохранением данных требует его ключа, проверка физического TalkBack, максимального шрифта и доставки One UI открыта. P3 — визуальные тайминги и замеры кадров требуют фактической записи. [Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18)
 
+### Результаты сборки и проверок ad5b92b
+
+Локально выполнены `testDebugUnitTest`, `assembleDebug`, `assembleDebugAndroidTest`, `lintDebug`. JVM 444 PASS, 0 FAIL и 0 SKIP. Lint 0 ошибок, 20 предупреждений. В CI №47526463622 прошли JVM, компиляция, Lint и сборка APK. Целевой API 31 зафиксировал 26 PASS и 2 FAIL из 28, 0 SKIP и 0 NOT RUN. API 33 зафиксировал 60 PASS и 2 FAIL из 62, 0 SKIP и 0 NOT RUN. Полный API 31 выполняется. API 35 остановился до 8 системных сценариев из-за разрешения KSP. [GitHub Actions](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47526463622)
+
+Оба холодных входа по уведомлению и все семь тестов гонок локатора в целевой группе API 31 прошли. D-17 упал на устаревшем селекторе «Отмена» при действующей кнопке «Назад». Второй сбой сопровождался `SnapshotStateObserver` при тестовом вызове действия доступности вне главного потока. Тест теперь отправляет действие тем же путём главного потока, который использует Android. API 33 выполнил 24 навигационных, 21 проверку публикации и 15 системных проверок. Два теста разрешений завершились на защитном предусловии изолированного пакета. CI теперь собирает permission fixture под `.f04test`. [Целевой API 31](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47526463622/artifacts/15935801094) · [API 33](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47526463622/artifacts/15936125324)
+
+Сохранены PNG карточки и диалога в обеих темах. Галерея предыдущего прогона меняла ширину и масштаб основной композиции. Android создавал отдельное окно диалога с фактической конфигурацией устройства. Поэтому кадры этой галереи доказывают стандартный размер нативного диалога. Для нативного максимального шрифта и ландшафта добавлены кадры отдельных инструментальных тестов, меняющих реальные системные параметры гостя. [Галерея](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47526463622/artifacts/15935801094)
+
+| Поле | GitHub APK | APK с локальной тестовой подписью |
+|---|---|---|
+| Версия и пакет | `0.3-f04-test` / `3`, `com.glebskorobogatov.subscriptiontracker.f04test` | Те же |
+| HEAD PR и SHA сборки | `ad5b92b8840ddd94ef53a1cfdc42226ff7234bb0`, `d98f54bb0305dc2368d0a212bc396707cef6951e` | Тот же код, сверено содержимое всех 186 записей APK |
+| SHA-256 APK | `0cd61e80d8850dbe42f2ed42e2fb6a9e14dd6298826b74d63fa81a05c1a1ead7` | `095f1a2e9b48fc387507845640fc1e8f39101dc6c3c2623ad967564612fee17a` |
+| Сертификат SHA-256 | `be31fa5506afdd351f0778f48995588618289b6d7b1eb77a76b843c747069866` | `84571c973f0b5c49ea02fa7642c4d0b1d5aa5c751f54b2f9f9f63deac407e093` |
+| Подпись | Android Debug, RSA 2048, APK v2 | Android Debug, RSA 2048, APK v2. Совпадает с прежней локальной сборкой `50ddada` |
+| Артефакт | [APK и SHA256SUMS](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47526463622/artifacts/15935323073) | `subscriptions-0.3-f04-test-ad5b92b.apk` приложена отдельно |
+
 ## Контрольная точка доработок по ручной приёмке
 
 Ручная проверка `23deb0ff548794de01187c15a4127ca887ff2593` на Galaxy A55 дала 39 PASS, 1 FAIL (№40), 4 N/A (№20, 21, 22, 48) и 6 отложенных проверок (№17, 25, 41, 43, 46, 47). Закрытие пунктов зависит от результатов повторной приёмки. D-12 отозвано владельцем. [Реестр D-01–D-25](UI_REDESIGN_R01_R07_ACCEPTANCE_CHANGES.md) · [Чек-лист повторной приёмки](UI_REDESIGN_R01_R07_MANUAL_ACCEPTANCE.md) · [Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18)
