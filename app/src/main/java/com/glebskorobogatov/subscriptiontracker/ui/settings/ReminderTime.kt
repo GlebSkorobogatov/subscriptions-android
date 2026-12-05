@@ -72,6 +72,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -80,8 +81,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -196,9 +199,6 @@ internal fun ReminderTimeDialog(
     val canCommit by rememberUpdatedState(enabled)
     var confirmation by remember { mutableStateOf<Job?>(null) }
     val waitingForIdle = confirmation != null
-    LaunchedEffect(saving, error) {
-        if (saving || error != null) confirmation = null
-    }
 
     val dismiss: () -> Unit = {
         if (!saving) {
@@ -294,8 +294,12 @@ internal fun ReminderTimeDialog(
                                 onRetry()
                             } else if (confirmation == null && canCommit) {
                                 confirmation = scope.launch {
-                                    val selected = settledTime(hours, minutes)
-                                    if (canCommit) confirm(selected) else confirmation = null
+                                    try {
+                                        val selected = settledTime(hours, minutes)
+                                        if (canCommit) confirm(selected)
+                                    } finally {
+                                        confirmation = null
+                                    }
                                 }
                             }
                         },
@@ -435,6 +439,14 @@ private fun ReminderTimeWheel(
                 stateDescription = twoDigits(centered % values)
                 role = Role.ValuePicker
                 if (interactive && stepEnabled) {
+                    verticalScrollAxisRange = ScrollAxisRange({ centered.toFloat() }, { (wheelItemCount - 1).toFloat() })
+                    scrollBy { _, vertical ->
+                        when {
+                            vertical > 0f -> step(1)
+                            vertical < 0f -> step(-1)
+                            else -> false
+                        }
+                    }
                     customActions = listOf(
                         CustomAccessibilityAction(increase) { step(1) },
                         CustomAccessibilityAction(decrease) { step(-1) },

@@ -74,11 +74,13 @@ class SettingsViewModel(
             "dataset" to owner.activeDatasetId()?.toString().orEmpty()))
     }
     fun setAnimations(enabled: Boolean) = start(hashMapOf("kind" to "animations","value" to enabled.toString()))
-    fun setReminderTime(value: LocalTime) {
+    fun setReminderTime(value: LocalTime): Boolean {
         require(value.second == 0 && value.nano == 0)
-        if (state.value.data?.reminderLocalTime == value) return
+        if (state.value.phase != SettingsPhase.Content || state.value.pending) return false
+        if (state.value.data?.reminderLocalTime == value) return true
         start(hashMapOf("kind" to RENEWAL_TIME, "value" to value.minuteOfDay().toString(),
             "dataset" to owner.activeDatasetId()?.toString().orEmpty()))
+        return true
     }
     fun setOffset(day: Int,enabled: Boolean) {
         require(day in setOf(7,3,1,0))
@@ -98,15 +100,19 @@ class SettingsViewModel(
         mutable.value = state.value.copy(phase = SettingsPhase.Saving,error = null,pending = true, rankingPending = ranking)
         operation = owner.viewModelScope.launch {
             try {
-                owner.perform { use ->
+                val persistedTimeSettings = owner.perform { use ->
                     check(isCurrent(intent)) { "Preference belongs to a different dataset" }
                     use.updateSettings { current -> applySetting(current,intent) }
+                    // Finish the time edit with the committed value even when the reader's
+                    // previous emission is still on screen.
+                    if (intent["kind"] == RENEWAL_TIME) use.settings.first() else null
                 }
                 if (saved.get<HashMap<String,String>>("intent") != intent) return@launch
                 if (intent["kind"] == "theme") onThemePersisted(Theme.valueOf(intent.getValue("value")))
                 saved.remove<HashMap<String,String>>("intent")
                 mutable.value = state.value.copy(
                     phase = if (state.value.phase == SettingsPhase.Saving) SettingsPhase.Content else state.value.phase,
+                    data = persistedTimeSettings ?: state.value.data,
                     error = state.value.error, pending = false, rankingPending = false,
                 )
             } catch(e: CancellationException) { throw e }

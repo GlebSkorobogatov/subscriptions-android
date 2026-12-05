@@ -19,6 +19,7 @@ import com.glebskorobogatov.subscriptiontracker.ui.revealSettingsTouchTarget
 import com.glebskorobogatov.subscriptiontracker.ui.preview.SettingsDemo
 import com.glebskorobogatov.subscriptiontracker.ui.settings.SettingsPhase
 import com.glebskorobogatov.subscriptiontracker.ui.settings.SettingsUiState
+import java.time.LocalTime
 import kotlin.math.min
 import org.junit.Rule
 import org.junit.Test
@@ -32,6 +33,7 @@ class R4bGalleryUiTest {
             val scrollBottom: Boolean = false,val openTime: Boolean = false)
         val disabled = NotificationAccess(runtimeGranted = true,appEnabled = false,renewalsEnabled = true)
         val enabled = NotificationAccess(runtimeGranted = true,appEnabled = true,renewalsEnabled = true)
+        val savedTime = Settings(reminderLocalTime = LocalTime.of(23, 59))
         val frames = listOf(
             Frame("light",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.LIGHT)),390,844,1f,false),
             Frame("dark",Theme.DARK,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.DARK)),390,844,1f,true),
@@ -40,8 +42,11 @@ class R4bGalleryUiTest {
             Frame("animations-off",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.LIGHT,animationsEnabled = false)),390,844,1f,false),
             Frame("offsets",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.LIGHT)),390,844,1f,false,openOffsets = true),
             Frame("offsets-empty",Theme.DARK,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.DARK,renewalOffsets = emptySet())),390,844,1f,true,openOffsets = true),
-            Frame("time-editor",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.LIGHT)),390,844,1f,false,openTime = true),
-            Frame("time-editor-large-font",Theme.DARK,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.DARK)),320,720,2f,true,openTime = true),
+            Frame("time-editor",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,savedTime.copy(theme = Theme.LIGHT)),390,844,1f,false,openTime = true),
+            Frame("time-editor",Theme.DARK,SettingsUiState(SettingsPhase.Content,savedTime.copy(theme = Theme.DARK)),390,844,1f,true,openTime = true),
+            Frame("time-editor-large-font",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,savedTime.copy(theme = Theme.LIGHT)),320,720,2f,false,openTime = true),
+            Frame("time-editor-large-font",Theme.DARK,SettingsUiState(SettingsPhase.Content,savedTime.copy(theme = Theme.DARK)),320,720,2f,true,openTime = true),
+            Frame("time-editor-landscape",Theme.DARK,SettingsUiState(SettingsPhase.Content,savedTime.copy(theme = Theme.DARK)),844,390,1f,true,openTime = true),
             Frame("notifications-disabled",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.LIGHT)),390,844,1f,false,access = disabled),
             Frame("notifications-enabled",Theme.DARK,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.DARK)),390,844,1f,true,access = enabled),
             Frame("large-font",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.LIGHT)),320,720,2f,false),
@@ -74,7 +79,11 @@ class R4bGalleryUiTest {
             compose.runOnIdle { current.value = frame }
             compose.waitForIdle()
             if(frame.openOffsets) compose.openSettingsOffsets()
-            if(frame.openTime) compose.revealSettingsTouchTarget("settings_time").performTouchInput { click() }
+            if(frame.openTime) {
+                val card = compose.revealSettingsTouchTarget("settings_time")
+                artifacts.capture(compose, ReviewScene.Settings, frame.theme.name.lowercase(), frame.font, density, "card-${frame.variant}")
+                card.performTouchInput { click() }
+            }
             if(frame.scrollBottom) compose.onNodeWithText("Локальный трекер подписок. Без аккаунта, банковских подключений и синхронизации с сервером.").performScrollTo()
             if(frame.variant == "animations-off") compose.onNodeWithText("Выключены").assertIsDisplayed()
             if(frame.variant == "notifications-disabled") compose.onNodeWithText("Запрещены").performScrollTo().assertIsDisplayed()

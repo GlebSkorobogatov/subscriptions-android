@@ -186,6 +186,22 @@ class SettingsReminderTimeUiTest {
         card().assertClockTime("09:01")
     }
 
+    @Test fun rejectedSaveKeepsTheDraftEditableAndAllowsAnotherConfirmation() {
+        val fixture = showSettings(LocalTime.of(9, 0))
+        open("09:00")
+        step("minutes", forward = true)
+        compose.runOnIdle { fixture.accepting = false }
+        compose.onNodeWithTag("settings_time_confirm").performClick().assertIsEnabled()
+        assertCentered("minutes", "01")
+        compose.runOnIdle {
+            assertTrue(fixture.writes.isEmpty())
+            fixture.accepting = true
+        }
+        compose.onNodeWithTag("settings_time_confirm").performClick()
+        compose.onNodeWithTag("settings_time_dialog").assertDoesNotExist()
+        card().assertClockTime("09:01")
+    }
+
     @Test fun largeFontInBothThemesKeepsWheelActionsAndButtonsAccessible() {
         val dark = mutableStateOf(false)
         showSettings(LocalTime.of(23, 59), maxFont = true, dark = { dark.value })
@@ -232,13 +248,16 @@ class SettingsReminderTimeUiTest {
         var error by mutableStateOf<Int?>(null)
         val writes = mutableListOf<LocalTime>()
         var retries = 0
+        var accepting = true
 
-        fun submit(time: LocalTime) {
+        fun submit(time: LocalTime): Boolean {
+            if (!accepting) return false
             writes += time
             if (deferWrite) {
                 phase = SettingsPhase.Saving
                 pending = true
             } else finishWrite()
+            return true
         }
 
         fun finishWrite() {
@@ -322,6 +341,7 @@ class SettingsReminderTimeUiTest {
             .assertContentDescriptionEquals(label)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.ValuePicker))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
     }
 
     private fun accessibilityStep(column: String, action: String) {

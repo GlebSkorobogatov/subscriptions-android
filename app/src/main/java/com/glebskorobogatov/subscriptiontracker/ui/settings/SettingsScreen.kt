@@ -67,7 +67,7 @@ internal fun SettingsPane(state: SettingsUiState,version: String,onTheme: (Theme
     onOffset: (Int,Boolean) -> Unit,onRetryRead: () -> Unit,onRetryWrite: () -> Unit,
     notifications: NotificationAccess? = null,
     onNotificationSettings: () -> Unit = {},onArchive: () -> Unit = {},onAnimations: (Boolean) -> Unit = {},
-    onReminderTime: (LocalTime) -> Unit = {}) {
+    onReminderTime: (LocalTime) -> Boolean = { false }) {
     val scroll = rememberScrollState()
     BindRootScroll(TrackerTab.Settings, scroll, canHide = state.data != null)
     val chrome = LocalRootContentPadding.current
@@ -77,8 +77,8 @@ internal fun SettingsPane(state: SettingsUiState,version: String,onTheme: (Theme
     val enabled = state.phase == SettingsPhase.Content && !state.pending
     val savedTime = state.data?.reminderLocalTime?.minuteOfDay()
     LaunchedEffect(reminderTimeSubmitted, savedTime, enabled) {
-        if (reminderTimeSubmitted != null && reminderTimeSubmitted == savedTime && enabled) {
-            reminderTimeInitial = null
+        if (reminderTimeSubmitted != null && enabled) {
+            if (reminderTimeSubmitted == savedTime) reminderTimeInitial = null
             reminderTimeSubmitted = null
         }
     }
@@ -161,9 +161,8 @@ internal fun SettingsPane(state: SettingsUiState,version: String,onTheme: (Theme
                     reminderTimeSubmitted = null
                 },
                 onConfirm = { time ->
-                    if (enabled && reminderTimeSubmitted == null) {
+                    if (enabled && reminderTimeSubmitted == null && onReminderTime(time)) {
                         reminderTimeSubmitted = time.minuteOfDay()
-                        onReminderTime(time)
                     }
                 },
                 onRetry = {
