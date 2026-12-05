@@ -1,24 +1,23 @@
 package com.glebskorobogatov.subscriptiontracker.ui.settings
 
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -28,6 +27,8 @@ import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
 import com.glebskorobogatov.subscriptiontracker.ui.assertClockTime
 import com.glebskorobogatov.subscriptiontracker.ui.design.ProvideTrackerMotion
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme
+import com.glebskorobogatov.subscriptiontracker.ui.performWheelAction
+import java.io.File
 import java.time.LocalTime
 import kotlin.math.abs
 import org.junit.Assert.*
@@ -230,19 +231,26 @@ class SettingsReminderTimeUiTest {
         card().assertClockTime("09:01")
     }
 
-    @Test fun largeFontInBothThemesKeepsWheelActionsAndButtonsAccessible() {
+    @Test fun largeFontInBothThemesKeepsWheelActionsAndButtonsAccessible() = withMaxFont {
         val dark = mutableStateOf(false)
-        showSettings(LocalTime.of(23, 59), maxFont = true, dark = { dark.value })
+        showSettings(LocalTime.of(23, 59), dark = { dark.value })
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
+            val theme = if (isDark) "dark" else "light"
+            card().performScrollTo()
+            capture(card(), "time-card-max-font-$theme")
             open("23:59")
             assertWheelActions("hours", "Часы", "23")
             assertWheelActions("minutes", "Минуты", "59")
+            capture(compose.onNodeWithTag("settings_time_dialog"), "time-dialog-max-font-$theme")
             accessibilityStep("hours", "Увеличить")
             assertCentered("hours", "00")
             assertCentered("minutes", "59")
             accessibilityStep("minutes", "Уменьшить")
             assertCentered("minutes", "58")
+            wheel("minutes").performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> assertTrue(scroll(0f, 48f)) }
+            assertCentered("minutes", "59")
+            assertCentered("hours", "00")
             compose.onNodeWithTag("settings_time_confirm").assertIsDisplayed().assertHasClickAction()
                 .assertHeightIsAtLeast(48.dp)
             compose.onNodeWithTag("settings_time_cancel").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
@@ -256,18 +264,44 @@ class SettingsReminderTimeUiTest {
             compose.waitUntil(5_000) {
                 compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
             }
-            showSettings(LocalTime.of(23, 59), maxFont = true)
-            open("23:59")
-            assertWheelActions("hours", "Часы", "23")
-            assertWheelActions("minutes", "Минуты", "59")
-            compose.onNodeWithTag("settings_time_confirm").assertIsDisplayed()
-            compose.onNodeWithTag("settings_time_cancel").assertIsDisplayed().performClick()
+            withMaxFont {
+                showSettings(LocalTime.of(23, 59))
+                card().performScrollTo()
+                capture(card(), "time-card-landscape-max-font")
+                open("23:59")
+                assertWheelActions("hours", "Часы", "23")
+                assertWheelActions("minutes", "Минуты", "59")
+                capture(compose.onNodeWithTag("settings_time_dialog"), "time-dialog-landscape-max-font")
+                compose.onNodeWithTag("settings_time_confirm").assertIsDisplayed()
+                compose.onNodeWithTag("settings_time_cancel").assertIsDisplayed().performClick()
+            }
         } finally {
+            device.setOrientationNatural()
             device.unfreezeRotation()
         }
     }
 
     private val device get() = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+
+    private fun withMaxFont(block: () -> Unit) {
+        val previous = device.executeShellCommand("settings get system font_scale").trim().toFloatOrNull()
+        device.executeShellCommand("settings put system font_scale 2.0")
+        try {
+            compose.waitUntil(10_000) { compose.activity.resources.configuration.fontScale >= 1.99f }
+            block()
+        } finally {
+            if (previous == null) device.executeShellCommand("settings delete system font_scale")
+            else device.executeShellCommand("settings put system font_scale $previous")
+        }
+    }
+
+    private fun capture(node: SemanticsNodeInteraction, name: String) {
+        val path = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
+        val file = File(path, "$name.png")
+        file.parentFile?.mkdirs()
+        val bitmap = node.captureToImage().asAndroidBitmap()
+        file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    }
 
     private class Fixture(initial: LocalTime, val deferWrite: Boolean) {
         var settings by mutableStateOf(Settings(renewalOffsets = setOf(7, 0), reminderLocalTime = initial))
@@ -309,22 +343,18 @@ class SettingsReminderTimeUiTest {
         initial: LocalTime,
         motion: Boolean = true,
         deferWrite: Boolean = false,
-        maxFont: Boolean = false,
         dark: () -> Boolean = { false },
         restore: StateRestorationTester? = null,
     ): Fixture {
         val fixture = Fixture(initial, deferWrite)
         val content: @androidx.compose.runtime.Composable () -> Unit = {
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides if (maxFont) Density(density.density, 2f) else density) {
-                Box(Modifier.widthIn(max = 320.dp).fillMaxSize()) {
-                    TrackerTheme(if (dark()) Theme.DARK else Theme.LIGHT) {
-                        ProvideTrackerMotion(motion) {
-                            SettingsPane(
-                                SettingsUiState(fixture.phase, fixture.settings, fixture.error, fixture.pending),
-                                "test", {}, { _, _ -> }, {}, fixture::retry, onReminderTime = fixture::submit,
-                            )
-                        }
+            Box(Modifier.widthIn(max = 320.dp).fillMaxSize()) {
+                TrackerTheme(if (dark()) Theme.DARK else Theme.LIGHT) {
+                    ProvideTrackerMotion(motion) {
+                        SettingsPane(
+                            SettingsUiState(fixture.phase, fixture.settings, fixture.error, fixture.pending),
+                            "test", {}, { _, _ -> }, {}, fixture::retry, onReminderTime = fixture::submit,
+                        )
                     }
                 }
             }
@@ -371,9 +401,8 @@ class SettingsReminderTimeUiTest {
             .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
     }
 
-    @OptIn(ExperimentalTestApi::class)
     private fun accessibilityStep(column: String, action: String) {
-        wheel(column).performCustomAccessibilityActionWithLabel(action)
+        compose.performWheelAction("settings_time_$column", action)
         compose.waitForIdle()
     }
 }

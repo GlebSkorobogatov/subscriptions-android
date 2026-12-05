@@ -19,6 +19,12 @@ internal fun ComposeContentTestRule.openSettingsOffsets() {
 internal fun SemanticsNodeInteraction.assertClockTime(time: String): SemanticsNodeInteraction =
     assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Общее время: $time"))
 
+/** Deliver the action on the main thread, like the platform accessibility delegate. */
+internal fun ComposeContentTestRule.performWheelAction(tag: String, label: String) {
+    val action = onNodeWithTag(tag).fetchSemanticsNode().config[SemanticsActions.CustomActions].single { it.label == label }
+    runOnIdle { assertTrue(action.action()) }
+}
+
 /** Leave enough room for a physical tap when the Settings viewport extends under the island. */
 internal fun ComposeContentTestRule.revealSettingsTouchTarget(tag: String): SemanticsNodeInteraction {
     val row = onNodeWithTag(tag).performScrollTo()

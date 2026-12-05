@@ -127,7 +127,8 @@ class DetailsOperationNavigationUiTest {
             device.pressBack()
             compose.onNodeWithTag("details_dialog").assertIsDisplayed()
             compose.onNodeWithTag("details_${a.id}").assertExists()
-            compose.onNodeWithText("Отмена").assertIsNotEnabled()
+            compose.onNode(hasText("Назад") and hasAnyAncestor(hasTestTag("details_dialog")))
+                .assertIsNotEnabled()
         }
         tryToDismiss()
         pause.release.complete(Unit)

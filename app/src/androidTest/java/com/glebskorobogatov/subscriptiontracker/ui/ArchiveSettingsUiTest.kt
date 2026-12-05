@@ -125,13 +125,12 @@ class ArchiveSettingsUiTest {
         theme("SYSTEM",systemDark)
         compose.onNodeWithTag("tab_finance").performClick(); compose.onNodeWithTag("tab_finance").assertIsSelected()
     }
-    @OptIn(ExperimentalTestApi::class)
     @Test fun defaultTimeCanBeChangedAndPersistsAcrossActivityRecreation() {
         settings()
         compose.revealSettingsTouchTarget("settings_time").assertClockTime("09:00")
             .performTouchInput { click() }
-        compose.onNodeWithTag("settings_time_hours").performCustomAccessibilityActionWithLabel("Увеличить")
-        compose.onNodeWithTag("settings_time_minutes").performCustomAccessibilityActionWithLabel("Уменьшить")
+        compose.performWheelAction("settings_time_hours", "Увеличить")
+        compose.performWheelAction("settings_time_minutes", "Уменьшить")
         compose.onNodeWithTag("settings_time_draft").assertClockTime("10:59")
         compose.onNodeWithTag("settings_time_confirm").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("settings_time").fetchSemanticsNodes().any {
