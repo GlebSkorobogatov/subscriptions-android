@@ -1,5 +1,7 @@
 # Передача работы Codex по D-01–D-25
 
+Этот документ фиксирует предыдущую передачу. Действующие D-18 и D-19 с решениями 47B и 48C и результаты последующих сборок ведутся отдельно. [Реестр](UI_REDESIGN_R01_R07_ACCEPTANCE_CHANGES.md) · [Итоговый отчёт](UI_REDESIGN_R01_R07_FINAL_REPORT.md)
+
 ## Состояние на 5 декабря 2026 года
 
 Рабочая ветка `codex/ui-redesign-r01-r07` в репозитории `GlebSkorobogatov/subscriptions-android`. PR №18 открыт как Draft, база `codex/post-regression-baseline` на `c8c4f7d16f8d867b7bed8dd9a7f3cdd9f2f123d9`. Проверенная пользователем сборка до доработок — `23deb0ff548794de01187c15a4127ca887ff2593`. Последний коммит приложения перед передачей — `50ddadaf3bff54162d8a6f2c6583f74c04080d78`, он содержит исправление лишнего форматирования даты при запуске. Сам документ добавляется последующим коммитом. Актуальный SHA ветки виден в PR. [Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18) · [Рабочая ветка](https://github.com/GlebSkorobogatov/subscriptions-android/tree/codex/ui-redesign-r01-r07) · [Исправление ANR](https://github.com/GlebSkorobogatov/subscriptions-android/commit/50ddadaf3bff54162d8a6f2c6583f74c04080d78)
