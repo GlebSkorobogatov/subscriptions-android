@@ -101,6 +101,8 @@ jobs:
         run: ./gradlew :app:assembleDebug :app:compileDebugAndroidTestKotlin :app:lintDebug --no-daemon --max-workers=2 --console=plain
       - name: Build isolated redesign APK
         if: github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           ./gradlew :app:assembleDebug -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
           mkdir -p app/build/manual-acceptance
@@ -108,8 +110,8 @@ jobs:
           cd app/build/manual-acceptance
           package_metadata=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging subscriptions-r01-r07-f04test.apk)
           grep -m 1 "^package: name='com.glebskorobogatov.subscriptiontracker.f04test' " <<< "$package_metadata" > apk-metadata.txt
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify subscriptions-r01-r07-f04test.apk
-          git rev-parse HEAD >> apk-metadata.txt
+          printf 'PR head SHA: %s\nBuild SHA: %s\n' "$PR_HEAD_SHA" "$(git rev-parse HEAD)" >> apk-metadata.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs subscriptions-r01-r07-f04test.apk >> apk-metadata.txt
           sha256sum subscriptions-r01-r07-f04test.apk > SHA256SUMS
       - name: Preserve isolated redesign APK
         if: github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository
