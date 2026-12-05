@@ -125,6 +125,7 @@ class ArchiveSettingsUiTest {
         theme("SYSTEM",systemDark)
         compose.onNodeWithTag("tab_finance").performClick(); compose.onNodeWithTag("tab_finance").assertIsSelected()
     }
+    @OptIn(ExperimentalTestApi::class)
     @Test fun defaultTimeCanBeChangedAndPersistsAcrossActivityRecreation() {
         settings()
         compose.revealSettingsTouchTarget("settings_time").assertClockTime("09:00")

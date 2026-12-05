@@ -153,6 +153,8 @@ class SettingsReminderTimeUiTest {
         assertCentered("minutes", "00")
         compose.onNodeWithTag("settings_time_confirm").performClick()
         compose.onNodeWithTag("settings_time_dialog").assertIsDisplayed()
+        device.pressBack()
+        compose.onNodeWithTag("settings_time_dialog").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(listOf(LocalTime.MIDNIGHT), fixture.writes)
             assertEquals(LocalTime.of(23, 59), fixture.settings.reminderLocalTime)
@@ -279,10 +281,7 @@ class SettingsReminderTimeUiTest {
         fun submit(time: LocalTime): Boolean {
             if (!accepting) return false
             writes += time
-            if (deferWrite) {
-                phase = SettingsPhase.Saving
-                pending = true
-            } else finishWrite()
+            if (!deferWrite) finishWrite()
             return true
         }
 
@@ -294,12 +293,14 @@ class SettingsReminderTimeUiTest {
 
         fun failWrite() {
             phase = SettingsPhase.Content
+            pending = true
             error = R.string.settings_uncertain
         }
 
         fun retry() {
             retries++
             phase = SettingsPhase.Saving
+            pending = true
             error = null
         }
     }
@@ -370,6 +371,7 @@ class SettingsReminderTimeUiTest {
             .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
     }
 
+    @OptIn(ExperimentalTestApi::class)
     private fun accessibilityStep(column: String, action: String) {
         wheel(column).performCustomAccessibilityActionWithLabel(action)
         compose.waitForIdle()

@@ -51,10 +51,14 @@ class SettingsViewModel(
                     onThemePersisted(value.theme)
                     if(discardPendingAfterRead) { saved.remove<HashMap<String,String>>("intent"); discardPendingAfterRead = false }
                     val intent = saved.get<HashMap<String,String>>("intent")
-                    if (intent != null && !isCurrent(intent)) saved.remove<HashMap<String,String>>("intent")
+                    val obsolete = intent != null && !isCurrent(intent)
+                    if (obsolete) saved.remove<HashMap<String,String>>("intent")
                     val pending = saved.contains("intent")
-                    mutable.value = state.value.copy(data = value,phase = if(state.value.phase == SettingsPhase.Saving) SettingsPhase.Saving else SettingsPhase.Content,
-                        pending = pending, rankingPending = pending && intent?.get("kind") == COST_RANKING, error = if(pending && state.value.phase != SettingsPhase.Saving) R.string.settings_uncertain else null)
+                    val saving = state.value.phase == SettingsPhase.Saving && !obsolete
+                    val uncertain = pending && !saving || obsolete && intent?.get("kind") == RENEWAL_TIME
+                    mutable.value = state.value.copy(data = value,phase = if(saving) SettingsPhase.Saving else SettingsPhase.Content,
+                        pending = pending, rankingPending = pending && intent?.get("kind") == COST_RANKING,
+                        error = if (uncertain) R.string.settings_uncertain else null)
                 }
             } catch(e: CancellationException) { throw e }
             catch(_: Exception) { mutable.value = state.value.copy(phase = SettingsPhase.Error,error = R.string.settings_load_error) }
@@ -108,6 +112,7 @@ class SettingsViewModel(
                     if (intent["kind"] == RENEWAL_TIME) use.settings.first() else null
                 }
                 if (saved.get<HashMap<String,String>>("intent") != intent) return@launch
+                check(isCurrent(intent)) { "Preference belongs to a different dataset" }
                 if (intent["kind"] == "theme") onThemePersisted(Theme.valueOf(intent.getValue("value")))
                 saved.remove<HashMap<String,String>>("intent")
                 mutable.value = state.value.copy(
@@ -120,7 +125,12 @@ class SettingsViewModel(
                 if (saved.get<HashMap<String,String>>("intent") != intent) return@launch
                 if (!isCurrent(intent)) {
                     saved.remove<HashMap<String,String>>("intent")
-                    mutable.value = state.value.copy(pending = false, rankingPending = false)
+                    val current = state.value
+                    mutable.value = current.copy(
+                        phase = if (current.phase == SettingsPhase.Saving) SettingsPhase.Content else current.phase,
+                        error = if (intent["kind"] == RENEWAL_TIME) R.string.settings_uncertain else current.error,
+                        pending = false, rankingPending = false,
+                    )
                     return@launch
                 }
                 if (state.value.phase == SettingsPhase.Saving || state.value.phase == SettingsPhase.Content) {

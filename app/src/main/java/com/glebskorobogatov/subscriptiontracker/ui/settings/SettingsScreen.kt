@@ -77,8 +77,8 @@ internal fun SettingsPane(state: SettingsUiState,version: String,onTheme: (Theme
     val enabled = state.phase == SettingsPhase.Content && !state.pending
     val savedTime = state.data?.reminderLocalTime?.minuteOfDay()
     LaunchedEffect(reminderTimeSubmitted, savedTime, enabled) {
-        if (reminderTimeSubmitted != null && enabled) {
-            if (reminderTimeSubmitted == savedTime) reminderTimeInitial = null
+        if (reminderTimeSubmitted != null && reminderTimeSubmitted == savedTime && enabled) {
+            reminderTimeInitial = null
             reminderTimeSubmitted = null
         }
     }
@@ -157,8 +157,10 @@ internal fun SettingsPane(state: SettingsUiState,version: String,onTheme: (Theme
                 saving = submitted && saveError == null,
                 error = saveError,
                 onDismiss = {
-                    reminderTimeInitial = null
-                    reminderTimeSubmitted = null
+                    if (reminderTimeSubmitted == null || saveError != null) {
+                        reminderTimeInitial = null
+                        reminderTimeSubmitted = null
+                    }
                 },
                 onConfirm = { time ->
                     if (enabled && reminderTimeSubmitted == null && onReminderTime(time)) {
