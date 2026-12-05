@@ -62,7 +62,7 @@ class ArchiveSettingsRedesignUiTest {
     }
     @Test fun archiveShowsOnlyKnownAccessAndNoForecastOrRowReactivation() {
         compose.setContent { ArchiveDemo() }
-        compose.onNodeWithText("В архиве с 2027-02-28").assertExists()
+        compose.onNodeWithText("В архиве с 28.02.27").assertExists()
         compose.onNodeWithText("Дата архивирования неизвестна").assertDoesNotExist()
         compose.onNodeWithText("Восстановить").assertDoesNotExist()
         compose.onNodeWithText("Ближайшие 30 дней").assertDoesNotExist()
@@ -82,13 +82,13 @@ class ArchiveSettingsRedesignUiTest {
         compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
         compose.onNodeWithContentDescription("Назад").assertIsDisplayed()
     }
-    @Test fun fixedTimeRowKeepsValueAndHasNoEditingAction() {
+    @Test fun timeCardKeepsExactTimeAndExposesEditingAction() {
         compose.setContent { Box(Modifier.widthIn(max = 390.dp).fillMaxSize()) { SettingsDemo() } }
         compose.onNodeWithTag("settings_time").performScrollTo().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,"Общее время: 09:00"))
         val label = compose.onNodeWithTag("settings_time_label",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val value = compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertTrue(value.left >= label.right)
-        compose.onNodeWithTag("settings_time").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        assertTrue(value.left >= label.right || value.top >= label.bottom)
+        compose.onNodeWithTag("settings_time").assertHasClickAction()
         compose.onNodeWithTag("settings_time_dialog").assertDoesNotExist()
     }
 
@@ -107,7 +107,8 @@ class ArchiveSettingsRedesignUiTest {
         assertFalse("The entire time label must fit without overflow",layouts.single().hasVisualOverflow)
         assertTrue("Label uses at most two natural lines",layouts.single().lineCount <= 2)
         assertTrue("Label retains meaningful horizontal width",label.fetchSemanticsNode().size.width >= 180 * compose.density.density)
-        compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).assertIsDisplayed().assertTextEquals("09:00")
+        compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("settings_time").assertClockTime("09:00")
         val screen = compose.onNodeWithTag("settings_screen")
         val offset = screen.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
         if(offset > 1f) screen.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,-offset) }
@@ -168,7 +169,7 @@ class ArchiveSettingsRedesignUiTest {
         var retries = 0
         compose.setContent { SettingsDemo(state.value,onRetryWrite = { retries++ }) }
         compose.onNodeWithTag("settings_theme_LIGHT").assertIsNotEnabled()
-        compose.onNodeWithTag("settings_time").performScrollTo().assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        compose.onNodeWithTag("settings_time").performScrollTo().assertIsNotEnabled()
         compose.runOnIdle { state.value = state.value.copy(phase = SettingsPhase.Content,error = R.string.settings_uncertain) }
         compose.onNodeWithText("Повторить сохранение").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(1,retries) }

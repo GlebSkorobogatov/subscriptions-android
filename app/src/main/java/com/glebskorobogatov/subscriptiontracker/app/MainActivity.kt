@@ -10,24 +10,19 @@ import android.Manifest
 import android.provider.Settings as AndroidSettings
 import androidx.activity.result.contract.ActivityResultContracts
 import com.glebskorobogatov.subscriptiontracker.notifications.*
-import android.view.ViewTreeObserver
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.viewmodel.initializer
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
 import com.glebskorobogatov.subscriptiontracker.ui.settings.*
-import com.glebskorobogatov.subscriptiontracker.ui.design.resolveDarkTheme
 import androidx.activity.viewModels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -38,8 +33,10 @@ import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.SubscriptionsSo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme
+import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerThemeReveal
 import com.glebskorobogatov.subscriptiontracker.ui.navigation.TrackerApp
+import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.SubscriptionsUiState
+import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.StorageBlockedScreen
 
 open class MainActivity : ComponentActivity() {
     private val calendarChanges = CalendarRefreshReceiver { subscriptions.refreshToday() }
@@ -52,8 +49,14 @@ open class MainActivity : ComponentActivity() {
     }
 
     private val settings: SettingsViewModel by viewModels {
-        viewModelFactory { initializer { SettingsViewModel(createSavedStateHandle(),subscriptions) } }
+        viewModelFactory {
+            initializer {
+                val platformMode = if (usesPlatformAppearance) PlatformAppNightMode(applicationContext) else null
+                SettingsViewModel(createSavedStateHandle(), subscriptions) { theme -> platformMode?.apply(theme) }
+            }
+        }
     }
+    protected open val usesPlatformAppearance = true
     private val notifications: NotificationViewModel by viewModels {
         viewModelFactory { initializer { NotificationViewModel(createSavedStateHandle(), subscriptions, createNotificationEnvironment()) } }
     }
@@ -67,12 +70,6 @@ open class MainActivity : ComponentActivity() {
     private fun openNotificationSettings() {
         startActivity(Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, packageName))
-    }
-    private var firstDraw: ViewTreeObserver.OnPreDrawListener? = null
-    override fun onDestroy() {
-        firstDraw?.let { window.decorView.viewTreeObserver.removeOnPreDrawListener(it) }
-        firstDraw = null
-        super.onDestroy()
     }
     protected open fun createSubscriptionsSource(): SubscriptionsSource {
         val appContext = applicationContext
@@ -100,27 +97,16 @@ open class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null && intent?.action == NotificationRoute.OPEN) notifications.open(intent.dataString)
-        firstDraw = ViewTreeObserver.OnPreDrawListener {
-            val value = settings.state.value
-            val ready = value.data != null || value.phase == SettingsPhase.Error || subscriptions.state.value is com.glebskorobogatov.subscriptiontracker.ui.subscriptions.SubscriptionsUiState.StorageBlocked
-            if(ready) { firstDraw?.let { window.decorView.viewTreeObserver.removeOnPreDrawListener(it) }; firstDraw = null }
-            ready
-        }.also { window.decorView.viewTreeObserver.addOnPreDrawListener(it) }
         setContent {
             val state by subscriptions.state.collectAsStateWithLifecycle()
             val preferences by settings.state.collectAsStateWithLifecycle()
             val notificationState by notifications.state.collectAsStateWithLifecycle()
-            val theme = preferences.data?.theme ?: Theme.SYSTEM
-            val dark = resolveDarkTheme(theme,isSystemInDarkTheme())
-            SideEffect {
-                WindowCompat.getInsetsController(window,window.decorView).apply {
-                    isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark
-                }
-            }
-            TrackerTheme(theme) {
-                if (state is com.glebskorobogatov.subscriptiontracker.ui.subscriptions.SubscriptionsUiState.StorageBlocked)
-                    com.glebskorobogatov.subscriptiontracker.ui.subscriptions.StorageBlockedScreen(
-                        (state as com.glebskorobogatov.subscriptiontracker.ui.subscriptions.SubscriptionsUiState.StorageBlocked).failure, subscriptions::retry)
+            val saved = preferences.data
+            val blocked = state as? SubscriptionsUiState.StorageBlocked
+            // Android already knows the last persisted app night mode. Let the window draw
+            // the matching loading surface while storage opens and the saved theme is read.
+            TrackerThemeReveal(saved?.theme ?: Theme.SYSTEM, window, saved?.animationsEnabled == true) {
+                if (blocked != null) StorageBlockedScreen(blocked.failure, subscriptions::retry)
                 else if(preferences.data == null) Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
                     if(preferences.phase == SettingsPhase.Loading) CircularProgressIndicator()
                     else {
@@ -128,11 +114,10 @@ open class MainActivity : ComponentActivity() {
                         Button(onClick = settings::retryRead) { Text(stringResource(R.string.retry_loading)) }
                     }
                 } else {
-                    val saved = checkNotNull(preferences.data)
                     TrackerApp(state, subscriptions::retry, subscriptions,settings,notifications,::openNotificationSettings,
-                        animationsEnabled = saved.animationsEnabled)
+                        animationsEnabled = checkNotNull(saved).animationsEnabled)
                 }
-                if (state !is com.glebskorobogatov.subscriptiontracker.ui.subscriptions.SubscriptionsUiState.StorageBlocked && notificationState.explanation) AlertDialog(
+                if (blocked == null && notificationState.explanation) AlertDialog(
                     onDismissRequest = notifications::dismissExplanation,
                     title = { Text(stringResource(R.string.notifications_explanation_title)) },
                     text = { Text(stringResource(R.string.notifications_explanation), Modifier.verticalScroll(rememberScrollState())) },

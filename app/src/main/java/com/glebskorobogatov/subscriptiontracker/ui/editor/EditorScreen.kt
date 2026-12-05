@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -15,8 +17,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -34,6 +38,7 @@ import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
 import java.time.LocalDate
 import java.util.Locale
+import kotlinx.coroutines.flow.first
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -193,11 +198,13 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
     onChangeFrequency: (String, String) -> Unit = { unit, count -> onChange("unit", unit); onChange("count", count) },
     onFrequencyMode: (Boolean) -> Unit = {}) {
     val horizontal = trackerPageHorizontalPadding()
+    val imeVisible = WindowInsets.isImeVisible
     val blocked = state.saving || state.importingImage || state.loading || state.conflict ||
         state.loadFailure || state.notFound || state.done
     ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))) {
-        Column(Modifier.fillMaxSize().testTag("subscription_editor")) {
+        Column(Modifier.fillMaxSize().imePadding().wrapContentWidth().widthIn(max = EditorPageMaxWidth).fillMaxWidth()
+            .testTag("subscription_editor")) {
             if (state.loading) {
                 Row(Modifier.padding(horizontal), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
@@ -223,7 +230,7 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
                         @Composable fun field(key: String, label: Int) {
                             TrackerTextField(value(key), { onChange(key, it) }, stringResource(label),
                                 enabled = editable(key), errorMessage = state.errors[key]?.let { stringResource(it) },
-                                inputModifier = Modifier.testTag("field_$key"),
+                                inputModifier = EditorFieldVisibility(imeVisible).testTag("field_$key"),
                                 keyboardOptions = KeyboardOptions(keyboardType = when (key) {
                                     "amount" -> KeyboardType.Decimal; "count", "anchorDay" -> KeyboardType.Number; else -> KeyboardType.Text
                                 }),
@@ -276,7 +283,7 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
                                 onChange("count", it)
                             }, stringResource(R.string.editor_custom_count), enabled = editable("count"),
                                 errorMessage = state.errors["count"]?.let { stringResource(it) },
-                                inputModifier = Modifier.testTag("field_count"),
+                                inputModifier = EditorFieldVisibility(imeVisible).testTag("field_count"),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
                                 verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
@@ -306,12 +313,34 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
                     }
                 }
                 if (!state.notFound) {
-                    TrackerPrimaryButton(stringResource(if (state.saving) R.string.editor_saving else R.string.editor_save), onSave,
-                        Modifier.fillMaxWidth().padding(horizontal = horizontal).padding(bottom = TrackerDimensions.itemSpacing)
-                            .testTag("editor_save"),
-                        enabled = !blocked, loading = state.saving)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = horizontal).padding(bottom = TrackerDimensions.itemSpacing),
+                        horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing), verticalAlignment = Alignment.CenterVertically) {
+                        if (imeVisible) EditorBackControl(onExit, Modifier.testTag("editor_ime_back"))
+                        TrackerPrimaryButton(
+                            stringResource(if (state.saving) R.string.editor_saving else R.string.editor_save), onSave,
+                            Modifier.weight(1f).testTag("editor_save"), enabled = !blocked, loading = state.saving,
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditorFieldVisibility(imeVisible: Boolean): Modifier {
+    val requester = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val ime = WindowInsets.ime
+    val target = WindowInsets.imeAnimationTarget
+    val density = LocalDensity.current
+    LaunchedEffect(focused, imeVisible, ime, target, density) {
+        if (focused && imeVisible) {
+            snapshotFlow { ime.getBottom(density) >= target.getBottom(density) }.first { it }
+            withFrameNanos { }
+            requester.bringIntoView()
+        }
+    }
+    return Modifier.onFocusChanged { focused = it.hasFocus }.bringIntoViewRequester(requester)
 }

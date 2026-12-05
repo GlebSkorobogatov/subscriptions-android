@@ -1,12 +1,16 @@
 package com.glebskorobogatov.subscriptiontracker.ui
 
 import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.SavedStateHandle
 import com.glebskorobogatov.subscriptiontracker.ui.settings.SettingsViewModel
 import androidx.lifecycle.ViewModelStore
@@ -33,7 +37,7 @@ import org.junit.*
 import org.junit.Assert.*
 
 class SubscriptionsUiTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val day = LocalDate.of(2027, 1, 31)
     private val now = Instant.parse("2027-01-31T12:00:00Z")
@@ -124,6 +128,9 @@ class SubscriptionsUiTest {
             val feedback = compose.onNodeWithTag("editor_save_feedback").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val island = compose.onNodeWithTag("bottom_navigation").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             assertTrue(feedback.bottom <= island.top)
+            compose.onNodeWithText("Подписка создана").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Закрыть уведомление").assertHasClickAction().performClick()
+            compose.onNodeWithTag("editor_save_feedback").assertDoesNotExist()
             val saved = runBlocking(Dispatchers.IO) { db.subscriptions().all().single() }
             assertEquals(12345L, saved.priceMinor)
             assertEquals("Учебное сохранение R7", saved.name)
@@ -133,11 +140,18 @@ class SubscriptionsUiTest {
     }
 
     @Test fun cleanLaunchAndFirstAddNavigateToRealEditor() {
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.enableEdgeToEdge()
+            WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                .hide(WindowInsetsCompat.Type.ime())
+        }
         start()
         compose.onNodeWithText("Подписок пока нет").assertIsDisplayed()
         compose.onNodeWithText("Добавить подписку").performClick()
         compose.onNodeWithTag("subscription_editor").assertIsDisplayed()
-        compose.onNodeWithText("Добавление подписки").assertIsDisplayed()
+        val title = compose.onNodeWithText("Добавление подписки")
+        compose.waitUntil(5_000) { title.isDisplayed() }
+        title.assertIsDisplayed()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
         for (field in listOf("name", "amount", "date")) {
             compose.onNodeWithTag("field_$field").performScrollTo().assertIsDisplayed().assertHasClickAction()

@@ -52,20 +52,20 @@ class DetailsOperationNavigationUiTest {
         pause.release.complete(Unit)
         awaitTag("details_${b.id}")
         assertEquals(SubscriptionState.ARCHIVED, database { it.subscriptions().find(a.id)?.state })
-        assertReturnsHome(scenario)
+        assertReturnsHome()
     }
 
     @Test fun pendingNotificationSurvivesRecreationDuringDelete() = openA { scenario ->
         val pause = submit("delete")
         notify(scenario, b.id, pause)
-        scenario.recreate()
+        recreateForegroundActivity()
         awaitTag("details_dialog")
         compose.onNodeWithTag("details_submit").assertIsNotEnabled()
         compose.onNodeWithTag("details_${b.id}").assertDoesNotExist()
         pause.release.complete(Unit)
         awaitTag("details_${b.id}")
         assertNull(database { it.subscriptions().find(a.id) })
-        assertReturnsHome(scenario)
+        assertReturnsHome()
     }
 
     @Test fun notificationForTheSameArchiveShowsTheCurrentArchivedRecordOnce() = openA { scenario ->
@@ -74,7 +74,7 @@ class DetailsOperationNavigationUiTest {
         pause.release.complete(Unit)
         compose.waitUntil(15_000) { compose.onAllNodesWithText("В архиве").fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodesWithTag("details_${a.id}").assertCountEquals(1)
-        assertReturnsHome(scenario)
+        assertReturnsHome()
     }
 
     @Test fun notificationForTheDeletedRecordFallsBackToHome() = openA { scenario ->
@@ -127,7 +127,8 @@ class DetailsOperationNavigationUiTest {
             device.pressBack()
             compose.onNodeWithTag("details_dialog").assertIsDisplayed()
             compose.onNodeWithTag("details_${a.id}").assertExists()
-            compose.onNodeWithText("Отмена").assertIsNotEnabled()
+            compose.onNode(hasText("Назад") and hasAnyAncestor(hasTestTag("details_dialog")))
+                .assertIsNotEnabled()
         }
         tryToDismiss()
         pause.release.complete(Unit)
@@ -217,8 +218,8 @@ class DetailsOperationNavigationUiTest {
         compose.onNodeWithTag("details_${b.id}").assertDoesNotExist()
     }
 
-    private fun assertReturnsHome(scenario: ActivityScenario<IsolatedMainActivity>) {
-        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+    private fun assertReturnsHome() {
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         awaitTag("subscriptions_screen")
         compose.onNodeWithTag("details_${a.id}").assertDoesNotExist()
         compose.onNodeWithTag("details_${b.id}").assertDoesNotExist()

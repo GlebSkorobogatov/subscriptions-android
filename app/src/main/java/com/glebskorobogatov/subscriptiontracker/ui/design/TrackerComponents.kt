@@ -1,5 +1,6 @@
 package com.glebskorobogatov.subscriptiontracker.ui.design
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -24,11 +25,14 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 fun TrackerPrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
-    loading: Boolean = false) {
+    loading: Boolean = false, compact: Boolean = false) {
     val pending = stringResource(R.string.tracker_loading)
-    Button(onClick, modifier.heightIn(min = TrackerDimensions.buttonHeight).semantics {
+    // The compact variant uses the Material button's visual size and its separate touch target.
+    val size = if (compact) modifier else modifier.heightIn(min = TrackerDimensions.buttonHeight)
+    val padding = if (compact) PaddingValues(horizontal = 16.dp, vertical = 8.dp) else ButtonDefaults.ContentPadding
+    Button(onClick, size.semantics {
         if(loading) stateDescription = pending
-    }, enabled = enabled && !loading, colors = trackerButtonColors(),shape = TrackerShapes.capsule) {
+    }, enabled = enabled && !loading, colors = trackerButtonColors(),shape = TrackerShapes.capsule, contentPadding = padding) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp),verticalAlignment = Alignment.CenterVertically) {
             if(loading) CircularProgressIndicator(Modifier.size(20.dp),color = TrackerDesign.colors.textSecondary,strokeWidth = 2.dp)
             Text(text)
@@ -42,6 +46,25 @@ fun TrackerSecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier
         shape = TrackerShapes.capsule,colors = ButtonDefaults.filledTonalButtonColors(
             containerColor = TrackerDesign.colors.surfaceSubtle,contentColor = TrackerDesign.colors.textPrimary,
             disabledContainerColor = TrackerDesign.colors.surfaceSubtle,disabledContentColor = TrackerDesign.colors.textSecondary)) { Text(text) }
+}
+
+@Composable
+internal fun TrackerOutlineButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = TrackerDimensions.minimumTouchTarget),
+        enabled = enabled,
+        shape = TrackerShapes.capsule,
+        border = BorderStroke(
+            TrackerDimensions.outlineWidth,
+            if (enabled) TrackerDesign.colors.textSecondary else TrackerDesign.colors.divider,
+        ),
+    ) { Text(text) }
 }
 
 @Composable

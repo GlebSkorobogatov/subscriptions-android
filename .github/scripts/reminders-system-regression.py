@@ -10,7 +10,7 @@ import re
 import subprocess
 import time
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 PACKAGE = 'com.glebskorobogatov.subscriptiontracker.f04test'
@@ -20,11 +20,11 @@ REPORT.mkdir(parents=True, exist_ok=True)
 RESULTS = []
 
 
-def adb(*args, timeout=40, check=True):
+def adb(*args, timeout=40, check=True, include_stderr=False):
     p = subprocess.run(['adb', *args], capture_output=True, text=True, timeout=timeout)
     if check and p.returncode:
         raise AssertionError(f'adb {args}: {p.stdout} {p.stderr}')
-    return p.stdout.strip()
+    return (p.stdout + p.stderr if include_stderr else p.stdout).strip()
 
 
 def shell(*args, **kwargs):
@@ -55,12 +55,40 @@ def probe(command='inspect'):
 def start():
     shell('input', 'keyevent', 'KEYCODE_WAKEUP')
     shell('wm', 'dismiss-keyguard')
-    shell('am', 'start', '-W', '-n', f'{PACKAGE}/{NAMESPACE}.app.MainActivity')
+    result = shell('am', 'start', '-W', '-a', 'android.intent.action.MAIN',
+                   '-c', 'android.intent.category.LAUNCHER', '-n', f'{PACKAGE}/{NAMESPACE}.app.MainActivity')
+    assert re.search(r'^Status: ok$', result, re.M), result
+    return result
 
 
 def ui_xml():
     shell('uiautomator', 'dump', '/sdcard/f04-ui.xml')
     return shell('cat', '/sdcard/f04-ui.xml')
+
+
+def home_xml(xml):
+    return any(node.get('package') == PACKAGE and 'Подписки' in node.get('text', '')
+               for node in ET.fromstring(xml).iter('node'))
+
+
+def assert_fixture_delivery(state, before, expected_state):
+    rows = state['rows']
+    keys = [(row['type'], row['target'], row['offset']) for row in rows]
+    assert len(keys) == len(set(keys)) and all(key[0] == 'RENEWAL' for key in keys), state
+    target = before['fixture']['target']
+    matching = [row for row in rows if row['target'] == target and row['offset'] == 1]
+    expected = [row['id'] for row in before['rows'] if row['target'] == target and row['offset'] == 1]
+    assert len(matching) == 1 and [row['id'] for row in matching] == expected, state
+    assert matching[0]['state'] == expected_state and matching[0]['claim'] is None, state
+
+
+def control_ids(state):
+    return {work['id'] for work in state['work'] if work['control']}
+
+
+def completed_control_since(previous_ids, state):
+    return any(work['control'] and work['id'] not in previous_ids and work['state'] == 'SUCCEEDED'
+               for work in state['work'])
 
 
 def fixture():
@@ -69,17 +97,92 @@ def fixture():
     assert PACKAGE.endswith('.f04test')
     shell('pm', 'clear', PACKAGE)
     shell('pm', 'grant', PACKAGE, 'android.permission.POST_NOTIFICATIONS')
+    return prepare_fixture()
+
+
+def prepare_fixture():
     start()
-    until('Main screen loaded', ui_xml, lambda x: 'Подписки' in x)
+    until('Main screen loaded', ui_xml, home_xml)
     until('Startup reconciliation completed', probe,
           lambda s: all(w['state'] not in ('RUNNING', 'ENQUEUED', 'BLOCKED') for w in s['work'] if w['control']))
     shell('input', 'keyevent', 'KEYCODE_BACK')
     until('Activity finished', lambda: shell('dumpsys', 'activity', 'activities'),
           lambda x: not any(PACKAGE in line and 'mResumedActivity' in line for line in x.splitlines()))
     state = probe('prepare')
-    assert len(state['rows']) == 2 and all(r['state'] == 'PENDING' for r in state['rows']), state
-    assert state['payments'] == 0 and not state['notifications'], state
+    assert_fixture_delivery(state, state, 'PENDING')
+    assert not state['notifications'] and state['currentTarget'] == state['fixture']['target'], state
     return state
+
+
+def isolated_build(apk, tools):
+    badging = subprocess.check_output([str(tools / 'aapt'), 'dump', 'badging', str(apk)], text=True)
+    package = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging, re.M)
+    assert package and package[1] == PACKAGE, f'Refusing non-isolated APK: {apk}'
+    return int(package[2]), package[3]
+
+
+def certificate_sha256(apk, tools):
+    details = subprocess.check_output([str(tools / 'apksigner'), 'verify', '--print-certs', str(apk)], text=True)
+    digests = re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$', details, re.M)
+    assert len(digests) == 1, details
+    return digests[0]
+
+
+def installed_build():
+    info = shell('dumpsys', 'package', PACKAGE)
+    version = re.search(r'^\s*versionCode=(\d+)\b', info, re.M)
+    if not version:
+        return None
+    name = re.search(r'^\s*versionName=(.+)$', info, re.M)
+    first_install = re.search(r'^\s*firstInstallTime=(.+)$', info, re.M)
+    assert name and first_install, info
+    return {'version_code': int(version[1]), 'version_name': name[1].strip(), 'first_install_time': first_install[1].strip()}
+
+
+def settings_sha256(generation):
+    assert re.fullmatch(r'[0-9a-f-]{36}', generation), generation
+    path = f'files/datastore/settings-{generation}.preferences_pb'
+    output = shell('run-as', PACKAGE, 'sha256sum', path)
+    digest, _, _ = output.partition(' ')
+    assert re.fullmatch(r'[0-9a-f]{64}', digest), output
+    return digest
+
+
+def package_upgrade(previous, candidate, tools):
+    assert isolated_build(previous, tools) == (2, '0.2-f04-test')
+    assert isolated_build(candidate, tools) == (3, '0.3-f04-test')
+    previous_cert = certificate_sha256(previous, tools)
+    candidate_cert = certificate_sha256(candidate, tools)
+    assert previous_cert == candidate_cert, (previous_cert, candidate_cert)
+    assert installed_build() is None, 'Upgrade requires a fresh emulator with no installed test package'
+
+    assert adb('install', '-t', str(previous)).splitlines()[-1] == 'Success'
+    before_install = installed_build()
+    assert before_install and before_install['version_code'] == 2 and before_install['version_name'] == '0.2-f04-test', before_install
+    before = prepare_fixture()
+    generation = before['fixture']['generation']
+    before_settings = settings_sha256(generation)
+    (REPORT / 'upgrade-before.json').write_text(json.dumps({
+        'installed': before_install, 'fixture': before['fixture'], 'settings_sha256': before_settings,
+        'certificate_sha256': previous_cert,
+    }, indent=2), encoding='utf-8')
+
+    assert adb('install', '-r', '-t', str(candidate)).splitlines()[-1] == 'Success'
+    after_install = installed_build()
+    assert after_install and after_install['version_code'] == 3 and after_install['version_name'] == '0.3-f04-test', after_install
+    assert after_install['first_install_time'] == before_install['first_install_time'], (before_install, after_install)
+    start()
+    xml = until('Saved subscription is shown by the upgraded app', ui_xml, lambda value: any(
+        node.get('package') == PACKAGE and 'F04 Test Service' in (node.get('text', '') + node.get('content-desc', ''))
+        for node in ET.fromstring(value).iter('node')))
+    (REPORT / 'upgrade-subscription.xml').write_text(xml, encoding='utf-8')
+    (REPORT / 'upgrade-subscription.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
+    after = probe()
+    assert after['fixture'] == before['fixture'], (before, after)
+    assert after['currentTarget'] == before['currentTarget'] and after['time'] == before['time'], (before, after)
+    assert settings_sha256(generation) == before_settings, 'Persisted reminder preferences changed during upgrade'
+    return {'from': before_install, 'to': after_install, 'certificate_sha256': candidate_cert,
+            'fixture': after['fixture'], 'settings_sha256': before_settings, 'subscription_visible': True}
 
 
 def recover(before, kick=True):
@@ -89,18 +192,26 @@ def recover(before, kick=True):
     assert any(w['id'] == old_id for w in state['work']), state
     if kick:
         probe('kick')
+    due = next(row for row in before['rows'] if row['target'] == before['fixture']['target'])
     state = until('Native publish and durable acknowledgment', probe,
-                  lambda s: len(s['rows']) == 2 and all(r['state'] == 'DELIVERED' for r in s['rows'])
+                  lambda s: any(r['id'] == due['id'] and r['state'] == 'DELIVERED' for r in s['rows'])
                   and len(s['notifications']) == 1, timeout=45)
-    assert state['payments'] == 0, state
+    assert_fixture_delivery(state, before, 'DELIVERED')
     expected = f"reminder:v1:{state['fixture']['generation']}:{state['fixture']['subscription']}"
-    assert state['notifications'][0]['tag'] == expected, state
-    text = state['notifications'][0]['text']
-    assert 'ожидается платёж' in text and 'крайний срок' in text, state
+    notification = state['notifications'][0]
+    assert notification['tag'] == expected and notification['title'] == 'Скоро продление: F04 Test Service', state
+    day = date.fromisoformat(due['target']).strftime('%d.%m.%Y')
+    assert notification['text'] == f'Сегодня ожидается платёж 399,00 RUB · {day}', state
+    state = until('Prior reconciliation completed', probe,
+                  lambda s: not any(work['control'] and work['state'] in ('RUNNING', 'ENQUEUED', 'BLOCKED')
+                                    for work in s['work']))
+    previous_controls = control_ids(state)
     probe('kick')
-    repeated = probe()
-    assert [r['id'] for r in state['rows']] == [r['id'] for r in repeated['rows']]
-    assert len(repeated['notifications']) == 1, repeated
+    repeated = until('Repeat reconciliation completed', probe,
+                     lambda s: completed_control_since(previous_controls, s))
+    assert_fixture_delivery(repeated, before, 'DELIVERED')
+    assert {row['id'] for row in state['rows']} == {row['id'] for row in repeated['rows']}, repeated
+    assert repeated['notifications'] == [notification], repeated
     return repeated
 
 
@@ -113,11 +224,36 @@ def kill_cached():
     return old
 
 
+def cold_launcher():
+    # The launcher path owns the process in both palettes after the install or upgrade.
+    initial = shell('cmd', 'uimode', 'night').split(':', 1)[-1].strip()
+    assert initial in ('auto', 'yes', 'no', 'custom_schedule', 'custom_bedtime'), initial
+    launches = []
+    try:
+        for theme, night in (('light', 'no'), ('dark', 'yes')):
+            shell('cmd', 'uimode', 'night', night)
+            shell('am', 'force-stop', PACKAGE)
+            assert not shell('pidof', PACKAGE, check=False)
+            previous_anrs = shell('logcat', '-b', 'events', '-d', '-s', 'am_anr').count(PACKAGE)
+            launch = start()
+            assert re.search(r'^LaunchState: COLD$', launch, re.M), launch
+            xml = until(f'{theme} cold launch renders the home screen', ui_xml, home_xml)
+            pid = shell('pidof', PACKAGE)
+            (REPORT / f'cold-launch-{theme}.xml').write_text(xml, encoding='utf-8')
+            (REPORT / f'cold-launch-{theme}.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
+            assert shell('pidof', PACKAGE) == pid, launch
+            assert shell('logcat', '-b', 'events', '-d', '-s', 'am_anr').count(PACKAGE) == previous_anrs, launch
+            launches.append({'theme': theme, 'am_start': launch})
+    finally:
+        shell('cmd', 'uimode', 'night', initial, check=False)
+    return {'launches': launches}
+
+
 def activity_finished():
     before = fixture()
     after = recover(before)
     assert not any(PACKAGE in x and 'mResumedActivity' in x for x in shell('dumpsys', 'activity', 'activities').splitlines())
-    return {'work': before['fixture']['work'], 'covered': len(after['rows'])}
+    return {'work': before['fixture']['work'], 'covered': sum(r['state'] == 'DELIVERED' for r in after['rows'])}
 
 
 def process_restart():
@@ -137,11 +273,13 @@ def process_restart():
     x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.attrib['bounds']))
     shell('input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
     xml = until('Cold PendingIntent opens details', ui_xml,
-                lambda x: 'F04 Test Service' in x and ('Изменить' in x or 'Редактировать' in x))
+                lambda x: all(any(n.get('package') == PACKAGE and n.get('text') == text
+                                  for n in ET.fromstring(x).iter('node'))
+                              for text in ('F04 Test Service', 'Редактировать')))
     (REPORT / 'cold-details.xml').write_text(xml, encoding='utf-8')
     (REPORT / 'cold-details.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
     shell('input', 'keyevent', 'KEYCODE_BACK')
-    until('Back returns to subscriptions', ui_xml, lambda x: 'Подписки' in x and 'Редактировать' not in x)
+    until('Back returns to subscriptions', ui_xml, lambda x: home_xml(x) and 'Редактировать' not in x)
     return {'old_pid': old, 'new_pid': after['pid'], 'cold_pending_intent': 'PASS'}
 
 
@@ -161,9 +299,12 @@ def reboot():
                       lambda: shell('run-as', PACKAGE, 'cat', 'files/f04-system-fixture.json', check=False),
                       lambda x: before['fixture']['work'] in x, timeout=30)
     assert json.loads(persisted) == before['fixture']
+    jobs = until('WorkManager restores native jobs after boot', lambda: shell('dumpsys', 'jobscheduler', PACKAGE),
+                 lambda x: f'{PACKAGE}/androidx.work.impl.background.systemjob.SystemJobService' in x)
+    (REPORT / 'reboot-jobs.txt').write_text(jobs, encoding='utf-8')
     after = recover(before)
-    return {'same_work': before['fixture']['work'], 'covered': len(after['rows']),
-            'real_reboot': True, 'user_state': user_state}
+    return {'same_work': before['fixture']['work'], 'covered': sum(r['state'] == 'DELIVERED' for r in after['rows']),
+            'real_reboot': True, 'user_state': user_state, 'native_jobs_restored': True}
 
 
 
@@ -174,7 +315,7 @@ def force_stop():
     # No expectation of background execution while stopped. Resume only through launcher.
     start()
     after = recover(before, kick=False)
-    return {'restored_after_allowed_launch': True, 'covered': len(after['rows'])}
+    return {'restored_after_allowed_launch': True, 'covered': sum(r['state'] == 'DELIVERED' for r in after['rows'])}
 
 
 def doze():
@@ -194,28 +335,39 @@ def doze():
         shell('input', 'keyevent', 'KEYCODE_WAKEUP')
         shell('wm', 'dismiss-keyguard')
     after = recover(before)
-    return {'deep_idle': True, 'covered': len(after['rows']), 'one_current_notification': True}
+    return {'deep_idle': True, 'covered': sum(r['state'] == 'DELIVERED' for r in after['rows']), 'one_current_notification': True}
 
 
 def timezone_receiver():
-    before = fixture()
-    recover(before)
     initial = shell('getprop', 'persist.sys.timezone')
     automatic = shell('settings', 'get', 'global', 'auto_time_zone')
     visited = []
     try:
         shell('settings', 'put', 'global', 'auto_time_zone', '0')
-        for zone in ('Europe/Amsterdam', 'Asia/Yekaterinburg', 'Europe/Amsterdam'):
-            old_controls = {w['id'] for w in probe()['work'] if w['control']}
+        # Compare rescheduling across offsets on the same local date, leaving midnight to TIME_SET.
+        zones = ('Europe/Amsterdam', 'Asia/Yekaterinburg', 'America/New_York',
+                 'America/Los_Angeles', 'Asia/Tokyo', 'Pacific/Auckland')
+        instant = int(shell('date', '+%s'))
+        local = {zone: datetime.fromtimestamp(instant, ZoneInfo(zone)) for zone in zones}
+        initial_zone, alternate_zone = next((first, second) for first in zones for second in zones
+                                             if first != second and local[first].date() == local[second].date()
+                                             and all(0 < local[zone].hour < 23 for zone in (first, second)))
+        shell('cmd', 'alarm', 'set-timezone', initial_zone)
+        until('Fixture timezone observed', lambda: shell('getprop', 'persist.sys.timezone'), lambda x: x == initial_zone)
+        before = fixture()
+        recover(before)
+        for zone in (alternate_zone, initial_zone, alternate_zone):
+            old_controls = control_ids(probe())
             response = shell('cmd', 'alarm', 'set-timezone', zone)
             assert 'SecurityException' not in response and 'Unknown command' not in response, response
             until('System timezone changed', lambda: shell('getprop', 'persist.sys.timezone'), lambda x: x == zone)
             state = until('Receiver reconciliation observed', probe,
-                          lambda x: x['zone'] == zone and any(w['control'] and w['id'] not in old_controls and w['state'] == 'SUCCEEDED' for w in x['work']))
+                          lambda x: x['zone'] == zone and completed_control_since(old_controls, x))
             assert state['currentTarget'] == before['fixture']['target']
             assert state['time'] == before['time']
-            assert len(state['rows']) == 2 and all(r['state'] == 'DELIVERED' for r in state['rows'])
-            assert len(state['notifications']) <= 1
+            assert_fixture_delivery(state, before, 'DELIVERED')
+            assert len(state['notifications']) <= 1, state
+            assert not any(w['delivery'] and w['state'] in ('ENQUEUED', 'RUNNING', 'BLOCKED') for w in state['work']), state
             visited.append(zone)
     finally:
         shell('cmd', 'alarm', 'set-timezone', initial, check=False)
@@ -232,8 +384,9 @@ class NotRun(Exception):
 
 def set_clock(iso):
     epoch = int(datetime.fromisoformat(iso).replace(tzinfo=ZoneInfo('Europe/Amsterdam')).timestamp()*1000)
-    result = shell('cmd', 'alarm', 'set-time', str(epoch), check=False)
-    if any(word in result for word in ('SecurityException', 'Permission Denial', 'Unknown command')):
+    result = shell('cmd', 'alarm', 'set-time', str(epoch), check=False, include_stderr=True)
+    if ('securityexception' in result.lower() or 'permission denial' in result.lower()
+            or 'unknown command' in result.lower()):
         raise NotRun('Emulator shell cannot set wall clock: ' + result)
     until('Actual wall clock moved', lambda: int(shell('date', '+%s')),
           lambda x: abs(x-epoch//1000) < 20)
@@ -247,19 +400,26 @@ def wall_clock_receiver():
         shell('settings', 'put', 'global', 'auto_time', '0')
         shell('settings', 'put', 'global', 'auto_time_zone', '0')
         shell('cmd', 'alarm', 'set-timezone', 'Europe/Amsterdam')
-        set_clock('2027-12-31T23:55:00')
+        set_clock('2028-01-01T00:00:00')
         before = fixture()
         assert before['currentTarget'] == '2028-01-01'
+        old_controls = control_ids(before)
+        set_clock('2027-12-31T08:55:00')
+        pre_midnight = until('Clock rollback schedules the pending renewal', probe,
+                            lambda state: completed_control_since(old_controls, state)
+                            and any(w['delivery'] and w['state'] == 'ENQUEUED' for w in state['work']))
+        assert_fixture_delivery(pre_midnight, before, 'PENDING')
+        assert not pre_midnight['notifications'], pre_midnight
         set_clock('2028-01-01T00:00:10')
-        after = recover(before, kick=False)  # TIME_SET receiver must request real reconciliation.
-        assert 'Сегодня' in after['notifications'][0]['text'], after
+        recover(before, kick=False)  # TIME_SET receiver must request real reconciliation.
         set_clock('2027-12-31T23:56:00')
         after = until('Clock rollback cleans stale day copy', probe,
                       lambda x: not x['notifications'] and all(r['state'] == 'DELIVERED' for r in x['rows']))
-        assert {r['id'] for r in before['rows']} == {r['id'] for r in after['rows']}
+        assert_fixture_delivery(after, before, 'DELIVERED')
         set_clock('2028-01-02T00:00:10')
-        after = until('Expired manual target has no delivery work', probe,
+        after = until('Expired renewal has no delivery work in the scheduling window', probe,
                       lambda x: not x['notifications'] and not any(w['delivery'] and w['state'] in ('ENQUEUED', 'RUNNING', 'BLOCKED') for w in x['work']))
+        assert_fixture_delivery(after, before, 'DELIVERED')
         assert sum(w['state'] in ('ENQUEUED', 'RUNNING', 'BLOCKED') for w in after['work']) <= 2
         return {'local_midnight': True, 'year_rollover': True, 'rollback_no_duplicate': True, 'expired_target': True}
     finally:
@@ -273,32 +433,42 @@ def wall_clock_receiver():
                 shell('settings', 'put', 'global', key, value, check=False)
 
 
+def record_scenario(name, test):
+    try:
+        result = {'scenario': name, 'status': 'PASS', 'evidence': test()}
+    except NotRun as error:
+        result = {'scenario': name, 'status': 'NOT RUN', 'reason': str(error)}
+    except Exception as error:
+        result = {'scenario': name, 'status': 'FAIL', 'error': str(error)}
+        try:
+            platform = adb('logcat', '-d', '-t', '300', '-s', 'ActivityManager', 'BroadcastQueue', 'AndroidRuntime', 'ReminderWorker')
+            (REPORT / f'{name}-logcat.txt').write_text(platform, encoding='utf-8')
+            (REPORT / f'{name}-anrs.txt').write_text(shell('logcat', '-b', 'events', '-d', '-s', 'am_anr'), encoding='utf-8')
+            print('SYSTEM_DIAGNOSTICS ' + name + '\n' + '\n'.join(platform.splitlines()[-35:]), flush=True)
+        except Exception as diagnostic_error:
+            result['diagnostic_error'] = str(diagnostic_error)
+    RESULTS.append(result)
+    print(json.dumps(result, ensure_ascii=False), flush=True)
+    (REPORT / 'results.json').write_text(json.dumps(RESULTS, ensure_ascii=False, indent=2), encoding='utf-8')
+
+
 def main():
     assert shell('getprop', 'ro.kernel.qemu') == '1', 'Refusing to run on a physical device'
     assert PACKAGE == 'com.glebskorobogatov.subscriptiontracker.f04test'
-    apk = 'app/build/outputs/apk/debug/app-debug.apk'
+    apk = Path('app/build/outputs/apk/debug/app-debug.apk')
     sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
     assert sdk, 'Missing Android SDK for APK identity check'
-    badging = subprocess.check_output([str(Path(sdk)/'build-tools/35.0.0/aapt'), 'dump', 'badging', apk], text=True)
-    assert re.search(r"^package: name='" + re.escape(PACKAGE) + r"'", badging), 'Refusing non-isolated APK'
-    adb('install', '-r', '-t', apk)
-    for name, test in [('finished_activity', activity_finished), ('process_and_cold_intent', process_restart),
+    tools = Path(sdk) / 'build-tools/35.0.0'
+    isolated_build(apk, tools)
+    upgraded = False
+    if previous := os.environ.get('F04_UPGRADE_BASELINE_APK'):
+        record_scenario('package_upgrade', lambda: package_upgrade(Path(previous), apk, tools))
+        upgraded = RESULTS[-1]['status'] == 'PASS'
+    if not upgraded:
+        adb('install', '-r', '-t', str(apk))
+    for name, test in [('cold_launcher', cold_launcher), ('finished_activity', activity_finished), ('process_and_cold_intent', process_restart),
                        ('real_reboot', reboot), ('force_stop_resume', force_stop), ('doze_recovery', doze), ('timezone_receiver', timezone_receiver), ('wall_clock_receiver', wall_clock_receiver)]:
-        try:
-            result = {'scenario': name, 'status': 'PASS', 'evidence': test()}
-        except NotRun as error:
-            result = {'scenario': name, 'status': 'NOT RUN', 'reason': str(error)}
-        except Exception as error:
-            result = {'scenario': name, 'status': 'FAIL', 'error': str(error)}
-            try:
-                platform = adb('logcat', '-d', '-t', '300', '-s', 'ActivityManager', 'BroadcastQueue', 'AndroidRuntime', 'ReminderWorker')
-                (REPORT / f'{name}-logcat.txt').write_text(platform, encoding='utf-8')
-                print('SYSTEM_DIAGNOSTICS ' + name + '\n' + '\n'.join(platform.splitlines()[-35:]), flush=True)
-            except Exception as diagnostic_error:
-                result['diagnostic_error'] = str(diagnostic_error)
-        RESULTS.append(result)
-        print(json.dumps(result, ensure_ascii=False), flush=True)
-        (REPORT / 'results.json').write_text(json.dumps(RESULTS, ensure_ascii=False, indent=2), encoding='utf-8')
+        record_scenario(name, test)
     assert all(r['status'] in ('PASS', 'NOT RUN') for r in RESULTS), 'System scenarios failed; inspect results.json'
 
 

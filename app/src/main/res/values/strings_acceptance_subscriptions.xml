@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="details_next_payment_title">Следующий платёж</string>
+    <string name="details_until_payment">До платежа</string>
+    <string name="details_until_access_ends">До окончания доступа</string>
+    <string name="details_days_compact">%1$d дн.</string>
+    <string name="details_cancellation_title">Отмена подписки</string>
+    <string name="details_cancellation_message">Отмени подписку у поставщика. Будущие платежи и напоминания будут исключены из учёта.</string>
+    <string name="details_cancellation_date_format">ДД.ММ.ГГ</string>
+</resources>

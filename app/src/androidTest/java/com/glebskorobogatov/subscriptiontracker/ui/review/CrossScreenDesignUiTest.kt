@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.graphics.ColorUtils
 import com.glebskorobogatov.subscriptiontracker.R
+import com.glebskorobogatov.subscriptiontracker.ui.assertClockTime
 import com.glebskorobogatov.subscriptiontracker.ui.openSettingsOffsets
 import com.glebskorobogatov.subscriptiontracker.ui.performScrollToIfScrollable
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
@@ -72,11 +73,14 @@ class CrossScreenDesignUiTest {
             compose.onNodeWithTag("settings_time").performScrollTo().assertIsDisplayed()
             noOverflow(compose.onNodeWithTag("settings_time_label",useUnmergedTree = true),"time $width/$font/$theme",2)
             noOverflow(compose.onNodeWithTag("settings_time_subtitle",useUnmergedTree = true),"time subtitle $width/$font/$theme")
-            noOverflow(compose.onNodeWithTag("settings_time_value",useUnmergedTree = true),"time value $width/$font/$theme",1)
-            compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).assertTextEquals("09:00")
+            compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithTag("settings_time").assertClockTime("09:00")
             val label = compose.onNodeWithTag("settings_time_label",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val value = compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            if(font == 1f) assertTrue("Time on right $width",value.left >= label.right)
+            val subtitle = compose.onNodeWithTag("settings_time_subtitle",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue("The time must be between the centered labels at $width/$font", label.bottom <= value.top && value.bottom <= subtitle.top)
+            assertTrue("The time and labels must share a horizontal center at $width/$font",
+                kotlin.math.abs(label.center.x - value.center.x) <= 1f && kotlin.math.abs(value.center.x - subtitle.center.x) <= 1f)
             targets(density,"time $width/$font/$theme")
             // Scrolling to the row hides the island. R-UI-07 shows it again at the top.
             val settings = compose.onNodeWithTag("settings_screen")

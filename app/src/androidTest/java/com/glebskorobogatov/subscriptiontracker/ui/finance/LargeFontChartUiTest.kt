@@ -14,7 +14,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.unit.dp
 import com.glebskorobogatov.subscriptiontracker.app.LargeFontReviewActivity
 import com.glebskorobogatov.subscriptiontracker.data.mapping.toDomain
-import com.glebskorobogatov.subscriptiontracker.data.settings.CostRankingPeriod
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
 import com.glebskorobogatov.subscriptiontracker.domain.forecast.ForecastEngine
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
@@ -48,7 +47,7 @@ class LargeFontChartUiTest {
         compose.setContent { density = LocalDensity.current.density
             TrackerTheme(theme) { Scaffold(bottomBar = { TrackerBottomNavigation(TrackerTab.Finance,{}) }) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-                    Box(Modifier.widthIn(max = 320.dp).fillMaxHeight()) { FinancePane(state, onMonth = { state = state.copy(month = it) }, period = CostRankingPeriod.YEAR) }
+                    Box(Modifier.widthIn(max = 320.dp).fillMaxHeight()) { FinancePane(state, onMonth = { state = state.copy(month = it) }) }
                 }
             } }
         }
@@ -63,16 +62,18 @@ class LargeFontChartUiTest {
                     layouts.forEach { assertEquals(2f,it.layoutInput.density.fontScale,0.01f); assertFalse(it.hasVisualOverflow) }
                     for(month in forecast.months.keys) {
                         compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_month_chart"))
-                        val node = compose.onNodeWithTag("finance_month_$month").performScrollTo().assertIsDisplayed()
+                        val node = compose.seekForecastMonth(month).performScrollTo().assertIsDisplayed()
                         val bounds = node.fetchSemanticsNode().boundsInRoot
                         assertTrue("Visible touch width $month: $bounds",bounds.width >= 48*density-1)
                         assertTrue("Visible touch height $month: $bounds",bounds.height >= 48*density-1)
                         node.performClick().assertIsSelected()
                     }
-                    val rank = "finance_ranking_amount_${row.id}"
-                    compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag(rank))
+                    compose.onNodeWithTag("finance_screen").performScrollToKey("monthly_chart")
+                    compose.seekForecastMonth(YearMonth.of(2027, 1)).performClick()
+                    val exact = "finance_selected_total"
+                    compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag(exact))
                     val amountLayouts = mutableListOf<TextLayoutResult>()
-                    compose.onNodeWithTag(rank).assertIsDisplayed().assertTextEquals("92 233 720 368 547 758,07 ₽")
+                    compose.onNodeWithTag(exact).assertIsDisplayed().assertTextEquals("92 233 720 368 547 758,07 ₽")
                         .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(amountLayouts) }
                     assertTrue(amountLayouts.isNotEmpty() && amountLayouts.none { it.hasVisualOverflow })
                     val content = compose.onNodeWithTag("finance_screen").fetchSemanticsNode().boundsInRoot

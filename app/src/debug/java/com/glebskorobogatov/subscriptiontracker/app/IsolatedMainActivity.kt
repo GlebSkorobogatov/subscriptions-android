@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 
 /** Instrumentation host only; launcher and release builds always use MainActivity. */
 class IsolatedMainActivity : MainActivity() {
+    override val usesPlatformAppearance = false
     private lateinit var dataset: UUID
     private var pauseNavigationLookup = false
     override fun onCreate(savedInstanceState: Bundle?) {

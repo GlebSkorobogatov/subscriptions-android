@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -127,17 +128,17 @@ class R5aEditorUiTest {
         open()
         compose.onNodeWithTag("frequency_month").assertIsSelected()
         compose.onNodeWithTag("field_count").assertDoesNotExist()
-        compose.onNodeWithTag("frequency_quarter").performClick().assertIsSelected()
+        compose.onNodeWithTag("frequency_quarter").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
         compose.onNodeWithTag("field_count").assertDoesNotExist()
-        compose.onNodeWithTag("frequency_custom").performClick().assertIsSelected()
+        compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
         compose.onNodeWithTag("field_count").performScrollTo().assertTextContains("1")
         compose.onNodeWithTag("frequency_unit_DAY").assertIsSelected()
         compose.onNodeWithTag("field_count").performTextReplacement("6")
         compose.onNodeWithTag("frequency_unit_MONTH").performScrollTo().performClick().assertIsSelected()
         compose.onNodeWithTag("frequency_custom").assertIsSelected()
-        compose.onNodeWithTag("frequency_week").performClick().assertIsSelected()
+        compose.onNodeWithTag("frequency_week").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
         compose.onNodeWithTag("field_count").assertDoesNotExist()
-        compose.onNodeWithTag("frequency_custom").performClick()
+        compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithTag("field_count").assertTextContains("1")
         val before = compose.onNodeWithTag("field_date").fetchSemanticsNode()
         val original = before.config[SemanticsProperties.EditableText].text
@@ -184,7 +185,7 @@ class R5aEditorUiTest {
 
     @Test fun customModeKeepsPresetValuesUntilAnExplicitCapsuleAndSurvivesRotation() {
         open()
-        compose.onNodeWithTag("frequency_custom").performClick().assertIsSelected()
+        compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
         compose.onNodeWithTag("field_count").performScrollTo().assertTextContains("1")
         compose.onNodeWithTag("frequency_unit_DAY").assertIsSelected()
         compose.onNodeWithTag("frequency_unit_MONTH").performScrollTo().performClick().assertIsSelected()
@@ -192,7 +193,7 @@ class R5aEditorUiTest {
         compose.onNodeWithTag("frequency_month").assertIsNotSelected()
         compose.onNodeWithTag("field_count").assertIsDisplayed().performTextReplacement("6")
         compose.onNodeWithTag("frequency_custom").assertIsSelected()
-        compose.onNodeWithTag("frequency_custom").performClick()
+        compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithTag("field_count").assertTextContains("6")
         compose.onNodeWithTag("frequency_unit_MONTH").assertIsSelected()
         compose.onNodeWithTag("field_count").performTextReplacement("1")
@@ -310,13 +311,19 @@ class R5aEditorUiTest {
 
     @Test fun pinnedSaveStaysAvailableWithImeScrollFontAndLandscape() {
         open()
+        compose.onNodeWithTag("editor_title").assertIsDisplayed()
         compose.onNodeWithTag("field_name").performClick().performTextInput("Клавиатура")
         showIme()
-        compose.onNodeWithTag("editor_save").assertIsDisplayed()
+        compose.onNodeWithTag("editor_title").assertDoesNotExist()
+        compose.onNodeWithTag("editor_ime_back").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("editor_save").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("field_name").assertIsDisplayed().assertIsFocused().assertTextContains("Клавиатура")
         editorAboveIme()
         shot("ime")
         back()
         compose.waitUntil(5_000) { !imeVisible() }
+        compose.onNodeWithTag("editor_title").assertIsDisplayed()
+        compose.onNodeWithTag("editor_ime_back").assertDoesNotExist()
         compose.onNodeWithTag("editor_extra").performScrollTo().performClick()
         compose.onNodeWithTag("field_start").performScrollTo()
         val field = compose.onNodeWithTag("field_start").fetchSemanticsNode().boundsInRoot
@@ -379,10 +386,15 @@ class R5aEditorUiTest {
             steps.await("continue editing.after") { !steps.hasWarning() }
             compose.onNodeWithTag("field_name").assertTextContains("Черновик R5a")
             compose.onNodeWithTag("editor_extra").performScrollTo().performClick()
-            compose.onNodeWithTag("field_anchorDay").performScrollTo().performTextInput("31")
+            val anchorDay = compose.onNodeWithTag("field_anchorDay")
+            anchorDay.performScrollTo().assertIsDisplayed().performTouchInput { click() }
+            steps.await("anchor day keyboard ready", ::imeVisible)
+            anchorDay.assertIsFocused().performTextInput("31")
+            anchorDay.assertTextEquals("31")
+            steps.record("anchor day entered before recreation")
             compose.activityRule.scenario.recreate()
             compose.onNodeWithTag("field_name").assertTextContains("Черновик R5a")
-            compose.onNodeWithTag("field_anchorDay").performScrollTo().assertTextContains("31")
+            anchorDay.performScrollTo().assertTextEquals("31")
             steps.record("draft restored")
             compose.onNodeWithTag("editor_save").performTouchInput { doubleClick() }
             compose.onNodeWithTag("subscription_editor").assertExists()

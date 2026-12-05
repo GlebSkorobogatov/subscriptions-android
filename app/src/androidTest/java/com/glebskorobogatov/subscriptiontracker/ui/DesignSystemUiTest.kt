@@ -53,7 +53,7 @@ class DesignSystemUiTest {
 
     @Test fun tabsExposeNamesRolesAndExactlyOneSelection() {
         navigation()
-        for ((tab, label) in listOf(TrackerTab.Subscriptions to "Подписки", TrackerTab.Finance to "Статистика", TrackerTab.Settings to "Настройки")) {
+        for ((tab, label) in listOf(TrackerTab.Subscriptions to "Подписки", TrackerTab.Finance to "Финансы", TrackerTab.Settings to "Настройки")) {
             compose.onNodeWithTag(tab.tag).assertContentDescriptionEquals(label).assertHasClickAction()
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick().assertIsSelected()
             compose.onAllNodes(isSelected()).assertCountEquals(1)
@@ -65,10 +65,10 @@ class DesignSystemUiTest {
         val density = compose.density.density
         val host = compose.onNodeWithTag("host").fetchSemanticsNode().boundsInRoot
         val island = compose.onNodeWithTag("bottom_navigation").fetchSemanticsNode().boundsInRoot
-        assertEquals((host.width-204f*density)/2,island.left-host.left,1f)
-        assertEquals((host.width-204f*density)/2,host.right-island.right,1f)
+        assertEquals((host.width-256f*density)/2,island.left-host.left,1f)
+        assertEquals((host.width-256f*density)/2,host.right-island.right,1f)
         assertEquals(36f * density, host.bottom - island.bottom, 1f)
-        assertEquals(60f * density,island.height,1f)
+        assertEquals(58f * density,island.height,1f)
         compose.onNodeWithTag("test_list").performScrollToIndex(99)
         compose.onNodeWithTag("row_99").assertIsDisplayed()
         assertTrue(compose.onNodeWithTag("row_99").fetchSemanticsNode().boundsInRoot.bottom < island.top)
@@ -81,7 +81,7 @@ class DesignSystemUiTest {
             val bounds = node.fetchSemanticsNode().boundsInRoot
             assertTrue("$tab touch width ${bounds.width}px must be at least 48dp", bounds.width >= 48 * compose.density.density)
             assertTrue("$tab touch height ${bounds.height}px must be at least 48dp", bounds.height >= 48 * compose.density.density)
-            val label = when(tab) { TrackerTab.Subscriptions -> "Подписки"; TrackerTab.Finance -> "Статистика"; TrackerTab.Settings -> "Настройки" }
+            val label = when(tab) { TrackerTab.Subscriptions -> "Подписки"; TrackerTab.Finance -> "Финансы"; TrackerTab.Settings -> "Настройки" }
             node.assertContentDescriptionEquals(label)
             compose.onAllNodesWithText(label).assertCountEquals(0) // icons only, accessible labels remain.
             node.performClick().assertIsSelected()
@@ -95,7 +95,7 @@ class DesignSystemUiTest {
                 TrackerBottomNavigation(TrackerTab.Settings, {}, windowInsets = WindowInsets(0, 0, 0, 0))
             } }
         }
-        assertEquals(204f * compose.density.density,
+        assertEquals(256f * compose.density.density,
             compose.onNodeWithTag("bottom_navigation").fetchSemanticsNode().size.width.toFloat(), 1f)
     }
 

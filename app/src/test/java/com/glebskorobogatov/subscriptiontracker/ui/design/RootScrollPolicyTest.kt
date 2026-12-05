@@ -1,7 +1,6 @@
 package com.glebskorobogatov.subscriptiontracker.ui.design
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
@@ -24,7 +23,7 @@ class RootScrollPolicyTest {
         p.scroll(0f,-24f); assertTrue(p.hidden)
         repeat(30) { p.scroll(0f,5f); p.scroll(0f,-5f) }; assertTrue(p.hidden)
     }
-    @Test fun horizontalChartGesturesCannotHideThePanels() {
+    @Test fun horizontalGesturesCannotHideThePanels() {
         val p = scrolling(); repeat(30) { p.scroll(-100f,-3f) }; assertFalse(p.hidden)
     }
     @Test fun topAlwaysShowsBothPanels() {
@@ -49,27 +48,71 @@ class RootScrollPolicyTest {
     }
     @Test fun islandHasThreeRootsAndCompactAccessibleGeometry() {
         assertEquals(listOf(TrackerTab.Subscriptions,TrackerTab.Finance,TrackerTab.Settings),TrackerTab.entries)
-        assertEquals(204.dp,TrackerDimensions.navigationMaxWidth)
-        assertEquals(60.dp,TrackerDimensions.navigationHeight)
-        assertTrue((204-12)/3 >= 48)
-        assertEquals(0.85f,TrackerChrome.islandAlpha)
-        assertTrue(TrackerChrome.headerAlpha in 0.90f..0.96f)
+        assertEquals(256.dp, TrackerDimensions.navigationMaxWidth)
+        assertEquals(58.dp, TrackerDimensions.navigationHeight)
+        assertEquals(28.dp, TrackerDimensions.navigationIconSize)
+        assertTrue((256 - 10) / 3 >= 48)
     }
-    @Test fun foregroundContrastSurvivesExtremeContentBehindTranslucentPanels() {
-        fun ratio(a: Color,b: Color): Float {
-            val x=a.luminance(); val y=b.luminance();return (maxOf(x,y)+0.05f)/(minOf(x,y)+0.05f)
+    @Test fun foregroundContrastOnOpaquePanels() {
+        fun ratio(a: Color, b: Color): Float {
+            val x = a.luminance()
+            val y = b.luminance()
+            return (maxOf(x, y) + 0.05f) / (minOf(x, y) + 0.05f)
         }
-        for(c in listOf(LightTrackerColors,DarkTrackerColors)) for(behind in listOf(Color.White,Color.Black)) {
-            val island = c.surfaceRaised.copy(alpha = TrackerChrome.islandAlpha).compositeOver(behind)
-            val header = c.background.copy(alpha = TrackerChrome.headerAlpha).compositeOver(behind)
-            assertTrue(ratio(c.textSecondary,island) >= 3f) // icons only, no small tab labels
-            assertTrue(ratio(c.textPrimary,c.selectedTabBg) >= 3f)
-            assertTrue(ratio(c.textPrimary,header) >= 4.5f)
+        for (c in listOf(LightTrackerColors, DarkTrackerColors)) {
+            assertEquals(1f, c.surface.alpha)
+            assertEquals(1f, c.surfaceRaised.alpha)
+            assertTrue(ratio(c.textSecondary, c.surfaceRaised) >= 3f)
+            assertTrue(ratio(c.textPrimary, c.selectedTabBg) >= 3f)
+            assertTrue(ratio(c.textPrimary, c.surface) >= 4.5f)
         }
+    }
+    @Test fun animatedPanelsFollowVerticalDistanceAndReverseImmediately() {
+        val p = scrolling()
+        p.scroll(0f, -28f, animated = true)
+        assertEquals(0.5f, p.exposure, 0.001f)
+        p.scroll(30f, -15f, animated = true)
+        assertEquals(0.5f, p.exposure, 0.001f)
+        p.scroll(0f, 14f, animated = true)
+        assertEquals(0.75f, p.exposure, 0.001f)
+        p.scroll(0f, -100f, animated = true)
+        assertTrue(p.hidden)
+    }
+    @Test fun controllerOnlyHidesForVerticalDragFromItsOwnScrollState() {
+        val controller = RootPanelController(TrackerTab.Finance)
+        var viewport = RootViewport(scrollable = true, top = false, scrolling = true)
+        controller.readViewport = { viewport }
+        controller.scroll(0f, -80f, animated = true)
+        assertFalse(controller.hidden)
+        viewport = viewport.copy(dragging = true)
+        controller.scroll(-80f, -15f, animated = true)
+        assertFalse(controller.hidden)
+        controller.scroll(0f, -80f, animated = true)
+        assertTrue(controller.hidden)
+    }
+    @Test fun restoredExposureSurvivesFirstMeasuredScrolledViewport() {
+        val p = RootScrollPolicy(0.25f)
+        p.viewport(true, false)
+        assertEquals(0.25f, p.exposure, 0.001f)
+        p.viewport(true, true)
+        assertEquals(1f, p.exposure, 0.001f)
     }
     @Test fun futureAnimationPreferenceAndSystemZeroBothGiveInstantTransitions() {
         assertEquals(0,TrackerMotion.durationMillis(false,1f))
         assertEquals(0,TrackerMotion.durationMillis(true,0f))
         assertEquals(220,TrackerMotion.durationMillis(true,1f))
+    }
+
+    @Test fun aFocusTargetFitsBetweenBothIslandsWhenThereIsEnoughRoom() {
+        assertEquals(-48f, verticalSafeBringIntoViewDistance(0f, 24f, 40f, 640f, 82f, 72f), 0f)
+        assertEquals(35f, verticalSafeBringIntoViewDistance(10f, 545f, 48f, 640f, 82f, 72f), 0f)
+        assertEquals(8f, verticalSafeBringIntoViewDistance(8f, 24f, 520f, 640f, 82f, 72f), 0f)
+    }
+
+    @Test fun titleProgressDoesNotJumpWhenThePagerChangesItsClosestIndex() {
+        assertEquals(RootTitlePosition(0, 1, 0.25f), rootTitlePosition(0.25f))
+        assertEquals(RootTitlePosition(0, 1, 0.75f), rootTitlePosition(1f - 0.25f))
+        assertEquals(RootTitlePosition(1, 2, 0.25f), rootTitlePosition(1f + 0.25f))
+        assertEquals(RootTitlePosition(2, 2, 0f), rootTitlePosition(2f))
     }
 }

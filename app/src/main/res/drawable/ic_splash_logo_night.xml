@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="432" android:viewportHeight="432">
+    <path android:pathData="@string/launcher_path_progress_remainder"
+        android:strokeColor="#797777" android:strokeWidth="22.2" android:strokeLineCap="round" />
+    <path android:pathData="@string/launcher_path_progress_elapsed"
+        android:strokeColor="#EEEEEE" android:strokeWidth="22.2" android:strokeLineCap="round" />
+    <path android:pathData="@string/launcher_path_bell" android:fillColor="#EEEEEE" />
+    <path android:pathData="@string/launcher_path_clapper" android:fillColor="#EEEEEE" />
+</vector>

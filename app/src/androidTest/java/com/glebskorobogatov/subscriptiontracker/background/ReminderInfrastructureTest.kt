@@ -172,6 +172,34 @@ class ReminderInfrastructureTest {
         assertEquals(moved,task())
     }
 
+    @Test fun editedTimeAndTimezoneReplacePendingWorkWithoutRepeatingDeliveredDays() = runBlocking {
+        val run = runtime()
+        run.reconcile()
+        val initial = task()
+        val ids = db.deliveries().all().map { it.id }.toSet()
+        val chosen = LocalTime.of(18, 25)
+        lease.repository.update { it.copy(reminderLocalTime = chosen) }
+        localZone = ZoneId.of("Asia/Yekaterinburg")
+        run.reconcile()
+        val moved = task()
+        assertEquals(Instant.parse("2027-01-02T13:25:00Z"), moved.at)
+        assertNotEquals(initial.fingerprint, moved.fingerprint)
+        assertEquals(ids, db.deliveries().all().map { it.id }.toSet())
+        assertEquals(setOf(3, 1), lease.repository.settings.first().renewalOffsets)
+
+        instant = moved.at
+        run.process(dataset, sub.id, initial.fingerprint)
+        assertEquals(0, publications.get())
+        run.process(dataset, sub.id, moved.fingerprint)
+        assertEquals(1, publications.get())
+        lease.repository.update { it.copy(reminderLocalTime = LocalTime.of(23, 59)) }
+        repeat(2) { run.reconcile() }
+        assertEquals(Instant.parse("2027-01-04T18:59:00Z"), task().at)
+        assertEquals(DeliveryState.DELIVERED, db.deliveries().all().single { it.offsetDays == 3 }.state)
+        run.process(dataset, sub.id, moved.fingerprint)
+        assertEquals(1, publications.get())
+    }
+
     @Test fun expiredEventIsNotRecoveredAsOldWarning(): Unit = runBlocking {
         runtime().reconcile(); instant = Instant.parse("2027-01-06T10:00:00Z"); runtime().reconcile()
         assertTrue(db.deliveries().all().all { it.state == DeliveryState.SKIPPED }); assertTrue(scheduler.tasks.isEmpty()); assertEquals(0,publications.get())

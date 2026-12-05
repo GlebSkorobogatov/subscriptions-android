@@ -22,7 +22,7 @@ enum class DetailsAction { Disable, EditEnd, Archive, Reactivate, Delete }
 data class DetailsUiState(val today: LocalDate = LocalDate.now(), val phase: DetailsPhase = DetailsPhase.Loading, val data: Detail? = null,
     val error: Int? = null, val action: DetailsAction? = null, val fields: Map<String,String> = emptyMap(),
     val frozen: Boolean = false, val conflicted: Boolean = false, val deleted: Boolean = false,
-    val archived: Boolean = false, val customFrequency: Boolean? = null)
+    val archived: Boolean = false, val customFrequency: Boolean? = null, val completedActionFeedback: Int? = null)
 
 class DetailsViewModel(private val saved: SavedStateHandle, private val owner: SubscriptionsViewModel,
     private val id: UUID) : ViewModel() {
@@ -43,6 +43,13 @@ class DetailsViewModel(private val saved: SavedStateHandle, private val owner: S
     }
     private val mutable = MutableStateFlow(restored())
     val state = mutable.asStateFlow()
+
+    internal fun takeOperationFeedback(): Int? {
+        val current = mutable.value
+        val feedback = current.completedActionFeedback ?: return null
+        mutable.value = current.copy(completedActionFeedback = null)
+        return feedback
+    }
     private var reader: Job? = null
     private var operation: Job? = null
     init { refresh(discard = false) }
@@ -89,7 +96,8 @@ class DetailsViewModel(private val saved: SavedStateHandle, private val owner: S
             SubscriptionDomain().nextDue(record.schedule,owner.today())
         }
         val fields = hashMapOf("amount" to RubPrice(row.priceMinor).format(),
-            "date" to owner.today().toString(), "end" to end?.toString().orEmpty(),
+            "date" to owner.today().toString(),
+            "end" to end?.let { if (action == DetailsAction.Disable) it.cancellationDateInput() else it.toString() }.orEmpty(),
             "unit" to row.intervalUnit.name, "count" to row.intervalCount.toString())
         saved["snapshot"] = SubscriptionSnapshot.snapshot(row)
         owner.activeDatasetId()?.let { saved["generation"] = it.toString() }
@@ -146,7 +154,7 @@ class DetailsViewModel(private val saved: SavedStateHandle, private val owner: S
             generation = saved.get<String>("generation")
             if (generation != null && generation != owner.activeDatasetId()?.toString()) { conflict(); return }
             command = when (action) {
-                DetailsAction.Disable -> LifecycleCommand.Cancel(LocalDate.parse(fields.getValue("end")))
+                DetailsAction.Disable -> LifecycleCommand.Cancel(parseCancellationDate(fields.getValue("end")))
                 DetailsAction.EditEnd -> LifecycleCommand.EditEnd(LocalDate.parse(fields.getValue("end")))
                 DetailsAction.Archive -> LifecycleCommand.Archive
                 DetailsAction.Reactivate -> {
@@ -173,8 +181,17 @@ class DetailsViewModel(private val saved: SavedStateHandle, private val owner: S
                     else use.changeLifecycle(snapshot,requireNotNull(command),Instant.now())
                 }
                 clearDraft()
+                val feedback = when (action) {
+                    DetailsAction.EditEnd -> R.string.editor_save_feedback
+                    DetailsAction.Archive -> R.string.subscription_archived_feedback
+                    DetailsAction.Delete -> R.string.subscription_deleted_feedback
+                    DetailsAction.Reactivate -> R.string.subscription_restored_feedback
+                        .takeIf { snapshot.state == SubscriptionState.ARCHIVED }
+                    else -> null
+                }
                 mutable.value = state.value.copy(phase = if (state.value.data == null) DetailsPhase.NotFound else DetailsPhase.Content,
-                    deleted = action == DetailsAction.Delete, archived = action == DetailsAction.Archive)
+                    deleted = action == DetailsAction.Delete, archived = action == DetailsAction.Archive,
+                    completedActionFeedback = feedback)
             } catch (e: CancellationException) {
                 // Keep the submitted snapshot locked. An interrupted response establishes neither success nor failure.
                 val current = state.value

@@ -20,7 +20,9 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
+import com.glebskorobogatov.subscriptiontracker.ui.assertClockTime
 import com.glebskorobogatov.subscriptiontracker.ui.openSettingsOffsets
+import com.glebskorobogatov.subscriptiontracker.ui.revealSettingsTouchTarget
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -112,24 +114,29 @@ class SettingsRedesignUiTest {
         compose.onNodeWithText("Сохраняем настройку…").assertDoesNotExist()
         assertEquals(before,scroll(),1f)
         compose.onNodeWithTag("tab_settings").assertIsSelected()
-        compose.onNodeWithTag("settings_version").performScrollTo().assertIsDisplayed()
+        val version = compose.onNodeWithTag("settings_version").performScrollTo().assertIsDisplayed()
+        val offsetBeforeRecreation = scroll()
+        assertTrue("The version test must save a scrolled viewport", offsetBeforeRecreation > before)
         compose.activityRule.scenario.recreate()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("settings_version").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("settings_screen").assertExists()
-        compose.onNodeWithTag("settings_animations").performScrollTo().assertIsOff()
-        compose.onNodeWithTag("settings_version").assertIsDisplayed()
-        compose.onNodeWithTag("settings_animations").performScrollTo().performClick()
+        compose.onNodeWithTag("tab_settings").assertIsSelected()
+        assertEquals("Settings must restore the exact scroll offset", offsetBeforeRecreation, scroll(), 1f)
+        version.assertIsDisplayed()
+        compose.revealSettingsTouchTarget("settings_animations").assertIsOff().performTouchInput { click() }
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("settings_animations").fetchSemanticsNodes().any {
             it.config.getOrElse(SemanticsProperties.ToggleableState) { androidx.compose.ui.state.ToggleableState.Indeterminate } ==
                 androidx.compose.ui.state.ToggleableState.On && !it.config.contains(SemanticsProperties.Disabled)
         } }
     }
-    @Test fun offsetsStayGlobalTimeStaysFixedAndArchiveReturns() {
+    @Test fun offsetsStayGlobalAndArchiveReturns() {
         openSettings()
-        compose.onNodeWithTag("settings_time").performScrollTo().assert(SemanticsMatcher.keyNotDefined(androidx.compose.ui.semantics.SemanticsActions.OnClick))
-        compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).assertTextEquals("09:00")
+        compose.onNodeWithTag("settings_time").performScrollTo().assertHasClickAction()
+        compose.onNodeWithTag("settings_time").assertClockTime("09:00")
         compose.onNodeWithTag("settings_time_dialog").assertDoesNotExist()
         compose.openSettingsOffsets()
-        compose.onNodeWithText("Изменения сохраняются сразу и применяются ко всем активным подпискам.").assertExists()
+        compose.onNodeWithText("Для всех активных подписок").assertExists()
+        compose.onNodeWithText("Изменения сохраняются сразу.").assertExists()
         compose.onAllNodes(hasText("Индивидуальные",substring = true)).assertCountEquals(0)
         compose.onNodeWithTag("settings_payment_7").performScrollTo().performClick()
         compose.waitUntil(5_000) { offsetReady("settings_payment_7",true) }
@@ -145,7 +152,7 @@ class SettingsRedesignUiTest {
         compose.openSettingsOffsets()
         for(day in listOf(7,3,1,0)) compose.onNodeWithTag("settings_payment_$day").assertIsOff()
         compose.onNodeWithText("Готово").performClick()
-        compose.onNodeWithTag("settings_archive").performScrollTo().performClick()
+        compose.revealSettingsTouchTarget("settings_archive").performTouchInput { click() }
         compose.onNodeWithTag("archive_screen").assertExists()
         compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
         compose.onNodeWithContentDescription("Назад").performClick()
@@ -169,11 +176,13 @@ class SettingsRedesignUiTest {
         openSettings()
         val manager = compose.activity.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val disabled = !manager.areNotificationsEnabled()
-        val expected = if(disabled) "Уведомления отключены в системе" else "Уведомления разрешены"
+        val expected = if(disabled) "Запрещены" else "Разрешены"
         compose.onNodeWithText(expected).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Настройки уведомлений").performScrollTo().performClick()
+        compose.revealSettingsTouchTarget("settings_android_notifications")
+            .assert(hasText(if (disabled) "Разрешить уведомления" else "Системные уведомления")).performTouchInput { click() }
         val device = UiDevice.getInstance(instrumentation)
-        assertNotNull(device.wait(Until.findObject(By.pkg("com.android.settings")),8_000))
+        assertNotNull("Tapping the app's notification settings must open Android Settings",
+            device.wait(Until.findObject(By.pkg("com.android.settings")), 8_000))
         device.pressBack()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("settings_screen").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Android может задерживать напоминания. Время задаётся по текущему местному времени устройства.").performScrollTo().assertIsDisplayed()
@@ -223,7 +232,7 @@ class SettingsRedesignUiTest {
             compose.onNodeWithTag("tab_subscriptions").assertIsSelected()
             compose.mainClock.autoAdvance = false
             val content = compose.onNodeWithText("Добавить подписку").fetchSemanticsNode().boundsInRoot
-            val home = meanIn(content)
+            val home = pixelsIn(content)
             compose.onNodeWithTag("tab_settings").performTouchInput {
                 down(center)
                 advanceEventTime(16)
@@ -233,42 +242,58 @@ class SettingsRedesignUiTest {
             while(compose.onAllNodesWithTag("settings_screen").fetchSemanticsNodes().isEmpty()) {
                 compose.mainClock.advanceTimeByFrame()
                 elapsed += 16
-                if(elapsed > 1_000) fail("settings did not open after ${elapsed}ms, home=$home")
+                if(elapsed > 1_000) fail("settings did not open after ${elapsed}ms")
             }
             // The new screen is composed before its first painted frame. Two frames is the draw,
             // not a 220 ms fade: a real fade would still be far from the settled pixels.
             repeat(2) { compose.mainClock.advanceTimeByFrame() }
-            val entering = meanIn(content)
+            val entering = pixelsIn(content)
             compose.mainClock.advanceTimeBy(400)
-            val entered = meanIn(content)
+            val entered = pixelsIn(content)
             assertInstant("root crossfade at ${elapsed}ms",home,entering,entered)
             compose.onNodeWithTag("settings_animations").assertIsOn()
             val range = compose.onNodeWithTag("settings_screen").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
             assertTrue("settings content scrolls",range.maxValue() > range.value())
             val island = compose.onNodeWithTag("bottom_navigation").fetchSemanticsNode().boundsInRoot
             val header = compose.onNodeWithTag("root_header").fetchSemanticsNode().boundsInRoot
-            val islandShown = meanIn(island)
-            val headerShown = meanIn(header)
-            compose.onNodeWithTag("settings_screen").performTouchInput {
-                swipe(Offset(centerX,height * 0.75f),Offset(centerX,height * 0.22f),32)
+            val islandShown = pixelsIn(island)
+            val headerShown = pixelsIn(header)
+            val settings = compose.onNodeWithTag("settings_screen")
+            settings.performTouchInput {
+                down(Offset(centerX, height * 0.75f))
+                moveTo(Offset(centerX, height * 0.55f), delayMillis = 64)
+                moveTo(Offset(centerX, height * 0.22f), delayMillis = 64)
             }
-            repeat(2) { compose.mainClock.advanceTimeByFrame() }
-            val islandHiding = meanIn(island)
-            val headerHiding = meanIn(header)
-            compose.mainClock.advanceTimeBy(280)
-            val islandHidden = meanIn(island)
-            val headerHidden = meanIn(header)
-            assertInstant("island hide",islandShown,islandHiding,islandHidden)
-            assertInstant("header hide",headerShown,headerHiding,headerHidden)
-            compose.onNodeWithTag("settings_screen").performTouchInput {
-                swipe(Offset(centerX,height * 0.22f),Offset(centerX,height * 0.75f),32)
+            try {
+                // Keep the pointer down while sampling the chrome. Content would otherwise
+                // keep moving under the former island bounds during scroll deceleration.
+                repeat(2) { compose.mainClock.advanceTimeByFrame() }
+                compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
+                compose.onNodeWithTag("root_header").assertDoesNotExist()
+                val islandHiding = pixelsIn(island)
+                val headerHiding = pixelsIn(header)
+                compose.mainClock.advanceTimeBy(280)
+                val islandHidden = pixelsIn(island)
+                val headerHidden = pixelsIn(header)
+                // Light chrome can have almost the same brightness as its background.
+                // Geometry above proves hide/show, while the pixels check for visual lag.
+                assertInstant("island hide", islandShown, islandHiding, islandHidden, minChange = 0.005f)
+                assertInstant("header hide", headerShown, headerHiding, headerHidden, minChange = 0.005f)
+                settings.performTouchInput {
+                    moveTo(Offset(centerX, height * 0.45f), delayMillis = 64)
+                    moveTo(Offset(centerX, height * 0.75f), delayMillis = 64)
+                }
+                repeat(2) { compose.mainClock.advanceTimeByFrame() }
+                assertEquals(island, compose.onNodeWithTag("bottom_navigation").fetchSemanticsNode().boundsInRoot)
+                assertEquals(header, compose.onNodeWithTag("root_header").fetchSemanticsNode().boundsInRoot)
+                val islandShowing = pixelsIn(island)
+                val headerShowing = pixelsIn(header)
+                compose.mainClock.advanceTimeBy(280)
+                assertInstant("island show", islandHidden, islandShowing, pixelsIn(island), minChange = 0.005f)
+                assertInstant("header show", headerHidden, headerShowing, pixelsIn(header), minChange = 0.005f)
+            } finally {
+                settings.performTouchInput { cancel() }
             }
-            repeat(2) { compose.mainClock.advanceTimeByFrame() }
-            val islandShowing = meanIn(island)
-            val headerShowing = meanIn(header)
-            compose.mainClock.advanceTimeBy(280)
-            assertInstant("island show",islandHidden,islandShowing,meanIn(island))
-            assertInstant("header show",headerHidden,headerShowing,meanIn(header))
         } finally {
             compose.mainClock.autoAdvance = true
             shell("settings put global animator_duration_scale 1")
@@ -279,25 +304,28 @@ class SettingsRedesignUiTest {
             }
         }
     }
-    private fun meanIn(bounds: Rect): Float {
+    private fun pixelsIn(bounds: Rect): FloatArray {
         val pixels = compose.onRoot().captureToImage().toPixelMap()
         val x0 = bounds.left.toInt().coerceIn(0,pixels.width - 1)
         val x1 = (bounds.right.toInt() - 1).coerceIn(0,pixels.width - 1)
         val y0 = bounds.top.toInt().coerceIn(0,pixels.height - 1)
         val y1 = (bounds.bottom.toInt() - 1).coerceIn(0,pixels.height - 1)
-        var sum = 0.0
-        var count = 0
-        for(y in y0..y1 step 3) for(x in x0..x1 step 3) {
+        val columns = (x1 - x0) / 3 + 1
+        val rows = (y1 - y0) / 3 + 1
+        return FloatArray(columns * rows) { index ->
+            val x = x0 + index % columns * 3
+            val y = y0 + index / columns * 3
             val color = pixels[x,y]
-            sum += (color.red + color.green + color.blue) / 3.0
-            count++
+            (color.red + color.green + color.blue) / 3f
         }
-        return if(count == 0) 0f else (sum / count).toFloat()
     }
-    private fun assertInstant(name: String,before: Float,early: Float,late: Float) {
-        val moved = kotlin.math.abs(before - late)
-        val residual = kotlin.math.abs(early - late)
-        assertTrue("$name pixels did not change: before=$before early=$early late=$late",moved > 0.02f)
-        assertTrue("$name was still moving after the first frames: before=$before early=$early late=$late",residual <= 0.012f && residual <= moved * 0.25f)
+
+    private fun assertInstant(name: String, before: FloatArray, early: FloatArray, late: FloatArray, minChange: Float = 0.02f) {
+        assertTrue("$name samples must cover the same region", late.isNotEmpty() && before.size == late.size && early.size == late.size)
+        // Compare corresponding positions so darker and lighter pixels cannot cancel.
+        val moved = late.indices.map { kotlin.math.abs(before[it] - late[it]) }.average()
+        val residual = late.indices.map { kotlin.math.abs(early[it] - late[it]) }.average()
+        assertTrue("$name pixels did not change enough: delta=$moved", moved > minChange)
+        assertTrue("$name was still moving after the first frames: delta=$moved residual=$residual", residual <= 0.012 && residual <= moved * 0.25)
     }
 }

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+report_dir=app/build/reports/redesign-api31-navigation
+app_id=com.glebskorobogatov.subscriptiontracker
+notification_package="$app_id.notifications"
+mkdir -p "$report_dir"
+
+capture_platform() {
+  adb logcat -d -s ActivityTaskManager ActivityManager AndroidRuntime ActivityScenario LifecycleMonitor TestRunner InputDispatcher OpenGLRenderer > "$report_dir/platform.log" || true
+  adb logcat -b events -d -s am_anr am_activity_launch_time am_activity_fully_drawn_time > "$report_dir/events.log" || true
+  adb shell dumpsys activity exit-info "$app_id" > "$report_dir/exit-info.txt" || true
+  adb shell dumpsys activity activities > "$report_dir/activities.txt" || true
+}
+trap capture_platform EXIT
+
+git rev-parse HEAD > "$report_dir/head.txt"
+adb shell getprop ro.build.fingerprint > "$report_dir/device.txt"
+classes="$notification_package.DetailsOperationNavigationUiTest,$notification_package.NotificationNavigationRaceUiTest"
+classes+=",$notification_package.NotificationNavigationUiTest#coldActivityIntentOpensCorrectUuidAndBackReturnsHome"
+classes+=",$notification_package.NotificationNavigationUiTest#actualImmutablePendingIntentStartsColdActivityAndBackWorks"
+classes+=",$app_id.ui.settings.SettingsReminderTimeUiTest,$app_id.ui.review.R4bGalleryUiTest"
+classes+=",$app_id.ui.ArchiveSettingsUiTest#defaultTimeCanBeChangedAndPersistsAcrossActivityRecreation"
+classes+=",$app_id.ui.SubscriptionsUiTest#cleanLaunchAndFirstAddNavigateToRealEditor"
+classes+=",$app_id.ui.design.RootChromeUiTest#disabledAnimationsAndZeroScaleHideOnTheNextFrameWhileEnabledMotionStaysVisible"
+classes+=",$app_id.ui.design.RootChromeUiTest#rowPlacesPriceRightOfNameAndProgressAcrossTheCardContent"
+classes+=",$app_id.ui.review.R5aGalleryUiTest#captureEditorStates"
+./gradlew :app:connectedDebugAndroidTest --no-daemon --max-workers=2 --console=plain \
+  "-Pandroid.testInstrumentationRunnerArguments.class=$classes" \
+  -Pandroid.testInstrumentationRunnerArguments.timeout_msec=90000 |& tee "$report_dir/gradle.log"

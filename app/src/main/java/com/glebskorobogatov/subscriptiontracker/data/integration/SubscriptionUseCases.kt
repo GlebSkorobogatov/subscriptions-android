@@ -150,9 +150,9 @@ class SubscriptionUseCases(
     }
 }
 
-/** Theme and animation edits keep the current reminder plan. Only offset membership reschedules it. */
+/** Only changes to the common renewal days or local time reschedule reminders. */
 internal fun settingsChangeReconcilesReminders(before: Settings, after: Settings) =
-    before.renewalOffsets != after.renewalOffsets
+    before.renewalOffsets != after.renewalOffsets || before.reminderLocalTime != after.reminderLocalTime
 
 internal suspend fun updateStoredSettings(
     repository: SettingsRepository,
