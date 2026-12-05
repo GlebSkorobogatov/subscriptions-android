@@ -49,6 +49,14 @@
 | Подпись | Android Debug, RSA 2048, APK v2 | Android Debug, RSA 2048, APK v2. Совпадает с прежней локальной сборкой `50ddada` |
 | Артефакт | [APK и SHA256SUMS](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47526463622/artifacts/15935323073) | `subscriptions-0.3-f04-test-ad5b92b.apk` приложена отдельно |
 
+### Уточнение кнопки «Готово»
+
+Стандартная капсула Material 3 `1.4.0` имеет высоту 40 dp. У неё отдельная расширенная область касания. В `9203668` визуальное измерение показало 40 dp. Тест ошибочно применил к нему минимум сенсорной цели. При системном шрифте 200% кнопки перенеслись на две строки. В `cc5afd9` горизонтальные отступы компактной капсулы уменьшены до 16 dp. Сценарий отдельно проверяет высоту по пикселям, область касания от 48 dp, касание за окрашенной границей и совпадение центров кнопок. [Спецификация](../../UI_DESIGN_SPEC.md#36-настройки) · [Наблюдения на 9203668](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47556883341/artifacts/15948502030)
+
+На `9203668` целевой API 31 завершился с 32 PASS, 2 FAIL, 0 SKIP, 0 NOT RUN. Старые сбои редактора, навигации, карточки и действия доступности в этом прогоне устранены. Задания API 33 и API 35 остановились на разрешении KSP до инструментального запуска. Локальная сборка прошла 444 JVM-теста и Lint с 0 ошибок. AndroidTest собрался при повторной компиляции без инкрементального кэша. [CI](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47556883341)
+
+Кандидат с последней правкой собран из `cc5afd90e1bf037ee7684b8f87c56ac4942a74df`. Имя файла `subscriptions-0.3-f04-test-cc5afd9.apk`, версия `0.3-f04-test`, код `3`, пакет `com.glebskorobogatov.subscriptiontracker.f04test`. SHA-256 `81af5b050d5d14549328b66734be9b9bec4d92ef25caa0a797e766ec2224987e`. Android Debug RSA 2048, APK v2. Отпечаток сертификата SHA-256 `84571c973f0b5c49ea02fa7642c4d0b1d5aa5c751f54b2f9f9f63deac407e093`, совпадает с прежней локальной сборкой `50ddada`.
+
 ## Контрольная точка доработок по ручной приёмке
 
 Ручная проверка `23deb0ff548794de01187c15a4127ca887ff2593` на Galaxy A55 дала 39 PASS, 1 FAIL (№40), 4 N/A (№20, 21, 22, 48) и 6 отложенных проверок (№17, 25, 41, 43, 46, 47). Закрытие пунктов зависит от результатов повторной приёмки. D-12 отозвано владельцем. [Реестр D-01–D-25](UI_REDESIGN_R01_R07_ACCEPTANCE_CHANGES.md) · [Чек-лист повторной приёмки](UI_REDESIGN_R01_R07_MANUAL_ACCEPTANCE.md) · [Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18)
