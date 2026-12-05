@@ -287,13 +287,18 @@ class SettingsReminderTimeUiTest {
         val previous = device.executeShellCommand("settings get system font_scale").trim().toFloatOrNull()
         device.executeShellCommand("settings put system font_scale 2.0")
         try {
-            compose.waitUntil(10_000) { compose.activity.resources.configuration.fontScale >= 1.99f }
+            compose.waitUntil(10_000) { observedFontScale(2f) }
             block()
         } finally {
             if (previous == null) device.executeShellCommand("settings delete system font_scale")
             else device.executeShellCommand("settings put system font_scale $previous")
+            compose.waitUntil(10_000) { observedFontScale(previous ?: 1f) }
         }
     }
+
+    private fun observedFontScale(expected: Float) = runCatching {
+        abs(compose.activity.resources.configuration.fontScale - expected) < 0.01f
+    }.getOrDefault(false)
 
     private fun capture(node: SemanticsNodeInteraction, name: String) {
         val path = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
