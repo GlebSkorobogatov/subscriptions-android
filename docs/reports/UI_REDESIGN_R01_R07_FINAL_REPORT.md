@@ -2,7 +2,37 @@
 
 ## Контрольная точка 6 декабря 2026 года
 
-Код приложения `cc5afd90e1bf037ee7684b8f87c56ac4942a74df` включает согласованные карточку, барабаны и компактное «Готово». Последующие коммиты добавляют проверки, стабилизируют CI и уточняют документацию. APK `0.3-f04-test`, versionCode `3`, пакет `com.glebskorobogatov.subscriptiontracker.f04test`. На точке `8ebab53` запущена полная повторная регрессия. [Новый CI](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47597406667) · [Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18)
+Код приложения `cc5afd90e1bf037ee7684b8f87c56ac4942a74df` включает согласованные карточку, барабаны и компактное «Готово». Последующие коммиты добавляют проверки, стабилизируют CI и уточняют документацию. APK `0.3-f04-test`, versionCode `3`, пакет `com.glebskorobogatov.subscriptiontracker.f04test`. [Текущий CI](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47600600400) · [Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18)
+
+### Проверки на `e48e82e` и APK для приёмки
+
+| Набор | PASS | FAIL | SKIP | NOT RUN |
+|---|---:|---:|---:|---:|
+| JVM, основной GitHub job | 444 | 0 | 0 | 0 |
+| API 31, целевой | 35 | 0 | 0 | 0 |
+| API 33, уведомления | 62 | 0 | 0 | 0 |
+| API 35, внешние сценарии | 9 | 0 | 0 | 0 |
+
+GitHub успешно скомпилировал приложение и Android-тесты, собрал изолированную APK и прошёл Lint. Проведён самостоятельный повтор локального Lint, 0 ошибок и 20 предупреждений. Gradle сохранил отдельные зависимости полного задания после Lint. Полная регрессия API 31 выполняется. [Прогон](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47600600400)
+
+API 31 и API 33 повторно подтвердили жесты и кнопки, холодные входы по уведомлению, уведомление во время сохранения, открытый календарь и системные разрешения. Кадры включают верхнюю позицию ландшафтного диалога при системном шрифте 200%, обе центральные цифры после прокрутки, а также обе кнопки диалога отмены при открытой нативной клавиатуре. [API 31 и галерея](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47600600400/artifacts/15966692167) · [API 33](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47600600400/artifacts/15966418651)
+
+API 35 установил `0.2-f04-test` из `50ddada` и обновил её командой `adb install -r -t` до `0.3-f04-test`, собранной с тем же ключом в том же задании. Сохранились время первой установки, синтетическая подписка, дата, время и SHA-256 DataStore `33fda5f0269adbf617aa8491f358481cd5d32650fc5d12b8809193f6373066d3`. Сохранённая запись показана на экране обновлённого приложения. [Системный отчёт и кадры](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47600600400/artifacts/15966512886)
+
+Два запуска лаунчера на API 35 подтвердили `LaunchState: COLD` и отсутствие ANR пакета. Время `am start -W` составило 1723 мс в светлой теме и 1237 мс в тёмной. Отдельно прошли холодный запуск из настоящего уведомления, восстановление после завершения и принудительной остановки процесса, реальный reboot с разблокировкой и восстановлением WorkManager, Doze, смена пояса и изменение системных часов через полночь. Повторное перепланирование сохраняет одно уведомление. Кадры холодных запусков показывают первое проверенное состояние главного экрана. [Системный отчёт и кадры](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47600600400/artifacts/15966512886)
+
+| Поле | Результат |
+|---|---|
+| Пакет, версия, code | `com.glebskorobogatov.subscriptiontracker.f04test`, `0.3-f04-test`, `3` |
+| Android | minSdk `31`, targetSdk `36` |
+| HEAD PR, SHA сборки GitHub | `e48e82eede806fa0d86ee804230f7741c757b2a5`, `799d200a8e386c18adc5a1335e8e222b3682c092` |
+| Последний коммит кода приложения | `cc5afd90e1bf037ee7684b8f87c56ac4942a74df` |
+| SHA-256 APK | `31c6b2af4c8af8adb0c27e26934ae2554f64b779d53f2e9b0671f03cd7f4473a` |
+| Сертификат | `C=US, O=Android, CN=Android Debug`, RSA 2048, APK v2 |
+| SHA-256 сертификата | `c097fb6529cbc5b99565dbd650dbb687689047ef733a056c3e9d8481396847f9` |
+| Артефакт | [Использованная APK и контрольная сумма](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47600600400/artifacts/15966404206) |
+
+Содержимое всех 186 записей совпадает с локальной APK, подписанной ранее сохранённым тестовым ключом `84571c97…`. Обновление с данными подтверждено для пары с совпадающей подписью. Ранее опубликованные APK 0.1 и 0.2 с другими отпечатками требуют их исходных ключей. Сценарий обновления работал только с установленным изолированным пакетом и сохранил его данные.
 
 ### Проверки на `7cac2dc`
 
