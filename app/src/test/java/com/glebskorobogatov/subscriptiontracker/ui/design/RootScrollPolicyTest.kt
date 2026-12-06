@@ -34,6 +34,22 @@ class RootScrollPolicyTest {
         val p = RootScrollPolicy(); p.viewport(false,true); p.scroll(0f,-200f); assertFalse(p.hidden)
         p.viewport(true,false); p.scroll(0f,-40f); p.viewport(false,false); assertFalse(p.hidden)
     }
+    @Test fun emptyFinanceUsesARealDragWithoutInventingAContentOffset() {
+        val controller = RootPanelController(TrackerTab.Finance)
+        controller.readViewport = {
+            RootViewport(scrollable = false, top = true, dragging = true, allowEmptyGestures = true)
+        }
+        controller.refresh()
+        controller.scroll(0f, 0f, -80f, animated = true)
+        controller.refresh()
+        assertTrue(controller.hidden)
+        assertFalse(controller.scrolledPastTop)
+        controller.scroll(0f, 0f, 80f, animated = true)
+        assertFalse(controller.hidden)
+        controller.keepVisible = true
+        controller.scroll(0f, 0f, -80f, animated = true)
+        assertFalse(controller.hidden)
+    }
     @Test fun talkBackCanPinPanelsWithoutAnotherPreference() {
         val p = scrolling(); p.scroll(0f,-40f); p.viewport(true,false,true)
         p.scroll(0f,-200f); assertFalse(p.hidden)
@@ -82,12 +98,12 @@ class RootScrollPolicyTest {
         val controller = RootPanelController(TrackerTab.Finance)
         var viewport = RootViewport(scrollable = true, top = false, scrolling = true)
         controller.readViewport = { viewport }
-        controller.scroll(0f, -80f, animated = true)
+        controller.scroll(0f, -80f, 0f, animated = true)
         assertFalse(controller.hidden)
         viewport = viewport.copy(dragging = true)
-        controller.scroll(-80f, -15f, animated = true)
+        controller.scroll(-80f, -15f, 0f, animated = true)
         assertFalse(controller.hidden)
-        controller.scroll(0f, -80f, animated = true)
+        controller.scroll(0f, -80f, 0f, animated = true)
         assertTrue(controller.hidden)
     }
     @Test fun restoredExposureSurvivesFirstMeasuredScrolledViewport() {

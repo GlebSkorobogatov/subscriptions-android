@@ -51,20 +51,22 @@ internal class RootScrollPolicy(initialExposure: Float = 1f) {
     private var scrollable = false
     private var top = true
     private var pinned = false
+    private var emptyGestures = false
     private var travel = 0f
 
-    fun viewport(canScroll: Boolean, atTop: Boolean, keepVisible: Boolean = false) {
+    fun viewport(canScroll: Boolean, atTop: Boolean, keepVisible: Boolean = false, allowEmptyGestures: Boolean = false) {
         scrollable = canScroll
         top = atTop
         pinned = keepVisible
-        if (!canScroll || atTop || keepVisible) {
+        emptyGestures = allowEmptyGestures
+        if (pinned || !emptyGestures && (!canScroll || atTop)) {
             exposure = 1f
             travel = 0f
         }
     }
 
     fun scroll(x: Float, y: Float, animated: Boolean = false) {
-        if (!scrollable || top || pinned || !x.isFinite() || !y.isFinite()) return
+        if (pinned || !emptyGestures && (!scrollable || top) || !x.isFinite() || !y.isFinite()) return
         if (abs(x) >= abs(y)) return
         if (animated) {
             exposure = (exposure + y / TrackerChrome.dragDistanceDp).coerceIn(0f, 1f)
@@ -89,6 +91,7 @@ internal data class RootViewport(
     val scrolling: Boolean = false,
     val measured: Boolean = true,
     val dragging: Boolean = false,
+    val allowEmptyGestures: Boolean = false,
 )
 
 internal class RootPanelController(val tab: TrackerTab, exposure: Float = 1f) {
@@ -106,15 +109,17 @@ internal class RootPanelController(val tab: TrackerTab, exposure: Float = 1f) {
     fun refresh() {
         val viewport = readViewport?.invoke() ?: return
         if (!viewport.measured) return
-        policy.viewport(viewport.scrollable, viewport.top, keepVisible)
+        policy.viewport(viewport.scrollable, viewport.top, keepVisible, viewport.allowEmptyGestures)
         exposure = policy.exposure
         scrolling = viewport.scrolling
         scrolledPastTop = !viewport.top
     }
 
-    fun scroll(x: Float, y: Float, animated: Boolean) {
-        if (readViewport?.invoke()?.dragging != true) return
+    fun scroll(x: Float, consumedY: Float, availableY: Float, animated: Boolean) {
+        val viewport = readViewport?.invoke()?.takeIf { it.dragging } ?: return
         refresh()
+        // A short, empty finance page can expose chrome through a real drag without moving its content.
+        val y = if (viewport.allowEmptyGestures) consumedY + availableY else consumedY
         policy.scroll(x, y, animated)
         exposure = policy.exposure
     }
@@ -168,6 +173,7 @@ internal fun BindRootList(
     state: LazyListState,
     canHide: Boolean = true,
     ready: Boolean = true,
+    allowEmptyGestures: Boolean = false,
 ) {
     if (!ready) return
     val dragging by state.interactionSource.collectIsDraggedAsState()
@@ -178,6 +184,7 @@ internal fun BindRootList(
             state.isScrollInProgress,
             measured = state.layoutInfo.viewportSize.height > 0,
             dragging = dragging,
+            allowEmptyGestures = allowEmptyGestures,
         )
     }
 }
@@ -365,7 +372,12 @@ internal fun rememberRootScrollConnection(
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput) {
-                    controller?.scroll(consumed.x / density.density, consumed.y / density.density, dragAnimated)
+                    controller?.scroll(
+                        (consumed.x + available.x) / density.density,
+                        consumed.y / density.density,
+                        available.y / density.density,
+                        dragAnimated,
+                    )
                 }
                 return Offset.Zero
             }

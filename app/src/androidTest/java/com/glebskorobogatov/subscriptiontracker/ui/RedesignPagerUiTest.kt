@@ -110,6 +110,25 @@ class RedesignPagerUiTest {
         tab("settings").assertIsSelected()
     }
 
+    @Test fun emptyFinanceHidesAndRestoresIslandsWithVerticalGestures() {
+        openFinance()
+        compose.onNodeWithTag("finance_empty").assertIsDisplayed()
+        val finance = compose.onNodeWithTag("finance_screen")
+        fun offset() = finance.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        val initial = offset()
+        pager().performTouchInput {
+            swipe(Offset(centerX, height * 0.77f), Offset(centerX, height * 0.29f), 432)
+        }
+        compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
+        compose.onNodeWithTag("root_header").assertDoesNotExist()
+        pager().performTouchInput {
+            swipe(Offset(centerX, height * 0.22f), Offset(centerX, height * 0.84f), 432)
+        }
+        tab("finance").assertIsSelected()
+        compose.onNodeWithTag("root_header").assertIsDisplayed()
+        assertEquals(initial, offset(), 0.001f)
+    }
+
     @Test fun verticalDominantDiagonalHidesChromeAndSwipeAwayRestoresPositionAndVisibility() {
         saveSubscription("subscriptions_empty_add", "Учебная подписка 1")
         compose.dismissFirstSaveNotificationExplanationIfPermissionDenied(compose.activity)

@@ -2,6 +2,10 @@ package com.glebskorobogatov.subscriptiontracker.ui.navigation
 
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -15,7 +19,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import com.glebskorobogatov.subscriptiontracker.ui.design.ProvideTrackerMotion
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTab
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme
 import com.glebskorobogatov.subscriptiontracker.ui.design.trackerMotionDuration
@@ -91,16 +97,95 @@ class RedesignPagerStateUiTest {
             val start = home.fetchSemanticsNode().boundsInRoot.center.x
             val end = settings.fetchSemanticsNode().boundsInRoot.center.x
             compose.mainClock.autoAdvance = false
-            settings.performClick()
-            compose.mainClock.advanceTimeBy(96)
+            settings.performTouchInput { click() }
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.advanceTimeByFrame()
             compose.onNodeWithTag("fixture_${TrackerTab.Settings.tag}").assertIsDisplayed()
+            settings.assertIsSelected()
+            compose.mainClock.advanceTimeBy(64)
             val moving = compose.onNodeWithTag("root_nav_indicator").fetchSemanticsNode().boundsInRoot.center.x
             assertTrue("Indicator must animate directly from home to settings", moving > start && moving < end)
             compose.mainClock.autoAdvance = true
             settings.assertIsSelected()
+            home.performTouchInput { click() }
+            home.assertIsSelected()
+            compose.onNodeWithTag("fixture_${TrackerTab.Subscriptions.tag}").assertIsDisplayed()
             assertFalse("The intermediate Finance page must not be visible", financePlaced.get())
         } finally {
             compose.mainClock.autoAdvance = true
+            if (saved == "null") shell("settings delete global animator_duration_scale")
+            else shell("settings put global animator_duration_scale $saved")
+        }
+    }
+
+    @Test fun acknowledgementOfAnEarlierTabDoesNotOverrideANewerTap() {
+        var route by mutableStateOf(TrackerTab.Finance)
+        val reported = mutableListOf<TrackerTab>()
+        compose.setContent {
+            TrackerTheme {
+                TrackerRootPager(route, onSettled = { reported.add(it) }, onAdd = {}) { tab ->
+                    Box(Modifier.fillMaxSize().testTag("fixture_${tab.tag}"))
+                }
+            }
+        }
+        val home = compose.onNodeWithTag(TrackerTab.Subscriptions.tag)
+        compose.onNodeWithTag(TrackerTab.Settings.tag).performTouchInput { click() }.assertIsSelected()
+        compose.runOnIdle { assertEquals(listOf(TrackerTab.Settings), reported) }
+        home.performTouchInput { click() }.assertIsSelected()
+        compose.runOnIdle { route = TrackerTab.Settings }
+        home.assertIsSelected()
+        compose.onNodeWithTag("fixture_${TrackerTab.Subscriptions.tag}").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(listOf(TrackerTab.Settings, TrackerTab.Subscriptions), reported) }
+    }
+
+    @Test fun verticalGestureAfterHorizontalReleaseScrollsWithAnimations() = swipeThenScroll(motion = true)
+
+    @Test fun verticalGestureAfterHorizontalReleaseScrollsWithoutAnimations() = swipeThenScroll(motion = false)
+
+    private fun swipeThenScroll(motion: Boolean) {
+        val saved = shell("settings get global animator_duration_scale")
+        try {
+            shell("settings put global animator_duration_scale 1")
+            var route by mutableStateOf(TrackerTab.Subscriptions)
+            val scroll = mutableMapOf<TrackerTab, androidx.compose.foundation.ScrollState>()
+            compose.setContent {
+                TrackerTheme {
+                    ProvideTrackerMotion(motion) {
+                        TrackerRootPager(route, onSettled = { route = it }, onAdd = {}) { tab ->
+                            val state = rememberScrollState()
+                            SideEffect { scroll[tab] = state }
+                            Column(Modifier.fillMaxSize().verticalScroll(state)) {
+                                Box(Modifier.height(2200.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            val pager = compose.onNodeWithTag("root_pager", useUnmergedTree = true)
+            fun gestures(forward: Boolean, repeats: Int = 1) {
+                pager.performTouchInput {
+                    val left = Offset(width * 0.12f, centerY)
+                    val right = Offset(width * 0.88f, centerY)
+                    swipe(if (forward) right else left, if (forward) left else right, 144)
+                    repeat(repeats) {
+                        // Both gestures are dispatched together. No idle or clock advance after UP.
+                        swipe(Offset(width * 0.64f, height * 0.75f), Offset(width * 0.57f, height * 0.25f), 192)
+                    }
+                }
+            }
+            gestures(forward = true)
+            compose.runOnIdle {
+                assertEquals(TrackerTab.Finance, route)
+                assertTrue("The first vertical swipe must scroll the destination", scroll.getValue(route).value > 0)
+            }
+            val financeOffset = compose.runOnIdle { scroll.getValue(TrackerTab.Finance).value }
+            gestures(forward = false, repeats = 2)
+            compose.runOnIdle {
+                assertEquals(TrackerTab.Subscriptions, route)
+                assertTrue(scroll.getValue(route).value > 0)
+                assertEquals(financeOffset, scroll.getValue(TrackerTab.Finance).value)
+            }
+        } finally {
             if (saved == "null") shell("settings delete global animator_duration_scale")
             else shell("settings put global animator_duration_scale $saved")
         }

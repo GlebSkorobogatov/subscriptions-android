@@ -64,7 +64,8 @@ internal fun FinancePane(
     val list = if (ready) savedList else rememberLazyListState()
     val chart = rememberCalendarChartState()
     var monthCount by rememberSaveable { mutableIntStateOf(ForecastMonthCounts.last()) }
-    BindRootList(TrackerTab.Finance, list, canHide = state.phase == FinancePhase.Content, ready = ready)
+    val empty = state.phase == FinancePhase.Empty
+    BindRootList(TrackerTab.Finance, list, canHide = state.phase == FinancePhase.Content || empty, ready = ready, allowEmptyGestures = empty)
     val chrome = LocalRootContentPadding.current
     val snapshot = state.snapshot
     val forecast = snapshot?.forecast
