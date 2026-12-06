@@ -269,8 +269,7 @@ class NotificationNavigationUiTest {
         ActivityScenario.launch<IsolatedMainActivity>(intent().setAction(Intent.ACTION_MAIN).setData(null)).whileAlive { scenario ->
             openEditor()
             compose.onNodeWithTag("field_name").performTextInput("Черновик над календарём")
-            compose.onNodeWithTag("date_picker_date").performScrollTo().performClick()
-            compose.onNodeWithTag("editor_date_sheet").assertIsDisplayed()
+            openCalendar()
             deliver(scenario)
             compose.waitUntil(5_000) { compose.onAllNodesWithText("Продолжить редактирование").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("editor_date_sheet").assertDoesNotExist()
@@ -302,8 +301,7 @@ class NotificationNavigationUiTest {
     @Test fun cleanEditorWithOpenCalendarFollowsTheNotificationWithoutConfirmation() {
         ActivityScenario.launch<IsolatedMainActivity>(intent().setAction(Intent.ACTION_MAIN).setData(null)).whileAlive { scenario ->
             openEditor()
-            compose.onNodeWithTag("date_picker_date").performScrollTo().performClick()
-            compose.onNodeWithTag("editor_date_sheet").assertIsDisplayed()
+            openCalendar()
             deliver(scenario)
             details()
             compose.onNodeWithText("Выйти без сохранения").assertDoesNotExist()
@@ -436,6 +434,13 @@ class NotificationNavigationUiTest {
         home()
         compose.onNodeWithContentDescription("Добавить подписку").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun openCalendar() {
+        compose.onNodeWithTag("date_picker_date").performScrollTo().assertIsDisplayed().performClick()
+        val confirmation = compose.onNodeWithTag("editor_date_confirm")
+        compose.waitUntil(5_000) { confirmation.isDisplayed() }
+        compose.onNodeWithTag("editor_date_sheet").assertIsDisplayed()
     }
 
     private fun deliver(scenario: ActivityScenario<IsolatedMainActivity>) {

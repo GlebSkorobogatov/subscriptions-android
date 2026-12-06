@@ -43,12 +43,25 @@ def until(label, read, valid, timeout=30):
 
 
 def probe(command='inspect'):
-    out = shell('am', 'broadcast', '-f', '0x10000000', '-n', f'{PACKAGE}/{NAMESPACE}.app.ReminderSystemProbeReceiver',
-                '--es', 'command', command)
-    match = re.search(r'Broadcast completed: result=(\d+), data="(.*)"', out)
-    assert match, f'No ordered probe result: {out}'
-    payload = json.loads(match[2])
-    assert match[1] == '0', payload
+    def read():
+        out = shell('am', 'broadcast', '-f', '0x10000000', '-n', f'{PACKAGE}/{NAMESPACE}.app.ReminderSystemProbeReceiver',
+                    '--es', 'command', command)
+        match = re.search(r'Broadcast completed: result=(\d+), data="(.*)"', out)
+        assert match, f'No ordered probe result: {out}'
+        return match[1], json.loads(match[2])
+
+    def is_temporary(result):
+        code, payload = result
+        return (code == '1' and payload.get('error') == 'StorageUnavailable'
+                and payload.get('detail') == 'Storage unavailable: TEMPORARY')
+
+    # The read-only probe opens Room independently while startup can update the ledger.
+    # Retry only that transient read. Write commands and other failures are kept strict.
+    if command == 'inspect':
+        code, payload = until('Read-only probe snapshot is stable', read, lambda result: not is_temporary(result), timeout=5)
+    else:
+        code, payload = read()
+    assert code == '0', payload
     return payload
 
 
@@ -62,8 +75,13 @@ def start():
 
 
 def ui_xml():
-    shell('uiautomator', 'dump', '/sdcard/f04-ui.xml')
-    return shell('cat', '/sdcard/f04-ui.xml')
+    path = '/data/local/tmp/f04-ui.xml'
+    dump = shell('uiautomator', 'dump', path, include_stderr=True)
+    if f'dumped to: {path}' not in dump:
+        # UiAutomator can return exit code zero before a window hierarchy exists.
+        # Report that attempt to the caller's poll instead of reading an absent or stale file.
+        return ET.tostring(ET.Element('hierarchy', {'dump_output': dump}), encoding='unicode')
+    return shell('cat', path)
 
 
 def home_xml(xml):
@@ -315,6 +333,7 @@ def force_stop():
     assert 'stopped=true' in shell('dumpsys', 'package', PACKAGE)
     # No expectation of background execution while stopped. Resume only through launcher.
     start()
+    until('Allowed launch renders saved subscription', ui_xml, lambda value: home_xml(value) and 'F04 Test Service' in value)
     after = recover(before, kick=False)
     return {'restored_after_allowed_launch': True, 'covered': sum(r['state'] == 'DELIVERED' for r in after['rows'])}
 
