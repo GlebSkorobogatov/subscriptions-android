@@ -79,7 +79,8 @@ def assert_fixture_delivery(state, before, expected_state):
     matching = [row for row in rows if row['target'] == target and row['offset'] == 1]
     expected = [row['id'] for row in before['rows'] if row['target'] == target and row['offset'] == 1]
     assert len(matching) == 1 and [row['id'] for row in matching] == expected, state
-    assert matching[0]['state'] == expected_state and matching[0]['claim'] is None, state
+    # JSONObject omits a property when its Kotlin value is null.
+    assert matching[0]['state'] == expected_state and matching[0].get('claim') is None, state
 
 
 def control_ids(state):

@@ -5,8 +5,8 @@ import android.net.Uri
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.*
+import com.glebskorobogatov.subscriptiontracker.app.DetailsOperationPause
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
-import com.glebskorobogatov.subscriptiontracker.ui.performScrollToIfScrollable
 import com.glebskorobogatov.subscriptiontracker.data.room.*
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.*
 import com.glebskorobogatov.subscriptiontracker.domain.lifecycle.*
@@ -236,18 +236,31 @@ class NotificationNavigationUiTest {
     }
     @Test fun notificationDuringSaveKeepsTheRecordAndStillOpensTheRequest() {
         ActivityScenario.launch<IsolatedMainActivity>(intent().setAction(Intent.ACTION_MAIN).setData(null)).whileAlive { scenario ->
-            home(); compose.onNodeWithContentDescription("Добавить подписку").performClick()
-            compose.waitUntil(5_000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
+            openEditor()
             compose.onNodeWithTag("field_name").performTextInput("Сохранённая учебная")
             compose.onNodeWithTag("field_amount").performTextInput("150")
-            compose.onNodeWithText("Сохранить").performScrollToIfScrollable().performClick()
-            scenario.onActivity { it.startActivity(intent().addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
-            scenario.followActivityIntent()
-            details()
-            runBlocking(Dispatchers.IO) {
-                val db = TrackerDatabaseFactory.open(context,dataset)
-                try { assertEquals(setOf(sub.name,"Сохранённая учебная"),db.subscriptions().all().map { it.name }.toSet()) }
-                finally { db.close() }
+            val save = compose.onNodeWithTag("editor_save", useUnmergedTree = true)
+            val pause = DetailsOperationPause(dataset)
+            DetailsOperationPause.current = pause
+            try {
+                save.assertIsEnabled().performClick()
+                compose.waitUntil(5_000) { pause.entered.isCompleted }
+                save.assertIsNotEnabled()
+                deliver(scenario)
+                compose.waitUntil(5_000) { pause.notificationRead.isCompleted }
+                assertEquals(sub.id, runBlocking { pause.notificationRead.await() })
+                save.assertIsNotEnabled()
+                compose.onNodeWithTag("details_${sub.id}").assertDoesNotExist()
+                pause.release.complete(Unit)
+                details()
+                runBlocking(Dispatchers.IO) {
+                    val db = TrackerDatabaseFactory.open(context, dataset)
+                    try { assertEquals(setOf(sub.name, "Сохранённая учебная"), db.subscriptions().all().map { it.name }.toSet()) }
+                    finally { db.close() }
+                }
+            } finally {
+                pause.release.complete(Unit)
+                DetailsOperationPause.current = null
             }
         }
     }
