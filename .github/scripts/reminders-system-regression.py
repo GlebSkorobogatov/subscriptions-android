@@ -81,7 +81,35 @@ def ui_xml():
         # UiAutomator can return exit code zero before a window hierarchy exists.
         # Report that attempt to the caller's poll instead of reading an absent or stale file.
         return ET.tostring(ET.Element('hierarchy', {'dump_output': dump}), encoding='unicode')
-    return shell('cat', path)
+    xml = shell('cat', path)
+    if "Pixel Launcher isn't responding" in xml:
+        close_pixel_launcher_anr(xml)
+    return xml
+
+
+def close_pixel_launcher_anr(xml):
+    # On a disposable emulator only, recover once from the verified system overlay.
+    # Application ANRs and repeated system failures remain visible to the assertions.
+    evidence = REPORT / 'pixel-launcher-anr.xml'
+    if evidence.exists():
+        return
+    nodes = list(ET.fromstring(xml).iter('node'))
+    title = "Pixel Launcher isn't responding"
+    if not any(n.get('package') == 'android' and n.get('resource-id') == 'android:id/alertTitle'
+               and n.get('text') == title for n in nodes):
+        return
+    events = shell('logcat', '-b', 'events', '-d', '-s', 'am_anr')
+    if ',com.google.android.apps.nexuslauncher,' not in events:
+        return
+    close = next((n for n in nodes if n.get('package') == 'android' and n.get('resource-id') == 'android:id/aerr_close'
+                  and n.get('clickable') == 'true'), None)
+    if close is None:
+        return
+    x1, y1, x2, y2 = map(int, re.findall(r'\d+', close.attrib['bounds']))
+    evidence.write_text(xml, encoding='utf-8')
+    (REPORT / 'pixel-launcher-anr-events.txt').write_text(events, encoding='utf-8')
+    print('Dismissing verified Pixel Launcher ANR on the disposable emulator', flush=True)
+    shell('input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
 
 
 def home_xml(xml):
