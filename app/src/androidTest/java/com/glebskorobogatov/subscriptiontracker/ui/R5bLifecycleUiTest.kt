@@ -4,6 +4,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.util.Log
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -623,12 +624,24 @@ class R5bFontScaleUiTest {
             }
         }
         val end = compose.onNodeWithTag("details_field_end")
+        val dialog = compose.onNodeWithTag("details_dialog")
+        val dialogView = (dialog.fetchSemanticsNode().root as ViewRootForTest).view
+        val initialHeight = dialog.fetchSemanticsNode().boundsInWindow.height
+        val ime = WindowInsetsCompat.Type.ime()
+        fun imeVisible() = compose.runOnIdle {
+            ViewCompat.getRootWindowInsets(dialogView)?.let { it.isVisible(ime) && it.getInsets(ime).bottom > 0 } == true
+        }
         end.performScrollTo().performTouchInput { click() }
+        compose.waitUntil(5_000) {
+            imeVisible() && dialog.fetchSemanticsNode().boundsInWindow.height < initialHeight
+        }
         end.assertIsFocused().performTextInput("1")
         for (action in listOf(compose.onNodeWithTag("details_submit"), compose.onNodeWithText("Назад"))) {
             if (!action.isDisplayed()) action.performScrollTo()
             action.assertIsDisplayed().assertIsEnabled()
         }
+        assertTrue("The dialog actions must be reachable with the IME still visible", imeVisible())
+        shot("cancel-landscape-font-2-ime")
         compose.onNodeWithText("Назад").performClick()
         compose.runOnIdle { assertTrue(cancelled) }
     }

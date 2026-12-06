@@ -25,6 +25,7 @@ classes+=",$app_id.ui.SubscriptionsUiTest#cleanLaunchAndFirstAddNavigateToRealEd
 classes+=",$app_id.ui.design.RootChromeUiTest#disabledAnimationsAndZeroScaleHideOnTheNextFrameWhileEnabledMotionStaysVisible"
 classes+=",$app_id.ui.design.RootChromeUiTest#rowPlacesPriceRightOfNameAndProgressAcrossTheCardContent"
 classes+=",$app_id.ui.review.R5aGalleryUiTest#captureEditorStates"
+classes+=",$app_id.ui.R5bFontScaleUiTest#landscapeFontTwoCanFocusAFieldAndReachBothActionsWithTheKeyboard"
 ./gradlew :app:connectedDebugAndroidTest --no-daemon --max-workers=2 --console=plain \
   "-Pandroid.testInstrumentationRunnerArguments.class=$classes" \
   -Pandroid.testInstrumentationRunnerArguments.timeout_msec=90000 |& tee "$report_dir/gradle.log"
