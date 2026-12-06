@@ -105,8 +105,9 @@ class FinanceStatisticsUiTest {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val scale = with(LocalDensity.current) { maxWidth.toPx() / 390f }
                 CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) {
-                    TrackerTheme {
-                        Box(Modifier.width(width).fillMaxHeight().testTag("finance_width_fixture")) {
+                    // Material Surface propagates its minimum size. Set the test width outside the theme.
+                    Box(Modifier.width(width).fillMaxHeight().testTag("finance_width_fixture")) {
+                        TrackerTheme {
                             FinancePane(
                                 ui,
                                 onMonth = { ui = ui.copy(month = it) },
@@ -119,9 +120,11 @@ class FinanceStatisticsUiTest {
         }
         val july = YearMonth.of(2027, 7)
         fun assertWindow(expectedWidth: Dp, expectedMonths: Int) {
-            val viewport = compose.onNodeWithTag("finance_width_fixture").fetchSemanticsNode()
-            val measuredWidth = with(viewport.layoutInfo.density) { viewport.size.width.toDp() }
-            assertEquals(expectedWidth.value, measuredWidth.value, 1f)
+            for (tag in listOf("finance_width_fixture", "finance_screen")) {
+                val viewport = compose.onNodeWithTag(tag).fetchSemanticsNode()
+                val measuredWidth = with(viewport.layoutInfo.density) { viewport.size.width.toDp() }
+                assertEquals("Measured width of $tag", expectedWidth.value, measuredWidth.value, 1f)
+            }
             compose.onNodeWithTag("finance_month_$july").assertIsSelected().assertIsDisplayed()
             assertEquals(expectedMonths, compose.visibleForecastMonths().size)
         }
