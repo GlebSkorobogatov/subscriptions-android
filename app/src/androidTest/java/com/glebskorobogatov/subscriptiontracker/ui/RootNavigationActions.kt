@@ -9,7 +9,9 @@ import kotlin.math.roundToInt
  * A restored scroll can leave the row's center on the middle tab. Scroll it clear first:
  * the list is allowed to draw behind the island, and the row stays reachable beside or above it. */
 internal fun ComposeContentTestRule.openArchive(diagnostics: NavigationDiagnostics? = null) {
-    onNodeWithTag("tab_settings").performClick()
+    val settingsTab = onNode(hasTestTag("tab_settings") and isEnabled() and hasClickAction())
+    waitUntil(8_000) { settingsTab.isDisplayed() }
+    settingsTab.performClick()
     val settings = onNodeWithTag("settings_screen")
     val selectedSettings = hasTestTag("tab_settings") and isSelected()
     diagnostics?.awaitBeforeClick("settingsOpenedAndSelected") {

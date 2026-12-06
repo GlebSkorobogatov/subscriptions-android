@@ -4,6 +4,9 @@ import android.content.*
 import android.net.Uri
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.*
 import com.glebskorobogatov.subscriptiontracker.app.DetailsOperationPause
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
@@ -269,6 +272,19 @@ class NotificationNavigationUiTest {
         ActivityScenario.launch<IsolatedMainActivity>(intent().setAction(Intent.ACTION_MAIN).setData(null)).whileAlive { scenario ->
             openEditor()
             compose.onNodeWithTag("field_name").performTextInput("Черновик над календарём")
+            // Finish IME resizing before scrolling away from the focused name field.
+            val ime = WindowInsetsCompat.Type.ime()
+            scenario.onActivity { activity ->
+                WindowCompat.getInsetsController(activity.window, activity.window.decorView).hide(ime)
+            }
+            compose.waitUntil(5_000) {
+                var keyboardHidden = false
+                scenario.onActivity { activity ->
+                    keyboardHidden = ViewCompat.getRootWindowInsets(activity.window.decorView)
+                        ?.isVisible(ime) == false
+                }
+                keyboardHidden
+            }
             openCalendar()
             deliver(scenario)
             compose.waitUntil(5_000) { compose.onAllNodesWithText("Продолжить редактирование").fetchSemanticsNodes().isNotEmpty() }
@@ -437,7 +453,8 @@ class NotificationNavigationUiTest {
     }
 
     private fun openCalendar() {
-        compose.onNodeWithTag("date_picker_date").performScrollTo().assertIsDisplayed().performClick()
+        val open = compose.onNode(hasTestTag("date_picker_date") and isEnabled() and hasClickAction())
+        open.performScrollTo().assertIsDisplayed().performClick()
         val confirmation = compose.onNodeWithTag("editor_date_confirm")
         compose.waitUntil(5_000) { confirmation.isDisplayed() }
         compose.onNodeWithTag("editor_date_sheet").assertIsDisplayed()
