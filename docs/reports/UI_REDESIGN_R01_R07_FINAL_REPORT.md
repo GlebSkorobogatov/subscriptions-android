@@ -4,6 +4,20 @@
 
 Код приложения `cc5afd90e1bf037ee7684b8f87c56ac4942a74df` включает согласованные карточку, барабаны и компактное «Готово». Последующие коммиты добавляют проверки, стабилизируют CI и уточняют документацию. APK `0.3-f04-test`, versionCode `3`, пакет `com.glebskorobogatov.subscriptiontracker.f04test`. На точке `8ebab53` запущена полная повторная регрессия. [Новый CI](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47597406667) · [Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18)
 
+### Проверки на `7cac2dc`
+
+| Набор | PASS | FAIL | SKIP | NOT RUN |
+|---|---:|---:|---:|---:|
+| JVM, основной GitHub job | 444 | 0 | 0 | 0 |
+| API 31, полный | 0 | 0 | 0 | 518 |
+| API 31, целевой | 35 | 0 | 0 | 0 |
+| API 33, уведомления | 62 | 0 | 0 | 0 |
+| API 35, внешние сценарии | 0 | 9 | 0 | 0 |
+
+Основное задание восстановило кэш Gradle и прошло KSP и JVM. В Lint Maven Central ответил HTTP 429 на три зависимости, отсутствовавшие в кэше. Полный API 31 в этой попытке не стартовал. Целевое задание подтверждает обе кнопки диалога отмены при реально открытой IME и шрифте 200%. На API 33 прошли 24 навигационных, 2 проверки разрешений, 21 проверка издателя и 15 системных сценариев. Оба прежних сбоя навигации повторно проверены. [CI](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47599511380) · [Целевой API 31 и кадры](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47599511380/artifacts/15966895899) · [API 33](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47599511380/artifacts/15966074447)
+
+На API 35 системный диалог Pixel Launcher перекрыл все девять сценариев. `am_anr` указывает на `com.google.android.apps.nexuslauncher` и отсутствие его окна с фокусом. Тестовый стенд теперь однократно закрывает только этот подтверждённый системный диалог, сохраняет его дерево и журнал событий и выполняет все первоначальные утверждения. Последующие ANR остаются видимыми. [Диагностика API 35](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47599511380/artifacts/15966851326)
+
 ### Проверки на `8ebab53`
 
 | Набор | PASS | FAIL | SKIP | NOT RUN |

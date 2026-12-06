@@ -22,6 +22,14 @@
 | API 33 | 61 | 1 | 0 | 0 | Сценарий уведомления во время сохранения прошёл. Другой тест остановился на преждевременной проверке видимости календаря. [Отчёт](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47597406667/artifacts/15965891780) |
 | API 35 | 6 | 3 | 0 | 0 | Холодный лаунчер, завершение Activity, настоящий reboot, Doze, смена пояса и системного времени прошли. Сбои обновления, перезапуска процесса и выхода из force-stop произошли при чтении тестовых данных. [Отчёт](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47597406667/artifacts/15966161656) |
 
+| Набор на `7cac2dc` | PASS | FAIL | SKIP | NOT RUN | Проверенный результат |
+|---|---:|---:|---:|---:|---|
+| JVM | 444 | 0 | 0 | 0 | KSP разрешён из восстановленного кэша. [Отчёт](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47599511380/artifacts/15966825048) |
+| API 31, полный | 0 | 0 | 0 | 518 | Основной job остановился до эмулятора, когда Maven Central вернул HTTP 429 в Lint. [Job](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47599511380/job/145924231115) |
+| API 31, целевой | 35 | 0 | 0 | 0 | Подтверждены обе кнопки диалога при открытой IME в ландшафте и шрифте 200%. [Отчёт и кадры](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47599511380/artifacts/15966895899) |
+| API 33 | 62 | 0 | 0 | 0 | В том числе уведомление во время записи, разбор открытого календаря и обе системные проверки разрешения. [Отчёт](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47599511380/artifacts/15966074447) |
+| API 35 | 0 | 9 | 0 | 0 | Системная модаль Pixel Launcher перекрыла окно приложения во всех девяти сценариях. Журнал `am_anr` идентифицирует пакет лаунчера. [Отчёт](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47599511380/artifacts/15966851326) |
+
 | Отложенный пункт | Техническая проверка | Физическая проверка |
 |---|---|---|
 | №17 | Compose: стрелки, границы окна, все периоды, выбор точной суммы, горизонтальный жест по диаграмме и диагональ | Ввод Galaxy A55 и плавность при быстрых повторах |
