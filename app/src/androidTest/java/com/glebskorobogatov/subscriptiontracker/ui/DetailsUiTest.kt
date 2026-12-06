@@ -21,7 +21,8 @@ class DetailsUiTest {
         compose.onNodeWithTag("field_amount").performTextInput("499,00")
         if (periodStart) {
             compose.onNodeWithText("Дополнительно").performScrollTo().performClick()
-            compose.onNodeWithTag("field_start").performScrollTo().performTextInput(java.time.LocalDate.now().minusDays(1).toString())
+            compose.onNodeWithTag("field_start_set").performScrollTo().performClick()
+            compose.selectWheelDate("field_start", java.time.LocalDate.now().minusDays(1))
         }
         val save = compose.onNodeWithText("Сохранить").performScrollToIfScrollable()
         if (diagnosticName == null) {
@@ -127,9 +128,9 @@ class DetailsUiTest {
         createAndOpen()
         compose.onNodeWithText("Отметить отмену").performClick()
         compose.onNodeWithText("Отмена подписки").assertIsDisplayed()
-        compose.onNodeWithText("Отмени подписку у поставщика. Будущие платежи и напоминания будут исключены из учёта.").assertIsDisplayed()
+        compose.onNodeWithText("Отмените подписку у поставщика. Будущие платежи и напоминания будут исключены из учёта").assertIsDisplayed()
         compose.onNodeWithTag("details_field_end").assertTextContains(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yy")))
-        compose.onNodeWithTag("details_date_picker_end").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        compose.onNodeWithTag("details_date_picker_end").performScrollTo().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         confirm()
         compose.waitUntil(5000) { compose.onAllNodesWithText("Отменена").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("details_progress").assertDoesNotExist()
@@ -139,8 +140,7 @@ class DetailsUiTest {
     @Test fun knownAccessUsesDomainRemainingFraction() {
         createAndOpen(periodStart = true)
         compose.onNodeWithText("Отметить отмену").performClick()
-        val end = java.time.LocalDate.now().plusDays(3).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yy"))
-        compose.onNodeWithTag("details_field_end").performTextReplacement(end)
+        compose.selectWheelDate("details_field_end", java.time.LocalDate.now().plusDays(3))
         confirm()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("details_progress").fetchSemanticsNodes().any {
             it.config[androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo].current == 0.75f

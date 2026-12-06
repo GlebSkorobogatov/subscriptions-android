@@ -182,10 +182,13 @@ class AccessibilityUiTest {
         )
         diagnostics.runWithFailureCapture("save-with-ime") {
             saveAboveIme()
-            listOf("field_label", "field_amount", "field_date").forEach { tag ->
+            listOf("field_label", "field_amount").forEach { tag ->
                 compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertIsEnabled()
                     .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.SetText))
             }
+            compose.onNodeWithTag("field_date").performScrollTo().assertIsDisplayed()
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetText))
+            compose.onNodeWithTag("field_date_day").assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
             editorActions.forEach { tag ->
                 compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertIsEnabled().assertHasClickAction()
             }

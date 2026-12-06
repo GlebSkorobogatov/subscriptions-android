@@ -1,7 +1,5 @@
 package com.glebskorobogatov.subscriptiontracker.ui.editor
 
-import android.annotation.SuppressLint
-import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -18,15 +16,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -37,7 +30,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
 import java.time.LocalDate
-import java.util.Locale
 import kotlinx.coroutines.flow.first
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -103,91 +95,11 @@ fun EditorScreen(vm: EditorViewModel, exitRequest: Int, userBackRequest: Int = 0
         imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     })
     picker?.let { key ->
-        EditorDateSheet(initialDateMillis(state.fields[key]), { picker = null }) { millis ->
-            vm.change(key, epochDayDate(millis).toString())
+        TrackerCalendarSheet(readDraftDate(state.fields[key]), editorDateFallback(state, key), { picker = null }) { date ->
+            vm.change(key, date.toString())
         }
     }
 }
-
-@OptIn(ExperimentalMaterial3Api::class)
-@SuppressLint("AppBundleLocaleChanges")
-@Composable
-internal fun EditorDateSheet(initialMillis: Long?, onDismiss: () -> Unit, onConfirm: (Long) -> Unit) {
-    EditorDatePicker(initialMillis, onDismiss, onConfirm)
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@SuppressLint("AppBundleLocaleChanges")
-@Composable
-private fun EditorDatePicker(initialMillis: Long?, onDismiss: () -> Unit, onConfirm: (Long) -> Unit) {
-    // The sheet window replaces context and configuration locals. Apply Russian inside that content,
-    // after the window locals, so Material strings and the date model both follow the app language.
-    // The process and device locales stay unchanged. Russian resources are already in the base module.
-    val base = LocalContext.current
-    val current = LocalConfiguration.current
-    val locale = Locale.forLanguageTag("ru")
-    fun russianConfiguration() = Configuration(current).apply {
-        setLocale(locale)
-        setLayoutDirection(locale)
-    }
-    val russian = remember(base, current.fontScale, current.densityDpi, current.orientation, current.uiMode) {
-        base.createConfigurationContext(russianConfiguration())
-    }
-    val configuration = remember(current.fontScale, current.densityDpi, current.orientation, current.uiMode) {
-        russianConfiguration()
-    }
-    val colors = TrackerDesign.colors
-    val pickerState = remember { mutableStateOf<DatePickerState?>(null) }
-    TrackerBottomSheet(onDismiss, Modifier.testTag("editor_date_sheet"), skipPartiallyExpanded = true, footer = {
-        TrackerPrimaryButton(stringResource(R.string.editor_choose), {
-            pickerState.value?.selectedDateMillis?.let(onConfirm)
-            onDismiss()
-        }, Modifier.fillMaxWidth().testTag("editor_date_confirm"))
-    }) {
-        CompositionLocalProvider(
-            LocalContext provides russian,
-            LocalResources provides russian.resources,
-            LocalConfiguration provides configuration,
-        ) {
-            val dateState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
-            SideEffect { pickerState.value = dateState }
-            Text(stringResource(R.string.editor_pick_date), style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.semantics { heading() })
-            DatePicker(dateState, title = null, colors = DatePickerDefaults.colors(
-            containerColor = colors.surfaceRaised,
-            titleContentColor = colors.textPrimary,
-            headlineContentColor = colors.textPrimary,
-            weekdayContentColor = colors.textSecondary,
-            subheadContentColor = colors.textSecondary,
-            navigationContentColor = colors.textPrimary,
-            yearContentColor = colors.textPrimary,
-            disabledYearContentColor = colors.textSecondary,
-            currentYearContentColor = colors.textPrimary,
-            selectedYearContentColor = colors.primaryButtonText,
-            disabledSelectedYearContentColor = colors.textSecondary,
-            selectedYearContainerColor = colors.primaryButtonBg,
-            disabledSelectedYearContainerColor = colors.surfaceSubtle,
-            dayContentColor = colors.textPrimary,
-            disabledDayContentColor = colors.textSecondary,
-            selectedDayContentColor = colors.primaryButtonText,
-            disabledSelectedDayContentColor = colors.textSecondary,
-            selectedDayContainerColor = colors.primaryButtonBg,
-            disabledSelectedDayContainerColor = colors.surfaceSubtle,
-            todayContentColor = colors.textPrimary,
-            todayDateBorderColor = colors.textSecondary,
-            dayInSelectionRangeContentColor = colors.textPrimary,
-            dayInSelectionRangeContainerColor = colors.surfaceSubtle,
-            dividerColor = colors.divider,
-            ))
-        }
-    }
-}
-
-/** Material DatePicker's documented UTC milliseconds encode a calendar date only. */
-internal fun initialDateMillis(value: String?): Long? =
-    runCatching { LocalDate.parse(value).takeIf { it.year in 1900..2100 }?.toEpochDay()?.times(86_400_000L) }.getOrNull()
-
-internal fun epochDayDate(millis: Long): LocalDate = LocalDate.ofEpochDay(Math.floorDiv(millis, 86_400_000L))
 
 /** Presentation adapter: all validation, persistence and schedule commands stay in EditorViewModel. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -199,6 +111,7 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
     onFrequencyMode: (Boolean) -> Unit = {}) {
     val horizontal = trackerPageHorizontalPadding()
     val imeVisible = WindowInsets.isImeVisible
+    val movingDates = remember { mutableStateMapOf<String, Boolean>() }
     val blocked = state.saving || state.importingImage || state.loading || state.conflict ||
         state.loadFailure || state.notFound || state.done
     ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(
@@ -237,10 +150,14 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
                                 suffix = if (key == "amount") {{ Text(stringResource(R.string.editor_ruble_suffix)) }} else null)
                         }
                         @Composable fun date(key: String, label: Int) {
-                            field(key, label)
-                            val description = stringResource(R.string.editor_pick_date_for, stringResource(label))
-                            TrackerSecondaryButton(stringResource(R.string.editor_pick_date), { onPickDate(key) },
-                                Modifier.testTag("date_picker_$key").semantics { contentDescription = description }, enabled = editable(key))
+                            TrackerDateField(
+                                readDraftDate(value(key)), editorDateFallback(state, key), label, "field_$key",
+                                "date_picker_$key", editable(key),
+                                onChange = { onChange(key, it?.toString().orEmpty()) },
+                                onOpenCalendar = { onPickDate(key) },
+                                onMotion = { movingDates[key] = it },
+                                optional = key == "start", error = state.errors[key]?.let { stringResource(it) },
+                            )
                         }
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
@@ -318,7 +235,7 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
                         if (imeVisible) EditorBackControl(onExit, Modifier.testTag("editor_ime_back"))
                         TrackerPrimaryButton(
                             stringResource(if (state.saving) R.string.editor_saving else R.string.editor_save), onSave,
-                            Modifier.weight(1f).testTag("editor_save"), enabled = !blocked, loading = state.saving,
+                            Modifier.weight(1f).testTag("editor_save"), enabled = !blocked && movingDates.values.none { it }, loading = state.saving,
                         )
                     }
                 }
@@ -326,6 +243,10 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
         }
     }
 }
+
+internal fun editorDateFallback(state: EditorState, key: String): LocalDate =
+    if (key == "start") readDraftDate(state.fields["date"])?.takeIf { it > LocalDate.MIN }?.minusDays(1)?.coerceAtMost(state.today) ?: state.today
+    else state.today
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

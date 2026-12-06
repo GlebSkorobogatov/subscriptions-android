@@ -37,6 +37,7 @@ import com.glebskorobogatov.subscriptiontracker.ui.editor.EditorForm
 import com.glebskorobogatov.subscriptiontracker.ui.preview.DetailsEditorPreviewData
 import com.glebskorobogatov.subscriptiontracker.ui.preview.EditorDemo
 import java.io.File
+import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -70,11 +71,18 @@ class R5aEditorUiTest {
     @Test fun createAndEditExistingSubscription() = compose.editNavigationDiagnostics(
         "R5aEditorUiTest.createAndEditExistingSubscription",
     ).runWithFailureCapture("edit") {
+        fun captureDateWheels(name: String) {
+            compose.onNodeWithTag("field_date_month").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("field_date_day").assertIsDisplayed()
+            compose.onNodeWithTag("field_date_year").assertIsDisplayed()
+            shot(name)
+        }
         open()
         shot("create-empty")
         compose.onNodeWithTag("editor_icon").assertIsDisplayed()
         compose.onNodeWithText("Изменить значок").assertIsDisplayed()
-        compose.onNodeWithTag("field_name").performTextInput("Учебный R5a")
+        captureDateWheels("create-date-wheels")
+        compose.onNodeWithTag("field_name").performScrollTo().performTextInput("Учебный R5a")
         compose.onNodeWithTag("field_label").performTextInput("Личный")
         compose.onNodeWithTag("field_amount").performTextInput("299,50")
         compose.onNodeWithTag("frequency_month").assertIsSelected()
@@ -90,7 +98,8 @@ class R5aEditorUiTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithText("Редактирование подписки").fetchSemanticsNodes().isNotEmpty() }
         capture("edit-after-click")
         shot("edit-existing")
-        compose.onNodeWithTag("field_name").performTextReplacement("Учебный R5a изменён")
+        captureDateWheels("edit-date-wheels")
+        compose.onNodeWithTag("field_name").performScrollTo().performTextReplacement("Учебный R5a изменён")
         compose.onNodeWithTag("field_amount").assertTextContains("299,50")
         save()
         compose.waitUntil(8_000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
@@ -140,32 +149,41 @@ class R5aEditorUiTest {
         compose.onNodeWithTag("field_count").assertDoesNotExist()
         compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithTag("field_count").assertTextContains("1")
-        val before = compose.onNodeWithTag("field_date").fetchSemanticsNode()
-        val original = before.config[SemanticsProperties.EditableText].text
-        compose.onNodeWithTag("date_picker_date").performScrollTo().performClick()
-        compose.onNodeWithTag("editor_date_sheet").assertIsDisplayed()
-        compose.onNodeWithTag("editor_date_confirm").assertIsDisplayed().assertHasClickAction()
-        shot("calendar")
-        back()
-        compose.onNodeWithTag("editor_date_sheet").assertDoesNotExist()
-        compose.onNodeWithTag("field_date").assertTextContains(original)
-        compose.onNodeWithTag("date_picker_date").performScrollTo().performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("editor_date_sheet").fetchSemanticsNodes().isNotEmpty() }
-        val next = LocalDate.now().plusMonths(1).withDayOfMonth(1)
+        val pickerStart = LocalDate.now().plusDays(3)
+        compose.selectWheelDate("field_date", pickerStart)
+        val next = pickerStart.plusMonths(1).withDayOfMonth(1)
         val russian = Locale.forLanguageTag("ru")
         val monthNames = listOf(TextStyle.FULL, TextStyle.FULL_STANDALONE).map { next.month.getDisplayName(it, russian) }
-        compose.onNode(hasContentDescription("Перейти к следующему месяцу", substring = true)).assertExists().performClick()
-        compose.onAllNodes(hasContentDescription("Change to next month", substring = true)).assertCountEquals(0)
-        val dayMatcher = calendarDay(next.dayOfMonth, monthNames)
-        val days = compose.onAllNodes(dayMatcher)
-        if (days.fetchSemanticsNodes().isEmpty()) {
-            compose.onAllNodes(dayMatcher, useUnmergedTree = true).onFirst().performClick()
-        } else {
-            days.onFirst().performClick()
+        fun openCalendar() {
+            compose.onNodeWithTag("date_picker_date").performScrollTo().performClick()
+            compose.onNodeWithTag("editor_date_sheet").assertIsDisplayed()
+            compose.onNodeWithTag("editor_date_confirm").assertIsDisplayed().assertHasClickAction()
+            compose.onNode(hasText(pickerStart.formatCalendarDate()) and hasAnyAncestor(hasTestTag("editor_date_sheet")))
+                .assertIsDisplayed()
         }
+        fun pickNextMonth() {
+            compose.onNode(hasContentDescription("Перейти к следующему месяцу", substring = true)).assertExists().performClick()
+            compose.onAllNodes(hasContentDescription("Change to next month", substring = true)).assertCountEquals(0)
+            val dayMatcher = calendarDay(next.dayOfMonth, monthNames)
+            val days = compose.onAllNodes(dayMatcher)
+            val visible = if (days.fetchSemanticsNodes().isEmpty()) compose.onAllNodes(dayMatcher, useUnmergedTree = true) else days
+            visible.onFirst().performClick()
+        }
+        openCalendar()
+        shot("calendar")
+        pickNextMonth()
+        back()
+        compose.onNodeWithTag("editor_date_sheet").assertDoesNotExist()
+        compose.onNodeWithTag("field_date").assertTextContains(pickerStart.formatCalendarDate())
+        openCalendar()
+        pickNextMonth()
         compose.onNodeWithTag("editor_date_confirm").performClick()
         compose.onNodeWithTag("editor_date_sheet").assertDoesNotExist()
-        compose.onNodeWithTag("field_date").assertTextContains(next.toString(), substring = true)
+        compose.onNodeWithTag("field_date").assertTextContains(next.formatCalendarDate())
+        val wheelValues = mapOf("day" to "1", "month" to monthNames.last().replaceFirstChar(Char::uppercase), "year" to next.year.toString())
+        wheelValues.forEach { (wheel, value) ->
+            compose.onNodeWithTag("field_date_$wheel").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value))
+        }
         save()
         compose.onNodeWithTag("field_name").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
         compose.onNodeWithTag("subscription_editor").assertExists()
@@ -385,6 +403,8 @@ class R5aEditorUiTest {
             compose.onNodeWithText("Продолжить редактирование").performClick()
             steps.await("continue editing.after") { !steps.hasWarning() }
             compose.onNodeWithTag("field_name").assertTextContains("Черновик R5a")
+            val draftDate = LocalDate.now().plusDays(4)
+            compose.selectWheelDate("field_date", draftDate)
             compose.onNodeWithTag("editor_extra").performScrollTo().performClick()
             val anchorDay = compose.onNodeWithTag("field_anchorDay")
             anchorDay.performScrollTo().assertIsDisplayed().performTouchInput { click() }
@@ -395,6 +415,9 @@ class R5aEditorUiTest {
             compose.activityRule.scenario.recreate()
             compose.onNodeWithTag("field_name").assertTextContains("Черновик R5a")
             anchorDay.performScrollTo().assertTextEquals("31")
+            compose.onNodeWithTag("field_date").performScrollTo().assertTextContains(draftDate.formatCalendarDate())
+            compose.onNodeWithTag("field_date_day").assert(SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription, draftDate.dayOfMonth.toString()))
             steps.record("draft restored")
             compose.onNodeWithTag("editor_save").performTouchInput { doubleClick() }
             compose.onNodeWithTag("subscription_editor").assertExists()
@@ -525,7 +548,7 @@ class R5aEditorUiTest {
             val name = "Синтетическое оформление"
             compose.onNodeWithTag("field_name").performScrollTo().performTextInput(name)
             compose.onNodeWithTag("field_amount").performScrollTo().performTextInput("399")
-            compose.onNodeWithTag("field_date").performScrollTo().performTextReplacement(LocalDate.now().plusDays(3).toString())
+            compose.selectWheelDate("field_date", LocalDate.now().plusDays(3))
             save()
             compose.waitUntil(8_000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
             compose.dismissFirstSaveNotificationExplanationIfPermissionDenied(activity)

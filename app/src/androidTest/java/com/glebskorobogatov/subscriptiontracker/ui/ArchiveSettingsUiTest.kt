@@ -87,7 +87,7 @@ class ArchiveSettingsUiTest {
         compose.onNodeWithText("Восстановить").performClick()
         compose.onNodeWithText("Отмена").performClick()
         compose.onNodeWithText("Восстановить").performClick()
-        compose.onNodeWithTag("details_field_date").performScrollTo().performTextReplacement(LocalDate.now().plusDays(2).toString())
+        compose.selectWheelDate("details_field_date", LocalDate.now().plusDays(2))
         compose.onNodeWithTag("details_field_amount").performScrollTo().performTextReplacement("599")
         compose.onNodeWithTag("frequency_quarter").performScrollTo().performClick()
         compose.onNodeWithText("Сохранить").performClick()

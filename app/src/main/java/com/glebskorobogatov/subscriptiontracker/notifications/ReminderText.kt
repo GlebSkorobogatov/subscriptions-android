@@ -1,8 +1,8 @@
 package com.glebskorobogatov.subscriptiontracker.notifications
 
+import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
 import com.glebskorobogatov.subscriptiontracker.data.reminders.ReminderPresentation
 import com.glebskorobogatov.subscriptiontracker.domain.reminders.*
-import java.time.format.DateTimeFormatter
 
 interface ReminderWords {
     fun text(key: String, vararg arguments: Any): String
@@ -22,7 +22,7 @@ object ReminderText {
                 1L -> words.text("tomorrow")
                 else -> words.text("in_days", words.days(reason.daysRemaining))
             }
-            val date = reason.targetDate.format(DateTimeFormatter.ofPattern("dd.MM.uuuu"))
+            val date = reason.targetDate.formatCalendarDate()
             words.text("payment_body", whenText,
                 presentation.price.format(), presentation.price.currency.value, date)
         }

@@ -5,6 +5,5 @@
     <string name="details_until_access_ends">До окончания доступа</string>
     <string name="details_days_compact">%1$d дн.</string>
     <string name="details_cancellation_title">Отмена подписки</string>
-    <string name="details_cancellation_message">Отмени подписку у поставщика. Будущие платежи и напоминания будут исключены из учёта.</string>
-    <string name="details_cancellation_date_format">ДД.ММ.ГГ</string>
+    <string name="details_cancellation_message">Отмените подписку у поставщика. Будущие платежи и напоминания будут исключены из учёта</string>
 </resources>

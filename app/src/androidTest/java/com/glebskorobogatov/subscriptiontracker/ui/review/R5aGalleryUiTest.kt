@@ -53,6 +53,10 @@ class R5aGalleryUiTest {
             Frame("dark", Theme.DARK, 390, 844, 1f, true, true, filled),
             Frame("custom", Theme.LIGHT, 390, 844, 1f, false, true, custom),
             Frame("extra", Theme.LIGHT, 390, 844, 1f, false, true, filled, action = "extra"),
+            Frame("create-date-wheels", Theme.LIGHT, 390, 844, 1f, false, false, empty, action = "wheels"),
+            Frame("edit-date-wheels", Theme.LIGHT, 390, 844, 1f, false, true, filled, action = "wheels"),
+            Frame("date-wheels-dark", Theme.DARK, 390, 844, 1f, true, true, filled, action = "wheels"),
+            Frame("date-wheels-font-2", Theme.LIGHT, 320, 720, 2f, false, true, filled, action = "wheels"),
             Frame("calendar", Theme.LIGHT, 390, 844, 1f, false, true, filled, action = "calendar"),
             Frame("catalog", Theme.DARK, 390, 844, 1f, true, true, filled, action = "catalog"),
             Frame("validation", Theme.LIGHT, 390, 844, 1f, false, true, invalid),
@@ -99,6 +103,13 @@ class R5aGalleryUiTest {
             compose.runOnIdle { current.value = frame }
             compose.waitForIdle()
             when (frame.action) {
+                "wheels" -> {
+                    compose.onNodeWithTag("field_date_month").performScrollTo().assertIsDisplayed()
+                    if (frame.font == 1f) {
+                        compose.onNodeWithTag("field_date_day").assertIsDisplayed()
+                        compose.onNodeWithTag("field_date_year").assertIsDisplayed()
+                    }
+                }
                 "extra" -> compose.onNodeWithTag("editor_extra").performScrollTo().performClick()
                 "calendar" -> compose.onNodeWithTag("date_picker_date").performScrollTo().performClick()
                 "catalog" -> compose.onNodeWithTag("editor_choose_catalog").performClick()

@@ -1,5 +1,6 @@
 package com.glebskorobogatov.subscriptiontracker.ui.archive
 
+import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,7 +27,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.data.room.SubscriptionEntity
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
-import com.glebskorobogatov.subscriptiontracker.ui.details.compactDetailsDate
 import com.glebskorobogatov.subscriptiontracker.ui.details.periodText
 import java.util.UUID
 
@@ -108,8 +108,8 @@ internal fun ArchivePane(state: ArchiveUiState, onOpen: (UUID) -> Unit, onRetry:
                     Column(Modifier.widthIn(max = priceWidth)) { price() }
                 }
             }
-            val dated = row.cancelledAccessEndExclusive?.let { stringResource(R.string.access_until, it.compactDetailsDate()) }
-                ?: row.archivedAt?.let { stringResource(R.string.archived_on, it.compactDetailsDate()) }
+            val dated = row.cancelledAccessEndExclusive?.let { stringResource(R.string.access_until, it.formatCalendarDate()) }
+                ?: row.archivedAt?.let { stringResource(R.string.archived_on, it.formatCalendarDate()) }
             dated?.let { Text(it, color = TrackerDesign.colors.textSecondary, style = MaterialTheme.typography.bodySmall) }
         }
     }

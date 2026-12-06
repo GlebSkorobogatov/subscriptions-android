@@ -43,7 +43,7 @@ class UxOverlapF5Test {
         compose.onNodeWithText("Отметить отмену").performClick()
         compose.onNodeWithText("Подтвердить").performClick()
         compose.waitUntil(5_000) {
-            compose.onNodeWithText("Возобновить").isDisplayed() && !exists("details_dialog")
+            compose.onNodeWithText("Возобновить").isDisplayed() && !exists("cancellation_screen")
         }
         compose.onNodeWithTag(feedback).assert(
             SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
@@ -97,8 +97,9 @@ class UxOverlapF5Test {
     }
 
     private fun awaitResumeForm() {
-        compose.waitUntil(5_000) { compose.onNodeWithTag("details_field_date").isDisplayed() }
+        compose.waitUntil(5_000) { exists("details_field_date") }
         compose.onNodeWithTag("details_dialog").assertIsDisplayed()
+        compose.onNodeWithTag("details_field_date").performScrollTo().assertIsDisplayed()
     }
 
     private fun awaitFinance() = compose.waitUntil(5_000) {

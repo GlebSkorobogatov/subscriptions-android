@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.data.room.SubscriptionEntity
+import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
 import com.glebskorobogatov.subscriptiontracker.ui.settings.SettingsPhase
 import com.glebskorobogatov.subscriptiontracker.ui.settings.SettingsViewModel
@@ -72,7 +73,6 @@ internal fun FinancePane(
     val normalized = snapshot?.normalizedCosts
     val rowsById = remember(snapshot?.rows) { snapshot?.rows.orEmpty().associateBy { it.id } }
     val monthFormat = remember { DateTimeFormatter.ofPattern("LLLL yyyy", Locale.forLanguageTag("ru")) }
-    val dateFormat = remember { DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("ru")) }
     val colors = TrackerDesign.graphite
     Box(
         Modifier.fillMaxSize().background(colors.background)
@@ -175,7 +175,7 @@ internal fun FinancePane(
                                     FinanceTimelineRow(
                                         row = rowsById[charge.subscriptionId.value],
                                         amountMinor = charge.amountMinor,
-                                        dueDate = charge.dueDate.format(dateFormat),
+                                        dueDate = charge.dueDate.formatCalendarDate(),
                                         previous = index > 0,
                                         next = index < selectedMonth.charges.lastIndex,
                                         modifier = Modifier.testTag("finance_charge_${charge.subscriptionId}_${charge.dueDate}"),

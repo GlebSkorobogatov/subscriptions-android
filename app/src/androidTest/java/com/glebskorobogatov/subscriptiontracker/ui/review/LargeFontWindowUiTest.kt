@@ -50,11 +50,13 @@ class LargeFontWindowUiTest {
                 Triple(ReviewScene.UnsavedDialog,text(R.string.editor_discard),text(R.string.editor_continue)))) {
                 compose.runOnIdle { scene.value = s }
                 compose.onNodeWithText(action).assertIsDisplayed().assertHasClickAction()
-                compose.onNodeWithText(cancel).assertIsDisplayed().assertHasClickAction()
+                val back = if (s == ReviewScene.DisableDialog) compose.onNodeWithContentDescription(cancel)
+                    else compose.onNodeWithText(cancel)
+                back.assertIsDisplayed().assertHasClickAction()
                 val field = when(s) {
                     ReviewScene.ReactivateDialog -> "details_field_amount"
-                    ReviewScene.EditEndDialog -> "details_field_end"
-                    ReviewScene.DisableDialog -> "details_field_end"
+                    ReviewScene.EditEndDialog -> "details_date_picker_end"
+                    ReviewScene.DisableDialog -> "details_date_picker_end"
                     else -> null
                 }
                 field?.let {

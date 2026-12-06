@@ -1,5 +1,6 @@
 package com.glebskorobogatov.subscriptiontracker.ui.subscriptions
 
+import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -29,11 +30,8 @@ import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionState
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
 import com.glebskorobogatov.subscriptiontracker.ui.details.periodText
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import java.util.UUID
 
-private val ShortDate = DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("ru"))
 
 @Composable internal fun SubscriptionRow(model: SubscriptionCardModel, onOpen: (UUID) -> Unit, animationsEnabled: Boolean) {
     val cancelled = model.status == SubscriptionState.CANCELLED
@@ -140,10 +138,10 @@ private fun SubscriptionCardContent(model: SubscriptionCardModel, date: String, 
     val days = model.remainingDays
     return when {
         date == null -> stringResource(if (model.status == SubscriptionState.CANCELLED) R.string.access_unknown else R.string.event_unknown)
-        model.status == SubscriptionState.CANCELLED -> stringResource(R.string.access_until, date.format(ShortDate))
+        model.status == SubscriptionState.CANCELLED -> stringResource(R.string.access_until, date.formatCalendarDate())
         days == 0L -> stringResource(R.string.event_today)
-        days != null && days > 0L -> stringResource(R.string.home_date_days, date.format(ShortDate), days)
-        else -> date.format(ShortDate)
+        days != null && days > 0L -> stringResource(R.string.home_date_days, date.formatCalendarDate(), days)
+        else -> date.formatCalendarDate()
     }
 }
 

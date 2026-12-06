@@ -8,6 +8,9 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.UiDevice
 import com.glebskorobogatov.subscriptiontracker.app.DetailsOperationPause
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
@@ -21,6 +24,8 @@ import com.glebskorobogatov.subscriptiontracker.fixtures.forgetFixtureInitializa
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.*
@@ -118,17 +123,16 @@ class DetailsOperationNavigationUiTest {
         assertEquals(b, database { it.subscriptions().find(b.id) })
     }
 
-    @Test fun lockedFormRejectsBackgroundTouchesAndBackUntilReload() = openA {
-        val back = compose.onNodeWithContentDescription("Назад").fetchSemanticsNode().boundsInWindow.center
+    @Test fun cancellationScreenKeepsTheOperationLockedUntilReload() = openA {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val pause = submit("disable", loseResponse = true)
         fun tryToDismiss() {
+            val back = compose.onNodeWithTag("cancellation_back").assertIsNotEnabled()
+                .fetchSemanticsNode().boundsInWindow.center
             device.click(back.x.toInt(), back.y.toInt())
             device.pressBack()
-            compose.onNodeWithTag("details_dialog").assertIsDisplayed()
-            compose.onNodeWithTag("details_${a.id}").assertExists()
-            compose.onNode(hasText("Назад") and hasAnyAncestor(hasTestTag("details_dialog")))
-                .assertIsNotEnabled()
+            compose.onNodeWithTag("cancellation_screen").assertIsDisplayed()
+            compose.onNodeWithTag("details_${a.id}").assertDoesNotExist()
         }
         tryToDismiss()
         pause.release.complete(Unit)
@@ -137,7 +141,8 @@ class DetailsOperationNavigationUiTest {
         }
         tryToDismiss()
         compose.onNodeWithTag("details_reload").performScrollTo().performClick()
-        compose.onNodeWithTag("details_dialog").assertDoesNotExist()
+        compose.onNodeWithTag("cancellation_screen").assertDoesNotExist()
+        compose.onNodeWithTag("details_${a.id}").assertIsDisplayed()
         compose.onNodeWithText("Отменена").assertExists()
     }
 
@@ -177,8 +182,22 @@ class DetailsOperationNavigationUiTest {
     private fun openNotification(scenario: ActivityScenario<IsolatedMainActivity>, id: UUID) {
         val incoming = intent().setAction(NotificationRoute.OPEN).setData(Uri.parse(NotificationRoute(dataset, id).identity))
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        scenario.onActivity { it.startActivity(incoming) }
-        scenario.followActivityIntent()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        val resumed = CountDownLatch(1)
+        val listener = ActivityLifecycleCallback { activity, stage ->
+            if (stage == Stage.RESUMED && activity is IsolatedMainActivity && activity.intent.data == incoming.data) {
+                resumed.countDown()
+            }
+        }
+        instrumentation.runOnMainSync { monitor.addLifecycleCallback(listener) }
+        try {
+            scenario.onActivity { it.startActivity(incoming) }
+            check(resumed.await(15, TimeUnit.SECONDS)) { "Notification did not resume details for $id" }
+            scenario.followActivityIntent()
+        } finally {
+            instrumentation.runOnMainSync { monitor.removeLifecycleCallback(listener) }
+        }
     }
 
     private fun openA(block: (ActivityScenario<IsolatedMainActivity>) -> Unit) {

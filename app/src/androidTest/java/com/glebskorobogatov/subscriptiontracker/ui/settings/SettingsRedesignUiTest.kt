@@ -42,6 +42,13 @@ class SettingsRedesignUiTest {
         shell("settings put global animator_duration_scale 1")
         shell("settings put system font_scale 1")
         compose.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        compose.waitUntil(10_000) {
+            runCatching {
+                val configuration = compose.activity.resources.configuration
+                configuration.orientation == Configuration.ORIENTATION_PORTRAIT && configuration.fontScale == 1f
+            }.getOrDefault(false)
+        }
+        compose.waitForIdle()
     }
     private fun shell(command: String) {
         instrumentation.uiAutomation.executeShellCommand(command).use { parcel ->

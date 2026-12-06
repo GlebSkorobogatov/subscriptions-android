@@ -19,6 +19,7 @@ import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
 import com.glebskorobogatov.subscriptiontracker.data.room.DeliveryState
 import com.glebskorobogatov.subscriptiontracker.ui.performScrollToIfScrollable
 import java.io.File
+import com.glebskorobogatov.subscriptiontracker.ui.selectWheelDate
 import java.time.LocalDate
 import org.junit.*
 import org.junit.Assert.*
@@ -116,7 +117,7 @@ class NotificationPermissionUiTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("field_name").performTextInput(name)
         compose.onNodeWithTag("field_amount").performTextInput("399")
-        compose.onNodeWithTag("field_date").performScrollTo().performTextReplacement(LocalDate.now().plusDays(3).toString())
+        compose.selectWheelDate("field_date", LocalDate.now().plusDays(3))
         compose.onNodeWithText("Сохранить").performScrollToIfScrollable().performClick()
     }
 

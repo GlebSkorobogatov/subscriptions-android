@@ -1,5 +1,6 @@
 package com.glebskorobogatov.subscriptiontracker.ui.details
 
+import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -16,11 +17,11 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -39,11 +40,8 @@ import com.glebskorobogatov.subscriptiontracker.data.room.SubscriptionEntity
 import com.glebskorobogatov.subscriptiontracker.domain.model.FrequencyUnit
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionState
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
-import com.glebskorobogatov.subscriptiontracker.ui.editor.EditorDateSheet
 import com.glebskorobogatov.subscriptiontracker.ui.editor.EditorPeriodPreset
 import com.glebskorobogatov.subscriptiontracker.ui.editor.editorFrequencySelection
-import com.glebskorobogatov.subscriptiontracker.ui.editor.epochDayDate
-import com.glebskorobogatov.subscriptiontracker.ui.editor.initialDateMillis
 import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.SubscriptionTransitionPart
 import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.subscriptionTransitionTarget
 import java.util.UUID
@@ -70,11 +68,18 @@ fun DetailsScreen(vm: DetailsViewModel, id: UUID, exitRequest: Int, onBack: () -
     LaunchedEffect(exitRequest) { if (lastExit != exitRequest) { lastExit = exitRequest; leave() } }
     LaunchedEffect(state.deleted) { if (state.deleted) onDeleted() }
     LaunchedEffect(state.archived) { if (state.archived) onArchived() }
-    Box(Modifier.fillMaxSize()) {
-        DetailsPane(state, id, menu, { menu = it }, { leave() }, onEdit, { leave() }, vm::open, vm::refresh, saveFeedback,
-            onFeedbackDismiss)
-        if (state.action != null) DetailsActionDialog(state, vm::change, vm::submit, vm::dismiss, vm::refresh,
-            vm::changeFrequency, vm::setFrequencyMode)
+    val screenState = rememberSaveableStateHolder()
+    if (state.action == DetailsAction.Disable) {
+        CancellationScreen(state, vm::change, vm::submit, vm::dismiss, vm::refresh)
+    } else {
+        screenState.SaveableStateProvider("details") {
+            Box(Modifier.fillMaxSize()) {
+                DetailsPane(state, id, menu, { menu = it }, { leave() }, onEdit, { leave() }, vm::open, vm::refresh,
+                    saveFeedback, onFeedbackDismiss)
+                if (state.action != null) DetailsActionDialog(state, vm::change, vm::submit, vm::dismiss, vm::refresh,
+                    vm::changeFrequency, vm::setFrequencyMode)
+            }
+        }
     }
 }
 
@@ -225,8 +230,8 @@ private fun DetailsBody(detail: SubscriptionDetails,
         val archivedAt = subscription.archivedAt
         Text(
             when {
-                storedEnd != null -> stringResource(R.string.access_until, storedEnd.compactDetailsDate())
-                archivedAt != null -> stringResource(R.string.archived_on, archivedAt.compactDetailsDate())
+                storedEnd != null -> stringResource(R.string.access_until, storedEnd.formatCalendarDate())
+                archivedAt != null -> stringResource(R.string.archived_on, archivedAt.formatCalendarDate())
                 else -> stringResource(R.string.event_unknown)
             },
             color = TrackerDesign.colors.textSecondary,
@@ -295,7 +300,7 @@ private fun DetailsPaymentBento(detail: SubscriptionDetails, status: String) {
     val cancelled = detail.subscription.state == SubscriptionState.CANCELLED
     val date = detail.period.due ?: detail.subscription.cancelledAccessEndExclusive.takeIf { cancelled }
     val eventHeading = stringResource(if (cancelled) R.string.editor_end else R.string.details_next_payment_title)
-    val event = date?.compactDetailsDate() ?: stringResource(if (cancelled) R.string.access_unknown else R.string.event_unknown)
+    val event = date?.formatCalendarDate() ?: stringResource(if (cancelled) R.string.access_unknown else R.string.event_unknown)
     val durationHeading = stringResource(if (cancelled) R.string.details_until_access_ends else R.string.details_until_payment)
     val days = detail.period.remainingDays.takeIf { detail.period.due != null }
     val duration = when {
@@ -445,7 +450,7 @@ internal fun DetailsActionDialog(state: DetailsUiState, onChange: (String, Strin
                     Text(stringResource(R.string.details_cancel))
                 } })
         }
-        DetailsAction.Disable -> DetailsCancellationDialog(state, title, busy, onChange, onSubmit, onDismiss, onRefresh)
+        DetailsAction.Disable -> CancellationScreen(state, onChange, onSubmit, onDismiss, onRefresh)
         else -> DetailsForm(state, title, busy, onChange, onSubmit, onDismiss, onRefresh, onFrequency, onFrequencyMode)
     }
 }
@@ -466,16 +471,14 @@ private fun DetailsForm(state: DetailsUiState, title: String, busy: Boolean, onC
     onFrequency: (String, String) -> Unit, onFrequencyMode: (Boolean) -> Unit) {
     val action = requireNotNull(state.action)
     var picker by rememberSaveable { mutableStateOf<String?>(null) }
+    var dateMoving by remember { mutableStateOf(false) }
     val locked = busy || state.frozen
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(
         dismissOnBackPress = !locked, dismissOnClickOutside = false,
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val focus = LocalFocusManager.current
         val scroll = rememberScrollState()
-        val openPicker: (String) -> Unit = { key ->
-            focus.clearFocus()
-            picker = key
-        }
+        val openPicker: (String) -> Unit = { picker = it }
+        val onMotion: (Boolean) -> Unit = { dateMoving = it }
         Box(Modifier.fillMaxSize().testTag("details_dialog").semantics { paneTitle = title }) {
             Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.32f))
                 .clickable(enabled = !locked, interactionSource = remember { MutableInteractionSource() },
@@ -501,8 +504,8 @@ private fun DetailsForm(state: DetailsUiState, title: String, busy: Boolean, onC
                                 if (state.frozen && state.error != R.string.details_retry_same) Text(stringResource(R.string.details_retry_same))
                                 DetailsReload(state, onRefresh)
                                 when (action) {
-                                    DetailsAction.EditEnd -> DateField("end", R.string.editor_end, state, locked, onChange) { openPicker("end") }
-                                    DetailsAction.Reactivate -> ReactivateFields(state, locked, onChange, onFrequency, onFrequencyMode, openPicker)
+                                    DetailsAction.EditEnd -> DateField("end", R.string.editor_end, state, locked, onChange, openPicker, onMotion)
+                                    DetailsAction.Reactivate -> ReactivateFields(state, locked, onChange, onFrequency, onFrequencyMode, openPicker, onMotion)
                                     else -> Unit
                                 }
                                 if (busy) CircularProgressIndicator()
@@ -516,7 +519,7 @@ private fun DetailsForm(state: DetailsUiState, title: String, busy: Boolean, onC
                                     else -> R.string.details_confirm
                                 }
                                 TrackerPrimaryButton(stringResource(confirm), onSubmit, Modifier.fillMaxWidth().testTag("details_submit"),
-                                    enabled = !busy && !state.conflicted)
+                                    enabled = !busy && !state.conflicted && !dateMoving)
                                 TrackerSecondaryButton(stringResource(R.string.details_cancel), onDismiss, Modifier.fillMaxWidth(),
                                     enabled = !locked)
                             }
@@ -526,8 +529,8 @@ private fun DetailsForm(state: DetailsUiState, title: String, busy: Boolean, onC
             }
         }
         picker?.let { key ->
-            EditorDateSheet(initialDateMillis(state.fields[key]), { picker = null }) { millis ->
-                onChange(key, epochDayDate(millis).toString())
+            TrackerCalendarSheet(readDraftDate(state.fields[key]), state.today, { picker = null }) { date ->
+                onChange(key, date.toString())
             }
         }
     }
@@ -535,20 +538,20 @@ private fun DetailsForm(state: DetailsUiState, title: String, busy: Boolean, onC
 
 @Composable
 private fun DateField(key: String, label: Int, state: DetailsUiState, locked: Boolean,
-    onChange: (String, String) -> Unit, onPick: () -> Unit) {
-    TrackerTextField(state.fields[key].orEmpty(), { onChange(key, it) }, stringResource(label), enabled = !locked,
-        inputModifier = Modifier.testTag("details_field_$key"),
-        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-            keyboardType = androidx.compose.ui.text.input.KeyboardType.Text))
-    val description = stringResource(R.string.editor_pick_date_for, stringResource(label))
-    TrackerSecondaryButton(stringResource(R.string.editor_pick_date), onPick,
-        Modifier.testTag("details_date_picker_$key").semantics { contentDescription = description }, enabled = !locked)
+    onChange: (String, String) -> Unit, onPick: (String) -> Unit, onMotion: (Boolean) -> Unit) {
+    TrackerDateField(
+        readDraftDate(state.fields[key]), state.today, label, "details_field_$key", "details_date_picker_$key",
+        enabled = !locked,
+        onChange = { onChange(key, requireNotNull(it).toString()) },
+        onOpenCalendar = { onPick(key) },
+        onMotion = onMotion,
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReactivateFields(state: DetailsUiState, locked: Boolean, onChange: (String, String) -> Unit,
-    onFrequency: (String, String) -> Unit, onFrequencyMode: (Boolean) -> Unit, onPick: (String) -> Unit) {
+    onFrequency: (String, String) -> Unit, onFrequencyMode: (Boolean) -> Unit, onPick: (String) -> Unit, onMotion: (Boolean) -> Unit) {
     TrackerTextField(state.fields["amount"].orEmpty(), { onChange("amount", it) }, stringResource(R.string.editor_amount),
         enabled = !locked, inputModifier = Modifier.testTag("details_field_amount"),
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
@@ -588,7 +591,7 @@ private fun ReactivateFields(state: DetailsUiState, locked: Boolean, onChange: (
             }
         }
     }
-    DateField("date", R.string.details_next_renewal, state, locked, onChange, { onPick("date") })
+    DateField("date", R.string.details_next_renewal, state, locked, onChange, onPick, onMotion)
     Text(stringResource(R.string.editor_series), color = TrackerDesign.colors.textSecondary)
     var expanded by rememberSaveable { mutableStateOf(false) }
     val anchorError = state.error == R.string.details_anchor_invalid

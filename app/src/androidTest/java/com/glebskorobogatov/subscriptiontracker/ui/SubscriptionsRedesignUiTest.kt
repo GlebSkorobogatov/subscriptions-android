@@ -101,15 +101,15 @@ class SubscriptionsRedesignUiTest {
         val known = samples.video.copy(status = SubscriptionState.CANCELLED, eventDate = LocalDate.of(2027, 6, 30), remainingDays = 15)
         val unknown = samples.family.copy(status = SubscriptionState.CANCELLED, eventDate = null, remainingDays = null, remainingFraction = null)
         start(samples.content(active = listOf(known, unknown), cancelledRows = emptyList()))
-        show(known.id).assertTextContains("Доступ до 30 июн. (не включая этот день)")
-        compose.onAllNodesWithText("Доступ до 30 июн. (не включая этот день)", useUnmergedTree = true).assertCountEquals(1)
+        show(known.id).assertTextContains("Доступ до 30.06.27 (не включая этот день)")
+        compose.onAllNodesWithText("Доступ до 30.06.27 (не включая этот день)", useUnmergedTree = true).assertCountEquals(1)
         show(unknown.id).assertTextContains("Дата окончания доступа неизвестна")
         progress(unknown.id).assertDoesNotExist()
     }
 
     @Test fun suppliedDomainFractionIsRenderedWithThinProgressAndTextStatus() {
         start(samples.content(active = listOf(samples.video), cancelledRows = emptyList()))
-        val row = show(samples.video.id).assertTextContains("17 июн. · 2 дн.")
+        val row = show(samples.video.id).assertTextContains("17.06.27 · 2 дн.")
         assertNoVisibleActiveBadge(row)
         assertActiveStatusInSemantics(row)
         progress(samples.video.id).assertRangeInfoEquals(ProgressBarRangeInfo(0.75f, 0f..1f))

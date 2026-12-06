@@ -23,7 +23,7 @@ data class EditorState(val fields: Map<String,String> = emptyMap(), val loading:
     val logoAssetId: UUID? = null, val pendingImageId: UUID? = null, val imageRemoved: Boolean = false,
     val importingImage: Boolean = false, val catalogLogoId: String? = null, val scheduleEditable: Boolean = true,
     /** Null derives the capsule from unit/count. True keeps «Другая» even when the pair matches a preset. */
-    val customFrequency: Boolean? = null)
+    val customFrequency: Boolean? = null, val today: LocalDate = LocalDate.now())
 
 class EditorViewModel(private val saved: SavedStateHandle, private val owner: SubscriptionsViewModel,
     private val id: UUID?) : ViewModel() {
@@ -168,7 +168,7 @@ class EditorViewModel(private val saved: SavedStateHandle, private val owner: Su
                 conflict = stale, error = if (stale) R.string.editor_conflict else null,
                 logoAssetId = expected?.logoAssetId, pendingImageId = pendingImage, imageRemoved = imageRemoved,
                 catalogLogoId = catalogChoice ?: if (imageRemoved || pendingImage != null) null else expected?.catalogLogoId,
-                customFrequency = if (discard) null else saved.get<Boolean>("frequencyCustom"))
+                customFrequency = if (discard) null else saved.get<Boolean>("frequencyCustom"), today = owner.today())
             if (discard) saved.remove<HashMap<String,String>>("fields")
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { mutable.value = state.value.copy(loading = false, error = R.string.editor_load_error, conflict = false, loadFailure = true) }

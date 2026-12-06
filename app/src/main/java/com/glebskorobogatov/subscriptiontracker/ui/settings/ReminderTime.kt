@@ -1,30 +1,18 @@
 package com.glebskorobogatov.subscriptiontracker.ui.settings
 
-import android.os.Build
-import android.os.SystemClock
-import android.view.HapticFeedbackConstants
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.snapping.SnapPosition
-import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -37,7 +25,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,44 +37,19 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.ClipOp
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.verticalScrollAxisRange
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -96,26 +58,22 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.glebskorobogatov.subscriptiontracker.R
-import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerColors
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerDesign
-import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerDimensions
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerPrimaryButton
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTextButton
+import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerWheel
+import com.glebskorobogatov.subscriptiontracker.ui.design.centeredIndex
+import com.glebskorobogatov.subscriptiontracker.ui.design.rememberWheelTick
 import com.glebskorobogatov.subscriptiontracker.ui.design.trackerMotionDuration
 import java.time.LocalTime
-import kotlin.math.abs
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private const val wheelItemCount = 1_000_000
 private const val hourCount = 24
 private const val minuteCount = 60
-private const val neighborScale = 28f / 37f
-private const val tickIntervalMillis = 75L
 private val timeCardShape = RoundedCornerShape(24.dp)
-private val wheelShape = RoundedCornerShape(25.dp)
 private val paddedWheelValues = List(minuteCount) { it.toString().padStart(2, '0') }
 
 @Composable
@@ -316,27 +274,6 @@ internal fun ReminderTimeDialog(
 }
 
 @Composable
-private fun rememberWheelTick(): () -> Unit {
-    val view = LocalView.current
-    val effect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
-    } else {
-        HapticFeedbackConstants.CLOCK_TICK
-    }
-    return remember(view) {
-        var lastTick = -tickIntervalMillis
-        val perform: () -> Unit = {
-            val now = SystemClock.uptimeMillis()
-            if (now - lastTick >= tickIntervalMillis) {
-                lastTick = now
-                view.performHapticFeedback(effect)
-            }
-        }
-        perform
-    }
-}
-
-@Composable
 private fun ReminderTimeWheels(
     hours: LazyListState,
     minutes: LazyListState,
@@ -361,9 +298,14 @@ private fun ReminderTimeWheels(
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val stacked = maxWidth < wheelWidth * 2 + colonWidth + gap * 2
         val wheel: @Composable (LazyListState, Int, String, String) -> Unit = { state, count, label, tag ->
-            ReminderTimeWheel(
-                state, count, label, tag, wheelWidth, rowHeight, viewportHeight,
-                textMeasurer, style, interactive, stepEnabled, animateNumbers, onTick,
+            TrackerWheel(
+                state, wheelItemCount, { twoDigits(it % count) }, label, tag, wheelWidth,
+                rowHeight, viewportHeight, textMeasurer, style, interactive, stepEnabled,
+                animateNumbers, onTick,
+                stepTarget = { target ->
+                    if (target in 0 until wheelItemCount) target
+                    else initialWheelIndex(Math.floorMod(target, count), count)
+                },
             )
         }
         val colon: @Composable () -> Unit = {
@@ -387,137 +329,6 @@ private fun ReminderTimeWheels(
     }
 }
 
-@Composable
-private fun ReminderTimeWheel(
-    state: LazyListState,
-    values: Int,
-    label: String,
-    tag: String,
-    width: Dp,
-    rowHeight: Dp,
-    viewportHeight: Dp,
-    textMeasurer: TextMeasurer,
-    style: TextStyle,
-    interactive: Boolean,
-    stepEnabled: Boolean,
-    animateNumbers: Boolean,
-    onTick: () -> Unit,
-) {
-    val colors = TrackerDesign.colors
-    val increase = stringResource(R.string.settings_time_increase)
-    val decrease = stringResource(R.string.settings_time_decrease)
-    val scope = rememberCoroutineScope()
-    val tick by rememberUpdatedState(onTick)
-    val centered by remember(state) { derivedStateOf { state.centeredIndex() } }
-    LaunchedEffect(state) {
-        // A restored list can carry the offset saved partway through a drag. Start centered.
-        if (state.firstVisibleItemScrollOffset != 0) {
-            snapshotFlow { state.layoutInfo.visibleItemsInfo.isNotEmpty() }.first { it }
-            state.scrollToItem(state.centeredIndex())
-        }
-        snapshotFlow { centered }.drop(1).collect { tick() }
-    }
-    fun step(direction: Int): Boolean {
-        if (!interactive || !stepEnabled) return false
-        scope.launch {
-            val target = state.centeredIndex() + direction
-            val index = if (target in 0 until wheelItemCount) target else initialWheelIndex(Math.floorMod(target, values), values)
-            state.scrollToItem(index)
-        }
-        return true
-    }
-    val contentPadding = with(LocalDensity.current) {
-        ((viewportHeight.roundToPx() - rowHeight.roundToPx()) / 2).coerceAtLeast(0).toDp()
-    }
-    val fling = rememberSnapFlingBehavior(state, SnapPosition.Center)
-    LazyColumn(
-        modifier = Modifier.width(width).height(viewportHeight)
-            .clip(wheelShape)
-            .background(colors.surfaceSubtle)
-            .drawWheel(state, values, rowHeight, textMeasurer, style, animateNumbers, colors)
-            .testTag(tag)
-            .clearAndSetSemantics {
-                contentDescription = label
-                stateDescription = twoDigits(centered % values)
-                role = Role.ValuePicker
-                if (interactive && stepEnabled) {
-                    verticalScrollAxisRange = ScrollAxisRange({ centered.toFloat() }, { (wheelItemCount - 1).toFloat() })
-                    scrollBy { _, vertical ->
-                        when {
-                            vertical > 0f -> step(1)
-                            vertical < 0f -> step(-1)
-                            else -> false
-                        }
-                    }
-                    customActions = listOf(
-                        CustomAccessibilityAction(increase) { step(1) },
-                        CustomAccessibilityAction(decrease) { step(-1) },
-                    )
-                } else disabled()
-            }
-            .onKeyEvent { event ->
-                event.type == KeyEventType.KeyDown && when (event.key) {
-                    Key.DirectionUp -> step(-1)
-                    Key.DirectionDown -> step(1)
-                    else -> false
-                }
-            }
-            .focusable(interactive && stepEnabled),
-        state = state,
-        contentPadding = PaddingValues(vertical = contentPadding),
-        flingBehavior = fling,
-        userScrollEnabled = interactive,
-        overscrollEffect = null,
-    ) {
-        items(wheelItemCount) { index ->
-            Spacer(Modifier.fillMaxWidth().height(rowHeight).testTag("${tag}_item_${twoDigits(index % values)}"))
-        }
-    }
-}
-
-private fun Modifier.drawWheel(
-    state: LazyListState,
-    values: Int,
-    rowHeight: Dp,
-    textMeasurer: TextMeasurer,
-    style: TextStyle,
-    animateNumbers: Boolean,
-    colors: TrackerColors,
-) = drawWithCache {
-    val capsuleInset = 6.dp.toPx()
-    val capsuleRadius = CornerRadius(17.dp.toPx())
-    val capsuleHalfHeight = (rowHeight - 8.dp).toPx() / 2f
-    val rowHeightPixels = rowHeight.toPx()
-    val middle = size.height / 2f
-    val capsule = Rect(capsuleInset, middle - capsuleHalfHeight, size.width - capsuleInset, middle + capsuleHalfHeight)
-    val mask = Path().apply { addRoundRect(RoundRect(capsule, capsuleRadius)) }
-    onDrawBehind {
-        drawPath(mask, colors.primaryButtonBg)
-        val layout = state.layoutInfo
-        val selected = if (animateNumbers) null else state.centeredIndex()
-        for (item in layout.visibleItemsInfo) {
-            val glyphCenter = Offset(center.x, layout.itemCenter(item.offset, item.size))
-            val distance = abs(glyphCenter.y - center.y) / rowHeightPixels
-            val proximity = if (selected == null) 1f - distance.coerceIn(0f, 1f) else if (selected == item.index) 1f else 0f
-            val zoom = neighborScale + (1f - neighborScale) * proximity
-            val number = textMeasurer.measure(twoDigits(item.index % values), style, maxLines = 1)
-            val textTop = glyphCenter.y - number.size.height / 2f
-            val topLeft = Offset(glyphCenter.x - number.size.width / 2f, textTop)
-            val outside = lerp(colors.textSecondary, colors.textPrimary, proximity)
-            val inside = colors.primaryButtonText.copy(alpha = 0.8f + 0.2f * proximity)
-            // Use each surface's own foreground even when a glyph crosses the capsule edge.
-            clipPath(mask, ClipOp.Difference) {
-                scale(zoom, pivot = glyphCenter) { drawText(number, color = outside, topLeft = topLeft) }
-            }
-            if (textTop + number.size.height > capsule.top && textTop < capsule.bottom) {
-                clipPath(mask) {
-                    scale(zoom, pivot = glyphCenter) { drawText(number, color = inside, topLeft = topLeft) }
-                }
-            }
-        }
-    }
-}
-
 private suspend fun settledTime(hours: LazyListState, minutes: LazyListState): LocalTime {
     fun isSettled() = !hours.isScrollInProgress && !minutes.isScrollInProgress &&
         hours.layoutInfo.visibleItemsInfo.isNotEmpty() && minutes.layoutInfo.visibleItemsInfo.isNotEmpty()
@@ -527,15 +338,6 @@ private suspend fun settledTime(hours: LazyListState, minutes: LazyListState): L
         withFrameNanos { }
     } while (!isSettled())
     return LocalTime.of(hours.centeredIndex() % hourCount, minutes.centeredIndex() % minuteCount)
-}
-
-private fun LazyListLayoutInfo.itemCenter(offset: Int, size: Int) = offset - viewportStartOffset + size / 2f
-
-private fun LazyListState.centeredIndex(): Int {
-    val layout = layoutInfo
-    val center = (layout.viewportEndOffset - layout.viewportStartOffset) / 2f
-    return layout.visibleItemsInfo.minByOrNull { abs(layout.itemCenter(it.offset, it.size) - center) }?.index
-        ?: firstVisibleItemIndex
 }
 
 private fun initialWheelIndex(value: Int, values: Int) = wheelItemCount / 2 / values * values + value

@@ -14,6 +14,8 @@ import com.glebskorobogatov.subscriptiontracker.data.room.*
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.*
 import com.glebskorobogatov.subscriptiontracker.domain.model.*
+import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerCalendarSheet
+import com.glebskorobogatov.subscriptiontracker.ui.design.readDraftDate
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme
 import com.glebskorobogatov.subscriptiontracker.ui.details.*
 import com.glebskorobogatov.subscriptiontracker.ui.editor.*
@@ -67,8 +69,8 @@ internal object DetailsEditorPreviewData {
         if (catalogOpen) CatalogPickerDialog(state.catalogLogoId, { catalogOpen = false }, { id -> onCatalog(id); catalogOpen = false },
             onPickImage = { catalogOpen = false; onPickImage() })
         dateKey?.let { key ->
-            EditorDateSheet(initialDateMillis(state.fields[key]), { dateKey = null }) { millis ->
-                onChange(key, epochDayDate(millis).toString())
+            TrackerCalendarSheet(readDraftDate(state.fields[key]), editorDateFallback(state, key), { dateKey = null }) { date ->
+                onChange(key, date.toString())
             }
         }
     }

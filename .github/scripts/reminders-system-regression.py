@@ -247,7 +247,7 @@ def recover(before, kick=True):
     expected = f"reminder:v1:{state['fixture']['generation']}:{state['fixture']['subscription']}"
     notification = state['notifications'][0]
     assert notification['tag'] == expected and notification['title'] == 'Скоро продление: F04 Test Service', state
-    day = date.fromisoformat(due['target']).strftime('%d.%m.%Y')
+    day = date.fromisoformat(due['target']).strftime('%d.%m.%y')
     assert notification['text'] == f'Сегодня ожидается платёж 399,00 RUB · {day}', state
     state = until('Prior reconciliation completed', probe,
                   lambda s: not any(work['control'] and work['state'] in ('RUNNING', 'ENQUEUED', 'BLOCKED')

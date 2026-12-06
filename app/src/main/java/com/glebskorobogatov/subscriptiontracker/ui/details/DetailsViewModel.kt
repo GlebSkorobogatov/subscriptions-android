@@ -97,7 +97,7 @@ class DetailsViewModel(private val saved: SavedStateHandle, private val owner: S
         }
         val fields = hashMapOf("amount" to RubPrice(row.priceMinor).format(),
             "date" to owner.today().toString(),
-            "end" to end?.let { if (action == DetailsAction.Disable) it.cancellationDateInput() else it.toString() }.orEmpty(),
+            "end" to end?.toString().orEmpty(),
             "unit" to row.intervalUnit.name, "count" to row.intervalCount.toString())
         saved["snapshot"] = SubscriptionSnapshot.snapshot(row)
         owner.activeDatasetId()?.let { saved["generation"] = it.toString() }
