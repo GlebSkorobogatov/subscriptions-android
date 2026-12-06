@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.*
@@ -153,9 +154,15 @@ class SubscriptionsUiTest {
         compose.waitUntil(5_000) { title.isDisplayed() }
         title.assertIsDisplayed()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
-        for (field in listOf("name", "amount", "date")) {
+        for (field in listOf("name", "amount")) {
             compose.onNodeWithTag("field_$field").performScrollTo().assertIsDisplayed().assertHasClickAction()
         }
+        compose.onNodeWithTag("field_date").performScrollTo().assertIsDisplayed().assertTextEquals("31.01.27")
+        for (part in listOf("day", "month", "year")) {
+            compose.onNodeWithTag("field_date_$part").performScrollTo().assertIsDisplayed()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
+        }
+        compose.onNodeWithTag("date_picker_date").performScrollTo().assertIsDisplayed().assertHasClickAction()
         compose.onNodeWithTag("field_count").assertDoesNotExist()
         compose.onNodeWithTag("field_currency").assertDoesNotExist()
         compose.onNodeWithText("Периодичность оплаты").performScrollTo().assertIsDisplayed()

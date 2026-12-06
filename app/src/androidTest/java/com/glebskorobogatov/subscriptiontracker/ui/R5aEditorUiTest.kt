@@ -72,10 +72,18 @@ class R5aEditorUiTest {
         "R5aEditorUiTest.createAndEditExistingSubscription",
     ).runWithFailureCapture("edit") {
         fun captureDateWheels(name: String) {
-            compose.onNodeWithTag("field_date_month").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithTag("field_date_day").assertIsDisplayed()
-            compose.onNodeWithTag("field_date_year").assertIsDisplayed()
-            shot(name)
+            val wheels = listOf("day", "month", "year").associateWith { compose.onNodeWithTag("field_date_$it") }
+            // In a narrow viewport the year can wrap onto the next line. Scroll to the last wheel
+            // so the capture includes both lines when the available height allows it.
+            wheels.getValue("year").performScrollTo().assertIsDisplayed()
+            if (wheels.values.all { it.isDisplayed() }) {
+                shot(name)
+            } else {
+                for ((part, wheel) in wheels) {
+                    wheel.performScrollTo().assertIsDisplayed()
+                    shot("$name-$part")
+                }
+            }
         }
         open()
         shot("create-empty")

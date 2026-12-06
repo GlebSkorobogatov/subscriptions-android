@@ -226,18 +226,49 @@ def tap_ui_control(label, attribute):
     shell('input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
 
 
+def settings_time_card():
+    label = 'Время уведомлений'
+    for _ in range(5):
+        xml = ui_xml()
+        (REPORT / 'upgrade-settings.xml').write_text(xml, encoding='utf-8')
+        root = ET.fromstring(xml)
+        card = (find_ui_control(root, label, 'text', clickable=False)
+                or find_ui_control(root, label, 'content-desc', clickable=False))
+        viewport = next((node for node in root.iter('node')
+                         if node.get('package') == PACKAGE and node.get('scrollable') == 'true'
+                         and node.get('class') == 'android.widget.ScrollView'), None)
+        if viewport is None:
+            viewport = next((node for node in root.iter('node')
+                             if node.get('package') == PACKAGE and node.get('scrollable') == 'true'), None)
+        coords = tuple(map(int, re.findall(r'\d+', viewport.get('bounds', '')))) if viewport is not None else ()
+        if len(coords) != 4:
+            if card:
+                return card
+            continue
+        x1, y1, x2, y2 = coords
+        if card and y1 + (y2 - y1) * 0.08 < (card[1] + card[3]) / 2 < y1 + (y2 - y1) * 0.8:
+            return card
+        # Open the card above the floating navigation island using a real scroll gesture.
+        x = str((x1 + x2) // 2)
+        height = y2 - y1
+        shell('input', 'swipe', x, str(y1 + height * 3 // 4), x, str(y1 + height // 3), '420')
+    raise AssertionError(f'Visible control: {label}; see upgrade-settings.xml')
+
+
 def choose_upgrade_reminder_time():
     # Configure the real 0.3 UI. The test baseline is rebuilt with the runner debug key.
     start()
     tap_ui_control('Настройки', 'content-desc')
     wait_for_ui_control('Оформление', 'text')
-    tap_ui_control('Время уведомлений', 'text')
+    x1, y1, x2, y2 = settings_time_card()
+    shell('input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
     x1, y1, x2, y2 = wait_for_ui_control('Минуты', 'content-desc')
     x = str((x1 + x2) // 2)
     y = (y1 + y2) // 2
     distance = (y2 - y1) // 5
     shell('input', 'swipe', x, str(y + distance), x, str(y - distance), '500')
-    tap_ui_control('Готово', 'text')
+    x1, y1, x2, y2 = wait_for_ui_control('Готово', 'text')
+    shell('input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
     return until('A non-default reminder time is persisted', probe, lambda state: state['time'] != '09:00')
 
 

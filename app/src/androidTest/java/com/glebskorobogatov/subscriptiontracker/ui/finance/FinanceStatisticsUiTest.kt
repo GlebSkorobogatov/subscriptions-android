@@ -2,17 +2,21 @@ package com.glebskorobogatov.subscriptiontracker.ui.finance
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.glebskorobogatov.subscriptiontracker.data.integration.forecastSnapshot
@@ -97,28 +101,37 @@ class FinanceStatisticsUiTest {
         var ui by mutableStateOf(FinanceUiState(FinancePhase.Content, snapshot(listOf(weekly)), YearMonth.from(today)))
         var width by mutableStateOf(390.dp)
         compose.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
-                TrackerTheme {
-                    Box(Modifier.width(width).fillMaxHeight()) {
-                        FinancePane(
-                            ui,
-                            onMonth = { ui = ui.copy(month = it) },
-                            onMove = { by, visible -> ui = ui.moveChartWindow(by, visible) },
-                        )
+            // Android gives the root an exact width. A child can measure at both test widths.
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val scale = with(LocalDensity.current) { maxWidth.toPx() / 390f }
+                CompositionLocalProvider(LocalDensity provides Density(scale, 1f)) {
+                    TrackerTheme {
+                        Box(Modifier.width(width).fillMaxHeight().testTag("finance_width_fixture")) {
+                            FinancePane(
+                                ui,
+                                onMonth = { ui = ui.copy(month = it) },
+                                onMove = { by, visible -> ui = ui.moveChartWindow(by, visible) },
+                            )
+                        }
                     }
                 }
             }
         }
         val july = YearMonth.of(2027, 7)
+        fun assertWindow(expectedWidth: Dp, expectedMonths: Int) {
+            val viewport = compose.onNodeWithTag("finance_width_fixture").fetchSemanticsNode()
+            val measuredWidth = with(viewport.layoutInfo.density) { viewport.size.width.toDp() }
+            assertEquals(expectedWidth.value, measuredWidth.value, 1f)
+            compose.onNodeWithTag("finance_month_$july").assertIsSelected().assertIsDisplayed()
+            assertEquals(expectedMonths, compose.visibleForecastMonths().size)
+        }
         scroll("finance_month_chart")
         compose.seekForecastMonth(july).performScrollTo().performClick().assertIsSelected()
-        assertEquals(6, compose.visibleForecastMonths().size)
+        assertWindow(390.dp, 6)
         compose.runOnIdle { width = 270.dp }
-        compose.onNodeWithTag("finance_month_$july").assertIsSelected().assertIsDisplayed()
-        assertTrue(compose.visibleForecastMonths().size < 6)
+        assertWindow(270.dp, 4)
         compose.runOnIdle { width = 390.dp }
-        compose.onNodeWithTag("finance_month_$july").assertIsSelected().assertIsDisplayed()
-        assertEquals(6, compose.visibleForecastMonths().size)
+        assertWindow(390.dp, 6)
     }
 
     @Test fun bothWindowEdgesUseAccessibleControlsAndPreserveAnnualEstimate() {

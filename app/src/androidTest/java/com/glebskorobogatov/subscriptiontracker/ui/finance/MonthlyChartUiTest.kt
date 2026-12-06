@@ -104,13 +104,18 @@ class MonthlyChartUiTest {
         var ui by mutableStateOf(FinancePreviewData.chartState())
         content({ ui }, { ui = it }, animations = false)
         val months = requireNotNull(ui.snapshot?.forecast).months.keys.toList()
-        chart()
-        compose.onNodeWithTag("finance_chart_next").performScrollTo().performTouchInput {
+        // Start on a month with an empty timeline so the list cannot scroll back when the next
+        // month is also empty. All three native contacts then hit the same arrow bounds.
+        select(months[1])
+        val next = compose.onNodeWithTag("finance_chart_next").performScrollTo().assertIsEnabled()
+        val touchBounds = next.fetchSemanticsNode().boundsInRoot
+        next.performTouchInput {
             repeat(3) {
                 click()
                 advanceEventTime(30)
             }
         }
+        assertEquals(touchBounds, next.fetchSemanticsNode().boundsInRoot)
         assertEquals(months.drop(3).take(6), compose.visibleForecastMonths())
         column(months[3]).assertIsSelected()
         compose.onNodeWithTag("finance_chart_previous").performScrollTo().performTouchInput { click() }
