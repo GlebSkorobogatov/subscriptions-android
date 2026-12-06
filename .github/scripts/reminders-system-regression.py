@@ -15,6 +15,8 @@ from zoneinfo import ZoneInfo
 
 PACKAGE = 'com.glebskorobogatov.subscriptiontracker.f04test'
 NAMESPACE = 'com.glebskorobogatov.subscriptiontracker'
+UPGRADE_FROM = (3, '0.3-f04-test')
+UPGRADE_TO = (4, '0.4-f04-test')
 REPORT = Path('app/build/reports/reminders-system-api35')
 REPORT.mkdir(parents=True, exist_ok=True)
 RESULTS = []
@@ -161,10 +163,10 @@ def prepare_fixture():
     return state
 
 
-def isolated_build(apk, tools):
+def apk_version(apk, tools, package_id=PACKAGE):
     badging = subprocess.check_output([str(tools / 'aapt'), 'dump', 'badging', str(apk)], text=True)
     package = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging, re.M)
-    assert package and package[1] == PACKAGE, f'Refusing non-isolated APK: {apk}'
+    assert package and package[1] == package_id, f'Expected package {package_id} in {apk}'
     return int(package[2]), package[3]
 
 
@@ -175,8 +177,8 @@ def certificate_sha256(apk, tools):
     return digests[0]
 
 
-def installed_build():
-    info = shell('dumpsys', 'package', PACKAGE)
+def installed_build(package_id=PACKAGE):
+    info = shell('dumpsys', 'package', package_id)
     version = re.search(r'^\s*versionCode=(\d+)\b', info, re.M)
     if not version:
         return None
@@ -195,29 +197,87 @@ def settings_sha256(generation):
     return digest
 
 
-def package_upgrade(previous, candidate, tools):
-    assert isolated_build(previous, tools) == (2, '0.2-f04-test')
-    assert isolated_build(candidate, tools) == (3, '0.3-f04-test')
+def find_ui_control(root, label, attribute, clickable):
+    parents = {child: node for node in root.iter() for child in node}
+    for node in root.iter('node'):
+        if node.get('package') != PACKAGE or label not in node.get(attribute, ''):
+            continue
+        area = tuple(map(int, re.findall(r'\d+', node.get('bounds', ''))))
+        if len(area) != 4 or area[2] <= area[0] or area[3] <= area[1]:
+            continue
+        if not clickable:
+            return area
+        # UiAutomator has separate native nodes for a Compose label and its owning button.
+        action = node
+        while action is not None and action.get('package') == PACKAGE:
+            if action.get('clickable') == 'true' and action.get('enabled') == 'true':
+                return area
+            action = parents.get(action)
+    return None
+
+
+def wait_for_ui_control(label, attribute, clickable=False):
+    return until(f'Visible control: {label}',
+                 lambda: find_ui_control(ET.fromstring(ui_xml()), label, attribute, clickable), bool)
+
+
+def tap_ui_control(label, attribute):
+    x1, y1, x2, y2 = wait_for_ui_control(label, attribute, clickable=True)
+    shell('input', 'tap', str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+
+def choose_upgrade_reminder_time():
+    # Configure the real 0.3 UI. The test baseline is rebuilt with the runner debug key.
+    start()
+    tap_ui_control('Настройки', 'content-desc')
+    wait_for_ui_control('Оформление', 'text')
+    tap_ui_control('Время уведомлений', 'text')
+    x1, y1, x2, y2 = wait_for_ui_control('Минуты', 'content-desc')
+    x = str((x1 + x2) // 2)
+    y = (y1 + y2) // 2
+    distance = (y2 - y1) // 5
+    shell('input', 'swipe', x, str(y + distance), x, str(y - distance), '500')
+    tap_ui_control('Готово', 'text')
+    return until('A non-default reminder time is persisted', probe, lambda state: state['time'] != '09:00')
+
+
+def package_upgrade(previous, candidate, tools, coexistence_apk):
+    assert apk_version(previous, tools) == UPGRADE_FROM
+    assert apk_version(candidate, tools) == UPGRADE_TO
     previous_cert = certificate_sha256(previous, tools)
     candidate_cert = certificate_sha256(candidate, tools)
     assert previous_cert == candidate_cert, (previous_cert, candidate_cert)
     assert installed_build() is None, 'Upgrade requires a fresh emulator with no installed test package'
+    previous_anrs = shell('logcat', '-b', 'events', '-d', '-s', 'am_anr').count(PACKAGE)
+
+    main_version = apk_version(coexistence_apk, tools, NAMESPACE)
+    assert installed_build(NAMESPACE) is None, 'Coexistence check requires a fresh emulator'
+    assert adb('install', '-t', str(coexistence_apk)).splitlines()[-1] == 'Success'
+    main_app = installed_build(NAMESPACE)
+    assert main_app and (main_app['version_code'], main_app['version_name']) == main_version, main_app
 
     assert adb('install', '-t', str(previous)).splitlines()[-1] == 'Success'
     before_install = installed_build()
-    assert before_install and before_install['version_code'] == 2 and before_install['version_name'] == '0.2-f04-test', before_install
-    before = prepare_fixture()
+    assert before_install and (before_install['version_code'], before_install['version_name']) == UPGRADE_FROM, before_install
+    seeded = prepare_fixture()
+    before = choose_upgrade_reminder_time()
+    assert before['fixture'] == seeded['fixture'], (seeded, before)
     generation = before['fixture']['generation']
     before_settings = settings_sha256(generation)
+    reminder_days = sorted({row['offset'] for row in seeded['rows']})
+    assert reminder_days == [1], seeded
     (REPORT / 'upgrade-before.json').write_text(json.dumps({
         'installed': before_install, 'fixture': before['fixture'], 'settings_sha256': before_settings,
-        'certificate_sha256': previous_cert,
+        'certificate_sha256': previous_cert, 'reminder_time': before['time'], 'reminder_days': reminder_days,
     }, indent=2), encoding='utf-8')
 
+    # Finish the old task so the upgraded launcher opens the list with the saved fixture.
+    shell('am', 'force-stop', PACKAGE)
     assert adb('install', '-r', '-t', str(candidate)).splitlines()[-1] == 'Success'
     after_install = installed_build()
-    assert after_install and after_install['version_code'] == 3 and after_install['version_name'] == '0.3-f04-test', after_install
+    assert after_install and (after_install['version_code'], after_install['version_name']) == UPGRADE_TO, after_install
     assert after_install['first_install_time'] == before_install['first_install_time'], (before_install, after_install)
+    assert installed_build(NAMESPACE) == main_app, 'Primary package changed while upgrading the isolated app'
     start()
     xml = until('Saved subscription is shown by the upgraded app', ui_xml, lambda value: any(
         node.get('package') == PACKAGE and 'F04 Test Service' in (node.get('text', '') + node.get('content-desc', ''))
@@ -228,8 +288,10 @@ def package_upgrade(previous, candidate, tools):
     assert after['fixture'] == before['fixture'], (before, after)
     assert after['currentTarget'] == before['currentTarget'] and after['time'] == before['time'], (before, after)
     assert settings_sha256(generation) == before_settings, 'Persisted reminder preferences changed during upgrade'
+    assert shell('logcat', '-b', 'events', '-d', '-s', 'am_anr').count(PACKAGE) == previous_anrs, 'Application ANR during upgrade'
     return {'from': before_install, 'to': after_install, 'certificate_sha256': candidate_cert,
-            'fixture': after['fixture'], 'settings_sha256': before_settings, 'subscription_visible': True}
+            'fixture': after['fixture'], 'settings_sha256': before_settings, 'subscription_visible': True,
+            'reminder_time': after['time'], 'reminder_days': reminder_days, 'coexisting_primary_app': main_app}
 
 
 def recover(before, kick=True):
@@ -507,17 +569,21 @@ def main():
     sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
     assert sdk, 'Missing Android SDK for APK identity check'
     tools = Path(sdk) / 'build-tools/35.0.0'
-    isolated_build(apk, tools)
+    apk_version(apk, tools)
     upgraded = False
-    if previous := os.environ.get('F04_UPGRADE_BASELINE_APK'):
-        record_scenario('package_upgrade', lambda: package_upgrade(Path(previous), apk, tools))
+    previous = os.environ.get('F04_UPGRADE_BASELINE_APK')
+    if previous:
+        primary = os.environ['F04_MAIN_DEBUG_APK']
+        assert primary, 'Missing primary Debug APK for coexistence'
+        record_scenario('package_upgrade', lambda: package_upgrade(Path(previous), apk, tools, Path(primary)))
         upgraded = RESULTS[-1]['status'] == 'PASS'
     if not upgraded:
         adb('install', '-r', '-t', str(apk))
     for name, test in [('cold_launcher', cold_launcher), ('finished_activity', activity_finished), ('process_and_cold_intent', process_restart),
                        ('real_reboot', reboot), ('force_stop_resume', force_stop), ('doze_recovery', doze), ('timezone_receiver', timezone_receiver), ('wall_clock_receiver', wall_clock_receiver)]:
         record_scenario(name, test)
-    assert all(r['status'] in ('PASS', 'NOT RUN') for r in RESULTS), 'System scenarios failed; inspect results.json'
+    allowed = ('PASS',) if previous else ('PASS', 'NOT RUN')
+    assert all(r['status'] in allowed for r in RESULTS), 'System scenarios failed or were not run; inspect results.json'
 
 
 if __name__ == '__main__':

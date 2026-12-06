@@ -1,5 +1,8 @@
 # Отчёт о редизайне R-01–R-07
 
+Доработки R2-01–R2-10 и APK 0.4 описаны отдельно. Ниже сохранены факты предыдущего цикла и APK 0.3. [Отчёт второго цикла](UI_REDESIGN_ROUND2_FINAL_REPORT.md)
+
+
 ## Контрольная точка 6 декабря 2026 года
 
 Код приложения `cc5afd90e1bf037ee7684b8f87c56ac4942a74df` включает согласованные карточку, барабаны и компактное «Готово». Последующие коммиты добавляют проверки, стабилизируют CI и уточняют документацию. APK `0.3-f04-test`, versionCode `3`, пакет `com.glebskorobogatov.subscriptiontracker.f04test`. [Текущий CI](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47600600400) · [Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18)
