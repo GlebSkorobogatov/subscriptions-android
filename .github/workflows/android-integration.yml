@@ -10,7 +10,7 @@ on:
       - '.github/scripts/g03-api33-dispatch.sh'
       - '.github/scripts/reminders-system-regression.py'
       - '.github/scripts/redesign-api31-navigation.sh'
-      - '.github/scripts/warm-gradle-plugins.sh'
+      - '.github/scripts/retry-gradle-resolution.sh'
       - 'app/**'
       - 'gradle/**'
       - 'gradlew'
@@ -60,15 +60,26 @@ jobs:
     timeout-minutes: 30
     env:
       GRADLE_OPTS: -Dorg.gradle.daemon=false
+      REDESIGN_CI: ${{ github.event.pull_request.number == 18 && github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Restore full API 31 Gradle dependencies
+        id: full_gradle_cache
+        if: env.REDESIGN_CI == 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.gradle/caches/modules-2/files-2.1
+            ~/.gradle/caches/modules-2/metadata-*
+            ~/.gradle/wrapper
+          key: android-api31-full-gradle-v1-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('**/*.gradle.kts', 'gradle.properties', 'gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '21'
-          cache: ${{ github.event.pull_request.number == 18 && github.event.pull_request.head.repo.full_name == github.repository && 'gradle' || '' }}
+          cache: ${{ env.REDESIGN_CI == 'true' && steps.full_gradle_cache.outputs.cache-hit != 'true' && 'gradle' || '' }}
           cache-dependency-path: |
             **/*.gradle.kts
             gradle.properties
@@ -96,9 +107,9 @@ jobs:
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
       - name: Resolve Gradle plugins with bounded KSP retry
         id: plugin_config
-        if: github.event.pull_request.number == 18 && github.event.pull_request.head.repo.full_name == github.repository
+        if: env.REDESIGN_CI == 'true'
         shell: bash
-        run: bash .github/scripts/warm-gradle-plugins.sh 2>&1 | tee "$RUNNER_TEMP/subscriptions-plugins.log"
+        run: bash .github/scripts/retry-gradle-resolution.sh plugins 2>&1 | tee "$RUNNER_TEMP/subscriptions-plugins.log"
       - name: JVM regression tests
         id: jvm_regression
         shell: bash
@@ -131,9 +142,31 @@ jobs:
             done
           done
       - name: Debug build, Android test compilation and lint
+        if: env.REDESIGN_CI != 'true'
         run: ./gradlew :app:assembleDebug :app:compileDebugAndroidTestKotlin :app:lintDebug --no-daemon --max-workers=2 --console=plain
+      - name: Build Debug and Android test APKs
+        if: env.REDESIGN_CI == 'true'
+        id: build_debug
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=2 --console=plain
+      - name: Android Lint with bounded Maven retry
+        if: env.REDESIGN_CI == 'true'
+        id: lint_debug
+        shell: bash
+        run: |
+          mkdir -p app/build/reports/api31-lint
+          bash .github/scripts/retry-gradle-resolution.sh lint |& tee app/build/reports/api31-lint/gradle.log
+      - name: Save full API 31 Gradle dependencies after Lint
+        if: env.REDESIGN_CI == 'true' && steps.lint_debug.outcome == 'success' && steps.full_gradle_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.gradle/caches/modules-2/files-2.1
+            ~/.gradle/caches/modules-2/metadata-*
+            ~/.gradle/wrapper
+          key: ${{ steps.full_gradle_cache.outputs.cache-primary-key }}
       - name: Build isolated redesign APK
-        if: github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository
+        id: build_isolated
+        if: ${{ !cancelled() && env.REDESIGN_CI == 'true' && steps.build_debug.outcome == 'success' }}
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -147,7 +180,8 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs subscriptions-r01-r07-f04test.apk >> apk-metadata.txt
           sha256sum subscriptions-r01-r07-f04test.apk > SHA256SUMS
       - name: Preserve isolated redesign APK
-        if: github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository
+        id: preserve_isolated
+        if: ${{ !cancelled() && steps.build_isolated.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: subscriptions-r01-r07-f04test
@@ -155,11 +189,14 @@ jobs:
           if-no-files-found: error
           path: app/build/manual-acceptance/
       - name: Enable KVM for the hosted runner
+        id: enable_kvm
+        if: ${{ !cancelled() && ((env.REDESIGN_CI == 'true' && steps.preserve_isolated.outcome == 'success') || (env.REDESIGN_CI != 'true' && success())) }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Android 12 integration tests
+        if: ${{ !cancelled() && steps.enable_kvm.outcome == 'success' }}
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2 (Node 24)
         with:
           api-level: 31
@@ -184,6 +221,7 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
           path: |
+            app/build/reports/api31-lint/
             app/build/reports/lint-results-debug.*
             app/build/reports/tests/
             app/build/test-results/
@@ -237,7 +275,7 @@ jobs:
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
       - name: Resolve Gradle plugins with bounded KSP retry
         if: github.event.pull_request.number == 18 && github.event.pull_request.head.repo.full_name == github.repository
-        run: bash .github/scripts/warm-gradle-plugins.sh
+        run: bash .github/scripts/retry-gradle-resolution.sh plugins
       - name: Build notification test APKs
         run: >-
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=2 --console=plain
@@ -335,7 +373,7 @@ jobs:
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
       - name: Resolve Gradle plugins with bounded KSP retry
         if: github.event.pull_request.number == 18 && github.event.pull_request.head.repo.full_name == github.repository
-        run: bash .github/scripts/warm-gradle-plugins.sh
+        run: bash .github/scripts/retry-gradle-resolution.sh plugins
       - name: Build isolated F-04 test app
         id: build_f04_candidate
         run: ./gradlew :app:assembleDebug -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
@@ -443,7 +481,7 @@ jobs:
       - name: Install compile SDK and Build Tools
         run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
       - name: Resolve Gradle plugins with bounded KSP retry
-        run: bash .github/scripts/warm-gradle-plugins.sh
+        run: bash .github/scripts/retry-gradle-resolution.sh plugins
       - name: Prepare hosted emulator disk and KVM
         run: |
           if [ -d /usr/share/dotnet ]; then sudo rm -rf -- /usr/share/dotnet; fi
