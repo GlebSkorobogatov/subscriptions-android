@@ -6,6 +6,8 @@
 
 | Набор на `e48e82e` | PASS | FAIL | SKIP | NOT RUN | Проверенный результат |
 |---|---:|---:|---:|---:|---|
+| JVM | 444 | 0 | 0 | 0 | Gradle, Debug APK, инструментальная APK и Lint прошли. [Отчёт](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47600600400/artifacts/15966439607) |
+| API 31, полный | 518 | 0 | 0 | 0 | Завершены все инструментальные сценарии, включая прежние сбои. [Отчёт](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47600600400/artifacts/15966439607) |
 | API 31, целевой | 35 | 0 | 0 | 0 | Жесты барабанов, реальный шрифт 200%, ландшафт, диалог отмены с IME, холодные входы и гонки навигации. [Отчёт](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47600600400/artifacts/15966692167) |
 | API 33 | 62 | 0 | 0 | 0 | Навигация во время записи и при открытом календаре, системные разрешения, издатель и доставка. [Отчёт](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47600600400/artifacts/15966418651) |
 | API 35 | 9 | 0 | 0 | 0 | Установка и обновление с данными, холодный лаунчер и уведомление, выход из force-stop, reboot, Doze, часовой пояс, сдвиг часов. [Отчёт](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47600600400/artifacts/15966512886) |
