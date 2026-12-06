@@ -1,6 +1,5 @@
 package com.glebskorobogatov.subscriptiontracker.ui.finance
 
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
@@ -9,23 +8,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -46,201 +41,131 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
-internal class CalendarChartState(initialStart: Int = 0, initialAlignment: String? = null) {
-    var windowStart by mutableIntStateOf(initialStart)
-    var alignment by mutableStateOf(initialAlignment)
-}
+private const val DefaultVisibleMonths = 6
+private val RussianLocale = Locale.forLanguageTag("ru")
+private val ShortMonthLabel = DateTimeFormatter.ofPattern("LLL", RussianLocale)
+private val FullMonthLabel = DateTimeFormatter.ofPattern("LLLL yyyy", RussianLocale)
 
 @Composable
-internal fun rememberCalendarChartState() = rememberSaveable(saver = listSaver(
-    save = { state: CalendarChartState -> listOf(state.windowStart, state.alignment.orEmpty()) },
-    restore = { saved ->
-        if (saved.size == 2) {
-            CalendarChartState(saved[0] as Int, (saved[1] as String).ifEmpty { null })
-        } else {
-            // Previous builds saved a pixel offset and stride for the draggable chart.
-            val offset = saved[0] as Int
-            val stride = (saved[1] as Int).coerceAtLeast(1)
-            CalendarChartState(offset / stride)
-        }
-    },
-)) { CalendarChartState() }
-
-/** Reveal a newly selected month using the shortest shift of the existing window. */
-internal fun chartStartWithSelection(start: Int, visible: Int, total: Int, selected: Int): Int {
-    val end = (total - visible).coerceAtLeast(0)
-    val current = start.coerceIn(0, end)
-    return when {
-        selected !in 0 until total -> current
-        selected < current -> selected
-        selected >= current + visible -> (selected - visible + 1).coerceAtMost(end)
-        else -> current
+internal fun forecastVisibleMonths(width: Dp, months: Set<YearMonth>): Int {
+    if (months.isEmpty()) return 0
+    val density = LocalDensity.current
+    val measure = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelMedium
+    val minimumWidth = remember(months, density, style, measure) {
+        val labels = months.map { it.format(ShortMonthLabel) } + months.map { it.year.toString() }
+        val widest = labels.distinct().maxOf { measure.measure(it, style = style, softWrap = false).size.width }
+        maxOf(minimumTouchTarget, with(density) { widest.toDp() } + 8.dp)
     }
+    return (width / minimumWidth).toInt().coerceIn(1, minOf(DefaultVisibleMonths, months.size))
 }
-
-private enum class ChartSlot { Tooltip, Bars }
 
 @Composable
 internal fun MonthlyForecastChart(
     months: Map<YearMonth, MonthlyForecast>,
-    selectedMonth: YearMonth?,
-    chart: CalendarChartState = rememberCalendarChartState(),
-    visibleMonthCount: Int = months.size,
+    window: ForecastChartWindow,
+    onMove: (Int) -> Unit,
     onMonth: (YearMonth) -> Unit,
 ) {
     val entries = remember(months) { months.values.toList() }
-    if (entries.isEmpty()) return
-    val horizon = visibleMonthCount.coerceIn(1, entries.size)
-    val monthNames = remember(entries) {
-        val locale = Locale.forLanguageTag("ru")
-        val full = DateTimeFormatter.ofPattern("LLLL yyyy", locale)
-        val short = DateTimeFormatter.ofPattern("LLL", locale)
-        entries.map { it.month.format(short) to it.month.format(full) }
-    }
+    val maximum = remember(entries) { entries.maxOf { it.totalMinor } }
     val density = LocalDensity.current
-    val measure = rememberTextMeasurer()
-    val labelStyle = MaterialTheme.typography.labelMedium
-    val minimumWidth = remember(entries, monthNames, density, labelStyle, measure) {
-        val widest = (monthNames.map { it.first } + entries.map { it.month.year.toString() })
-            .distinct().maxOf { measure.measure(it, style = labelStyle, softWrap = false).size.width }
-        maxOf(minimumTouchTarget, with(density) { widest.toDp() } + 8.dp)
-    }
     val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
     val plotHeight = if (windowHeight in 1.dp..<480.dp) 96.dp else 128.dp
     val duration = trackerMotionDuration(animatedMillis = TrackerMotion.chartMillis)
-    val selectionIndex = entries.indexOfFirst { it.month == selectedMonth }
-    val selection = entries.getOrNull(selectionIndex)
+    val movingStart = key(window.firstMonth, window.visibleCount) {
+        if (duration > 0) {
+            animateFloatAsState(window.start.toFloat(), tween(duration), label = "forecast window")
+        } else null
+    }
 
-    // The center only handles column selection. Horizontal drags belong to the parent Pager.
-    BoxWithConstraints(
+    Column(
         Modifier.fillMaxWidth().testTag("finance_month_chart").semantics { isTraversalGroup = true },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Arrow state is derived from the same measured center as the bars.
-        val viewport = (maxWidth - minimumTouchTarget * 2 - 8.dp).coerceAtLeast(0.dp)
-        val gap = 4.dp
-        val slots = ((viewport + gap) / (minimumWidth + gap)).toInt().coerceIn(1, minOf(horizon, 8))
-        val maximumWidth = maxOf(minimumWidth, if (horizon == 3) 76.dp else 60.dp)
-        val cellWidth = ((viewport - gap * (slots - 1)) / slots).coerceIn(0.dp, maximumWidth)
-        val lastStart = entries.size - slots
-        val alignment = "${entries.first().month}/$selectedMonth/$horizon/$slots"
-        val start = if (chart.alignment == alignment) chart.windowStart.coerceIn(0, lastStart)
-        else chartStartWithSelection(chart.windowStart, slots, entries.size, selectionIndex)
-        SideEffect {
-            if (chart.alignment != alignment) {
-                chart.windowStart = start
-                chart.alignment = alignment
+        // Placement moves the entire column, including its labels. No horizontal scroll modifier
+        // participates in gesture dispatch, so drags over the plot reach the root Pager.
+        Layout(
+            modifier = Modifier.fillMaxWidth().clipToBounds().selectableGroup(),
+            content = {
+                ForecastTooltip(entries[window.selected].totalMinor)
+                entries.forEachIndexed { index, month ->
+                    key(month.month) {
+                        MonthlyForecastBar(
+                            data = month,
+                            maximum = maximum,
+                            plotHeight = plotHeight,
+                            active = index == window.selected,
+                            interaction = index in window.visibleIndices,
+                            duration = duration,
+                            onSelect = { onMonth(month.month) },
+                        )
+                    }
+                }
+            },
+        ) { children, bounds ->
+            val margin = 4.dp.roundToPx()
+            val tooltip = children.first().measure(
+                bounds.copy(minWidth = 0, minHeight = 0, maxWidth = (bounds.maxWidth - 2 * margin).coerceAtLeast(0)),
+            )
+            val laneHeight = tooltip.height + 8.dp.roundToPx()
+            val stride = bounds.maxWidth.toFloat() / window.visibleCount
+            val offset = (stride * (movingStart?.value ?: window.start.toFloat())).roundToInt()
+            val columns = children.drop(1).mapIndexedNotNull { index, child ->
+                val left = (stride * index).roundToInt() - offset
+                val right = (stride * (index + 1)).roundToInt() - offset
+                if (right <= 0 || left >= bounds.maxWidth) null else {
+                    child.measure(Constraints.fixedWidth(right - left).copy(maxHeight = bounds.maxHeight)) to left
+                }
+            }
+            val columnHeight = columns.maxOfOrNull { (column, _) -> column.height } ?: 0
+            layout(bounds.maxWidth, bounds.constrainHeight(columnHeight + laneHeight)) {
+                columns.forEach { (column, left) -> column.placeRelative(left, laneHeight) }
+                val center = (stride * (window.selected + 0.5f)).roundToInt() - offset
+                if (center in 0 until bounds.maxWidth) {
+                    val left = (center - tooltip.width / 2)
+                        .coerceIn(margin, (bounds.maxWidth - tooltip.width - margin).coerceAtLeast(margin))
+                    tooltip.placeRelative(left, 0)
+                }
             }
         }
-        val periodStart = start.coerceAtMost(entries.size - horizon)
-        val periodEnd = periodStart + horizon
-        val maximum = remember(entries, periodStart, periodEnd) {
-            entries.subList(periodStart, periodEnd).maxOf { it.totalMinor }
-        }
-
-        val movingStart by animateFloatAsState(start.toFloat(), tween(duration), label = "forecast window")
-        val movingCell by animateDpAsState(cellWidth, tween(duration), label = "forecast column width")
-        val groupWidth by animateDpAsState(
-            cellWidth * slots + gap * (slots - 1), tween(duration), label = "forecast plot width",
+        ChartArrows(
+            canMoveBack = window.start > 0,
+            canMoveForward = window.start < window.lastStart,
+            onMove = onMove,
         )
-        val targetBarWidth = (cellWidth * 0.46f).coerceAtMost(if (horizon == 3) 34.dp else 26.dp)
-        val barWidth by animateDpAsState(targetBarWidth, tween(duration), label = "forecast bar width")
-
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ChartArrow(previous = true, enabled = start > 0, height = plotHeight) {
-                chart.windowStart = (chart.windowStart - 1).coerceAtLeast(0)
-            }
-            SubcomposeLayout(Modifier.weight(1f)) { bounds ->
-                val margin = 4.dp.roundToPx()
-                val tooltip = selection?.let {
-                    subcompose(ChartSlot.Tooltip) { ForecastTooltip(it.totalMinor) }.single().measure(
-                        bounds.copy(minWidth = 0, minHeight = 0, maxWidth = (bounds.maxWidth - 2 * margin).coerceAtLeast(0)),
-                    )
-                }
-                val group = subcompose(ChartSlot.Bars) {
-                    Layout(
-                        modifier = Modifier.width(groupWidth).clipToBounds().selectableGroup(),
-                        content = {
-                            entries.forEachIndexed { index, month ->
-                                key(month.month) {
-                                    val inHorizon = index in periodStart until periodEnd
-                                    val inWindow = index in start until start + slots
-                                    val opacity by animateFloatAsState(
-                                        if (inHorizon) 1f else 0f, tween(duration), label = "forecast column visibility",
-                                    )
-                                    MonthlyForecastBar(
-                                        data = month,
-                                        maximum = maximum,
-                                        plotHeight = plotHeight,
-                                        barWidth = barWidth,
-                                        active = index == selectionIndex,
-                                        interaction = inWindow,
-                                        shortLabel = monthNames[index].first,
-                                        fullLabel = monthNames[index].second,
-                                        duration = duration,
-                                        modifier = Modifier.alpha(opacity),
-                                        onSelect = { onMonth(month.month) },
-                                    )
-                                }
-                            }
-                        },
-                    ) { children, constraints ->
-                        val cell = movingCell.roundToPx().coerceAtMost(constraints.maxWidth)
-                        val stride = (movingCell + gap).toPx()
-                        val positions = children.mapIndexedNotNull { index, child ->
-                            val x = (stride * (index - movingStart)).roundToInt()
-                            if (x + cell <= 0 || x >= constraints.maxWidth) null
-                            else child.measure(Constraints.fixedWidth(cell).copy(maxHeight = constraints.maxHeight)) to x
-                        }
-                        val height = positions.maxOfOrNull { (column, _) -> column.height } ?: 0
-                        layout(constraints.maxWidth, height) {
-                            positions.forEach { (column, x) -> column.placeRelative(x, 0) }
-                        }
-                    }
-                }.single().measure(bounds.copy(minWidth = 0, minHeight = 0))
-                val groupLeft = (bounds.maxWidth - group.width) / 2
-                val laneHeight = if (tooltip == null) 0 else tooltip.height + 8.dp.roundToPx()
-                layout(bounds.maxWidth, bounds.constrainHeight(group.height + laneHeight)) {
-                    group.placeRelative(groupLeft, laneHeight)
-                    if (tooltip != null) {
-                        val cell = movingCell.roundToPx().coerceAtMost(group.width)
-                        val stride = (movingCell + gap).toPx()
-                        val center = (stride * (selectionIndex - movingStart) + cell / 2f).roundToInt()
-                        if (center in 0 until group.width && selectionIndex in start until start + slots) {
-                            val x = (groupLeft + center - tooltip.width / 2)
-                                .coerceIn(margin, (bounds.maxWidth - tooltip.width - margin).coerceAtLeast(margin))
-                            tooltip.placeRelative(x, 0)
-                        }
-                    }
-                }
-            }
-            ChartArrow(previous = false, enabled = start < lastStart, height = plotHeight) {
-                chart.windowStart = (chart.windowStart + 1).coerceAtMost(lastStart)
-            }
-        }
     }
 }
 
 @Composable
-private fun ChartArrow(previous: Boolean, enabled: Boolean, height: Dp, onClick: () -> Unit) {
+private fun ChartArrows(canMoveBack: Boolean, canMoveForward: Boolean, onMove: (Int) -> Unit) {
+    val colors = TrackerDesign.colors
+    Row(
+        Modifier.testTag("finance_chart_controls").clip(TrackerShapes.capsule).background(colors.surfaceSubtle),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ChartArrow(previous = true, enabled = canMoveBack) { onMove(-1) }
+        Box(Modifier.width(1.dp).height(20.dp).background(colors.divider))
+        ChartArrow(previous = false, enabled = canMoveForward) { onMove(1) }
+    }
+}
+
+@Composable
+private fun ChartArrow(previous: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val colors = TrackerDesign.colors
     val name = stringResource(if (previous) R.string.finance_chart_previous else R.string.finance_chart_next)
     Box(
-        Modifier.width(minimumTouchTarget).height(height)
+        Modifier.size(minimumTouchTarget)
             .testTag(if (previous) "finance_chart_previous" else "finance_chart_next")
-            .clip(TrackerShapes.capsule)
-            .background(colors.surfaceSubtle)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = name },
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            if (previous) Icons.AutoMirrored.Outlined.ArrowBack else Icons.AutoMirrored.Outlined.ArrowForward,
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
-            modifier = Modifier.size(30.dp),
+            modifier = Modifier.size(24.dp).rotate(if (previous) 180f else 0f),
             tint = if (enabled) colors.textPrimary else colors.textSecondary.copy(alpha = 0.6f),
         )
     }
@@ -265,13 +190,9 @@ private fun MonthlyForecastBar(
     data: MonthlyForecast,
     maximum: Long,
     plotHeight: Dp,
-    barWidth: Dp,
     active: Boolean,
     interaction: Boolean,
-    shortLabel: String,
-    fullLabel: String,
     duration: Int,
-    modifier: Modifier,
     onSelect: () -> Unit,
 ) {
     val month = data.month
@@ -283,17 +204,17 @@ private fun MonthlyForecastBar(
     val labelColor = lerp(colors.textSecondary, colors.textPrimary, selectedFraction)
     val maxHeight = with(LocalDensity.current) { plotHeight.roundToPx() }
     val height = remember(data.totalMinor, maximum, maxHeight) {
-        chartHeightPx(data.totalMinor, maxOf(maximum, data.totalMinor), maxHeight)
+        chartHeightPx(data.totalMinor, maximum, maxHeight)
     }
     val heightFrame by animateIntAsState(height, tween(duration), label = "forecast column height")
     val semantics = if (interaction) {
-        val description = stringResource(R.string.finance_chart_column, fullLabel, formatTrackerRub(data.totalMinor))
+        val description = stringResource(R.string.finance_chart_column, month.format(FullMonthLabel), formatTrackerRub(data.totalMinor))
         val action = stringResource(R.string.finance_choose_month)
         Modifier.testTag("finance_month_$month").clickable(role = Role.Button, onClickLabel = action, onClick = onSelect)
             .semantics(mergeDescendants = true) { contentDescription = description; selected = active }
     } else Modifier.clearAndSetSemantics { hideFromAccessibility() }
     Column(
-        modifier.heightIn(min = minimumTouchTarget).then(semantics),
+        Modifier.heightIn(min = minimumTouchTarget).then(semantics),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -303,7 +224,7 @@ private fun MonthlyForecastBar(
             },
             modifier = Modifier.fillMaxWidth().height(plotHeight).testTag("finance_plot_$month"),
         ) { children, constraints ->
-            val width = minOf(barWidth.roundToPx(), constraints.maxWidth)
+            val width = minOf((constraints.maxWidth * 0.46f).roundToInt(), 30.dp.roundToPx())
             val heightPx = if (data.totalMinor == 0L) 0 else heightFrame.coerceIn(0, constraints.maxHeight)
             val bar = children.single().measure(Constraints.fixed(width, heightPx))
             layout(constraints.maxWidth, constraints.maxHeight) {
@@ -311,7 +232,7 @@ private fun MonthlyForecastBar(
             }
         }
         val labelStyle = MaterialTheme.typography.labelMedium
-        Text(shortLabel, style = labelStyle, color = labelColor, textAlign = TextAlign.Center,
+        Text(month.format(ShortMonthLabel), style = labelStyle, color = labelColor, textAlign = TextAlign.Center,
             modifier = Modifier.clearAndSetSemantics {})
         Text(month.year.toString(), style = labelStyle, color = colors.textSecondary, textAlign = TextAlign.Center,
             modifier = Modifier.clearAndSetSemantics {})

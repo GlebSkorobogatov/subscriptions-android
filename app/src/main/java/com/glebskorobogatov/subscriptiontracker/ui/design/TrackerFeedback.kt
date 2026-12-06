@@ -21,25 +21,32 @@ import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionState
 import kotlin.math.roundToInt
 
-internal enum class PeriodTone { HIDDEN, NEUTRAL, SOON, CANCELLED }
+internal enum class PeriodTone { HIDDEN, NEUTRAL, CALM, SOON, IMMINENT }
 
-/** Style only: consume the domain projection, never calculate a period/date in Compose.
- * Keep Double until drawing. Converting 0.2 to Float before comparing can misclassify a value >20%. */
+/** Use the calendar projection at its original precision for both thresholds. */
 internal fun periodTone(fraction: Double?, days: Long?, state: SubscriptionState): PeriodTone = when {
-    fraction == null || !fraction.isFinite() || fraction !in 0.0..1.0 || state == SubscriptionState.ARCHIVED -> PeriodTone.HIDDEN
-    state == SubscriptionState.CANCELLED -> PeriodTone.CANCELLED
-    fraction <= 0.2 && days != null && days in 0L..3L -> PeriodTone.SOON
-    else -> PeriodTone.NEUTRAL
+    state == SubscriptionState.ARCHIVED -> PeriodTone.HIDDEN
+    state == SubscriptionState.ACTIVE && days == 0L -> PeriodTone.IMMINENT
+    fraction == null || fraction !in 0.0..1.0 -> PeriodTone.HIDDEN
+    state == SubscriptionState.CANCELLED || days == null || days < 0L -> PeriodTone.NEUTRAL
+    fraction <= 0.10 && days <= 3L -> PeriodTone.IMMINENT
+    fraction <= 0.30 && days <= 7L -> PeriodTone.SOON
+    else -> PeriodTone.CALM
 }
 
 @Composable
 fun TrackerPeriodIndicator(fraction: Double?, days: Long?, state: SubscriptionState,
     description: String, modifier: Modifier = Modifier, indicatorModifier: Modifier = Modifier) {
-    val tone = periodTone(fraction,days,state)
-    if (tone == PeriodTone.HIDDEN) return
-    val value = requireNotNull(fraction)
     val colors = TrackerDesign.colors
-    val fill = if (tone == PeriodTone.SOON) colors.statusSoon else colors.textSecondary
+    val tone = periodTone(fraction, days, state)
+    val fill = when (tone) {
+        PeriodTone.HIDDEN -> return
+        PeriodTone.NEUTRAL -> colors.textSecondary
+        PeriodTone.CALM -> colors.statusCalm
+        PeriodTone.SOON -> colors.statusSoon
+        PeriodTone.IMMINENT -> colors.statusRenewalImminent
+    }
+    val value = if (state == SubscriptionState.ACTIVE && days == 0L) 0.0 else requireNotNull(fraction)
     val label = stringResource(R.string.tracker_period_remaining,(value*100).roundToInt())
     Box(modifier.fillMaxWidth().height(TrackerDimensions.progressHeight)) {
         Canvas(Modifier.fillMaxSize().then(indicatorModifier).semantics {
@@ -48,7 +55,12 @@ fun TrackerPeriodIndicator(fraction: Double?, days: Long?, state: SubscriptionSt
         }) {
             val radius = CornerRadius(size.height/2)
             drawRoundRect(colors.divider,cornerRadius = radius)
-            if (value > 0.0) drawRoundRect(fill,size = Size((size.width*value).toFloat(),size.height),cornerRadius = radius)
+            if (value > 0.0 || tone == PeriodTone.IMMINENT) {
+                // A dot keeps today's renewal and sub-pixel color fills visible at the leading edge.
+                val minimumWidth = if (tone == PeriodTone.NEUTRAL) 0f else minOf(size.width, size.height)
+                val width = maxOf((size.width * value).toFloat(), minimumWidth)
+                drawRoundRect(fill, size = Size(width, size.height), cornerRadius = radius)
+            }
         }
     }
 }

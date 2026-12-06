@@ -75,6 +75,31 @@ class FinanceViewModelTest {
     }
 
 
+    @Test fun rapidArrowCommandsRestoreWindowAndSelectedMonthAfterRecreationAndRollover() = runTest(dispatcher) {
+        val source = Source(MutableStateFlow(snapshot()))
+        val saved = SavedStateHandle()
+        val vm = model(source, saved)
+        runCurrent()
+        repeat(4) { vm.moveChartWindow(1, 6) }
+        vm.moveChartWindow(-1, 6)
+        val window = YearMonth.of(2027, 4)
+        val selected = YearMonth.of(2027, 5)
+        assertEquals(window, vm.state.value.chartStartMonth)
+        assertEquals(selected, vm.state.value.month)
+        val restored = model(source, SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
+        runCurrent()
+        assertEquals(window, restored.state.value.chartWindow(6)?.startMonth)
+        assertEquals(selected, restored.state.value.month)
+        source.values.value = forecastSnapshot(listOf(sub(rub).toEntity(Instant.EPOCH)), day.plusMonths(1))
+        runCurrent()
+        val state = restored.state.value
+        assertEquals(window, state.chartWindow(6)?.startMonth)
+        assertEquals(selected, state.month)
+        assertEquals(YearMonth.of(2027, 2), state.snapshot!!.forecast!!.months.keys.first())
+        assertEquals(YearMonth.of(2028, 1), state.snapshot!!.forecast!!.months.keys.last())
+        assertEquals(12, state.snapshot!!.forecast!!.months.size)
+    }
+
     @Test fun overflowIsAnErrorWithNoPartialOrZeroTotal() = runTest(dispatcher) {
         val vm = model(object: FinanceSource {
             override fun observe() = flow<FinanceSnapshot> {

@@ -10,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -48,7 +47,8 @@ class FinanceStatisticsUiTest {
         assertEquals(530_000L, finance.forecast!!.totalMinor)
         var state by mutableStateOf(FinanceUiState(FinancePhase.Content, finance, YearMonth.from(today)))
         compose.setContent {
-            TrackerTheme { FinancePane(state, onMonth = { state = state.copy(month = it) }) }
+            TrackerTheme { FinancePane(state, onMonth = { state = state.copy(month = it) },
+                        onMove = { by, visible -> state = state.moveChartWindow(by, visible) }) }
         }
         fun card() {
             scroll("finance_30_total").assertTextEquals("500 ₽")
@@ -70,6 +70,7 @@ class FinanceStatisticsUiTest {
             val tag = "finance_charge_${weekly.id}_2027-02-$date"
             scroll(tag)
             compose.onNode(hasText("100 ₽") and hasAnyAncestor(hasTestTag(tag))).assertIsDisplayed()
+            compose.onNode(hasText("Ожидается $date.02.27") and hasAnyAncestor(hasTestTag(tag))).assertIsDisplayed()
         }
         compose.onNodeWithTag("finance_ranking_heading").assertDoesNotExist()
         compose.onNodeWithText("За месяц").assertDoesNotExist()
@@ -92,37 +93,47 @@ class FinanceStatisticsUiTest {
         compose.onNodeWithTag("finance_ranking_heading").assertDoesNotExist()
     }
 
-    @Test fun chartSavesManualWindowEvenWhenSelectedMonthIsOffscreen() {
-        val value = snapshot(listOf(weekly)).forecast!!
-        val restore = StateRestorationTester(compose)
-        restore.setContent {
-            TrackerTheme {
-                Box(Modifier.width(320.dp)) { MonthlyForecastChart(value.months, YearMonth.from(today)) {} }
+    @Test fun selectedMonthStaysVisibleWhenWidthChanges() {
+        var ui by mutableStateOf(FinanceUiState(FinancePhase.Content, snapshot(listOf(weekly)), YearMonth.from(today)))
+        var width by mutableStateOf(390.dp)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
+                TrackerTheme {
+                    Box(Modifier.width(width).fillMaxHeight()) {
+                        FinancePane(
+                            ui,
+                            onMonth = { ui = ui.copy(month = it) },
+                            onMove = { by, visible -> ui = ui.moveChartWindow(by, visible) },
+                        )
+                    }
+                }
             }
         }
-        compose.onNodeWithTag("finance_chart_previous").assertIsNotEnabled()
-        compose.onNodeWithTag("finance_chart_next").performClick()
-        compose.onNodeWithTag("finance_month_2027-01").assertDoesNotExist()
-        compose.onNodeWithTag("finance_month_2027-02").assertIsDisplayed()
-        restore.emulateSavedInstanceStateRestore()
-        compose.onNodeWithTag("finance_month_2027-01").assertDoesNotExist()
-        compose.onNodeWithTag("finance_month_2027-02").assertIsDisplayed()
-        compose.onNodeWithTag("finance_chart_previous").performClick()
-        compose.onNodeWithTag("finance_month_2027-01").assertIsDisplayed().assertIsSelected()
+        val july = YearMonth.of(2027, 7)
+        scroll("finance_month_chart")
+        compose.seekForecastMonth(july).performScrollTo().performClick().assertIsSelected()
+        assertEquals(6, compose.visibleForecastMonths().size)
+        compose.runOnIdle { width = 270.dp }
+        compose.onNodeWithTag("finance_month_$july").assertIsSelected().assertIsDisplayed()
+        assertTrue(compose.visibleForecastMonths().size < 6)
+        compose.runOnIdle { width = 390.dp }
+        compose.onNodeWithTag("finance_month_$july").assertIsSelected().assertIsDisplayed()
+        assertEquals(6, compose.visibleForecastMonths().size)
     }
 
-    @Test fun retainedForecastOptionsUseAccessibleControlsInEveryPeriod() {
-        val ui = FinanceUiState(FinancePhase.Content, snapshot(listOf(weekly)), YearMonth.from(today))
-        compose.setContent { TrackerTheme { FinancePane(ui) } }
-        for (horizon in listOf(3, 6, 12)) {
-            scroll("finance_horizon_$horizon").performClick().assertIsSelected()
-            scroll("finance_month_chart")
-            compose.onNodeWithTag("finance_chart_previous").assertWidthIsAtLeast(48.dp)
-                .assertHeightIsAtLeast(48.dp).assertIsNotEnabled()
-            compose.onNodeWithTag("finance_chart_next").assertWidthIsAtLeast(48.dp)
-                .assertHeightIsAtLeast(48.dp)
-            scroll("finance_total").assertTextEquals("5 214,29 ₽")
+    @Test fun bothWindowEdgesUseAccessibleControlsAndPreserveAnnualEstimate() {
+        var ui by mutableStateOf(FinanceUiState(FinancePhase.Content, snapshot(listOf(weekly)), YearMonth.from(today)))
+        compose.setContent {
+            TrackerTheme { FinancePane(ui, onMove = { by, visible -> ui = ui.moveChartWindow(by, visible) }) }
         }
+        val previous = scroll("finance_chart_previous").assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp).assertIsNotEnabled()
+        val next = scroll("finance_chart_next").assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp).assertIsEnabled()
+        compose.seekForecastMonth(YearMonth.of(2027, 12)).assertIsDisplayed()
+        next.assertIsNotEnabled()
+        previous.assertIsEnabled()
+        scroll("finance_total").assertTextEquals("5 214,29 ₽")
     }
 
     @Test fun timelineAndLongMoneyStayReachableAcrossWidthsFontsAndThemes() {
@@ -176,7 +187,7 @@ class FinanceStatisticsUiTest {
                 val last = row.fetchSemanticsNode().boundsInRoot
                 val island = compose.onNodeWithTag("bottom_navigation").fetchSemanticsNode().boundsInRoot
                 assertTrue("$current row=$last island=$island", last.bottom <= island.top)
-                scroll("finance_horizon_12").assertIsSelected().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+                scroll("finance_chart_next").assertHasClickAction().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
             }
         }
         overflowFailures.firstOrNull()?.let { first ->

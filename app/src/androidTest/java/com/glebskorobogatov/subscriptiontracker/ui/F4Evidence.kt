@@ -30,13 +30,13 @@ internal class F4Evidence(
     private val tags = setOf(
         "details_primary", "details_dialog", "details_field_date", "details_submit",
         "editor_save_feedback", "bottom_navigation", "root_header", "finance_screen",
-        "finance_horizon_3", "finance_horizon_6", "finance_horizon_12", "finance_chart_previous", "finance_chart_next",
+        "finance_chart_controls", "finance_chart_previous", "finance_chart_next",
     )
     private val overlays = setOf("editor_save_feedback", "bottom_navigation", "root_header")
     private val output = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
     private val diagnostics = output?.let {
         NavigationDiagnostics(
-            compose, testName, tags, setOf("Возобновить", "Отменена", "Активна", "12 месяцев"),
+            compose, testName, tags, setOf("Возобновить", "Отменена", "Активна"),
             artifactGroup = artifactGroup,
         )
     }

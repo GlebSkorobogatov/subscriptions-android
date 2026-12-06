@@ -21,7 +21,7 @@ data class TrackerColors(
     val background: Color, val surface: Color, val surfaceSubtle: Color, val surfaceRaised: Color,
     val textPrimary: Color, val textSecondary: Color, val divider: Color,
     val primaryButtonBg: Color, val primaryButtonText: Color, val selectedTabBg: Color,
-    val statusCalm: Color, val statusSoon: Color, val error: Color,
+    val statusCalm: Color, val statusSoon: Color, val statusRenewalImminent: Color, val error: Color,
     val onError: Color, val errorContainer: Color, val onErrorContainer: Color,
 )
 
@@ -29,14 +29,14 @@ internal val LightTrackerColors = TrackerColors(
     Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0xFFF0F0EE), Color(0xFFFFFFFF),
     Color(0xFF171717), Color(0xFF62656A), Color(0xFFE5E5E2),
     Color(0xFF262626), Color(0xFFFFFFFF), Color(0xFFE9E9E6),
-    Color(0xFF54816B), Color(0xFFA97732), Color(0xFFB42318),
+    Color(0xFF54816B), Color(0xFFA97732), Color(0xFFBA625F), Color(0xFFB42318),
     Color.White, Color(0xFFFFDAD6), Color(0xFF410002),
 )
 internal val DarkTrackerColors = TrackerColors(
     Color(0xFF202020), Color(0xFF212121), Color(0xFF303030), Color(0xFF303030),
     Color(0xFFF5F5F5), Color(0xFFBFC2C8), Color(0xFF393B3F),
     Color(0xFFECECEC), Color(0xFF171717), Color(0xFF505050),
-    Color(0xFF86B59A), Color(0xFFD7AD6A), Color(0xFFFFB4AB),
+    Color(0xFF86B59A), Color(0xFFD7AD6A), Color(0xFFD07A77), Color(0xFFFFB4AB),
     Color(0xFF171717), Color(0xFF93000A), Color(0xFFFFDAD6),
 )
 internal val LocalTrackerColors = staticCompositionLocalOf { LightTrackerColors }

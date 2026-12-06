@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glebskorobogatov.subscriptiontracker.R
@@ -330,38 +331,47 @@ private fun SettingsAbout(version: String) {
 }
 
 @Composable private fun ThemeChoices(selected: Theme,enabled: Boolean,onTheme: (Theme) -> Unit) {
-    val options = listOf(Theme.LIGHT to R.string.settings_theme_light,Theme.DARK to R.string.settings_theme_dark,Theme.SYSTEM to R.string.settings_theme_system)
+    val options = listOf(
+        Theme.LIGHT to stringResource(R.string.settings_theme_light),
+        Theme.DARK to stringResource(R.string.settings_theme_dark),
+        Theme.SYSTEM to stringResource(R.string.settings_theme_system),
+    )
     BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
         val spacing = TrackerDimensions.itemSpacing
-        val cellWidth = (maxWidth - spacing * 2) / 3
-        val maxCellWidth = with(LocalDensity.current) { cellWidth.roundToPx().coerceAtLeast(0) }
+        val density = LocalDensity.current
+        val cellWidth = with(density) { (constraints.maxWidth - spacing.roundToPx() * (options.size - 1)) / options.size }
+        val minimumWidth = with(density) { TrackerDimensions.minimumTouchTarget.roundToPx() }
         val measurer = rememberTextMeasurer()
         val style = MaterialTheme.typography.bodyMedium
-        val stacked = cellWidth < 72.dp || options.any { (_, label) ->
-            measurer.measure(stringResource(label), style, maxLines = 1).size.width > maxCellWidth
+        val fitsInRow = cellWidth >= minimumWidth && options.all { (_, label) ->
+            // Let the system label wrap at spaces, while keeping each word intact.
+            label.split(' ').all { word -> measurer.measure(word, style, softWrap = false).size.width <= cellWidth } &&
+                !measurer.measure(label, style, maxLines = 2, constraints = Constraints(maxWidth = cellWidth)).hasVisualOverflow
         }
-        if(stacked) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEach { (theme,label) -> ThemeChoice(theme,label,selected == theme,enabled,stacked = true,onTheme) }
-        } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            options.forEach { (theme,label) -> ThemeChoice(theme,label,selected == theme,enabled,stacked = false,onTheme,Modifier.weight(1f)) }
+        if (fitsInRow) Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
+            options.forEach { (theme, label) ->
+                ThemeChoice(theme, label, selected == theme, enabled, stacked = false, onTheme, Modifier.weight(1f))
+            }
+        } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (theme, label) -> ThemeChoice(theme, label, selected == theme, enabled, stacked = true, onTheme) }
         }
     }
 }
 
-@Composable private fun ThemeChoice(theme: Theme,label: Int,selected: Boolean,enabled: Boolean,stacked: Boolean,
+@Composable private fun ThemeChoice(theme: Theme,label: String,selected: Boolean,enabled: Boolean,stacked: Boolean,
     onTheme: (Theme) -> Unit,modifier: Modifier = Modifier) {
     val description = stringResource(if(selected) R.string.tracker_selected else R.string.tracker_not_selected)
     val reveal = rememberThemeRevealClick(theme, onTheme)
-    val revealOrigin = Modifier.onGloballyPositioned(reveal::positionThumbnail)
+    val revealOrigin = Modifier.testTag("settings_thumbnail_${theme.name}").onGloballyPositioned(reveal::positionThumbnail)
     val choice = modifier.fillMaxWidth().heightIn(min = TrackerDimensions.minimumTouchTarget)
         .selectable(selected, enabled = enabled, role = Role.RadioButton) { if (!selected) reveal.select() }
         .semantics { stateDescription = description }.testTag("settings_theme_${theme.name}")
     if(stacked) Row(choice,horizontalArrangement = Arrangement.spacedBy(12.dp),verticalAlignment = Alignment.CenterVertically) {
         ThemeThumbnail(theme,selected,revealOrigin.size(width = 72.dp,height = 84.dp))
-        Text(stringResource(label),Modifier.weight(1f),style = MaterialTheme.typography.bodyMedium)
+        Text(label,Modifier.weight(1f),style = MaterialTheme.typography.bodyMedium)
     } else Column(choice,horizontalAlignment = Alignment.CenterHorizontally) {
         ThemeThumbnail(theme,selected,revealOrigin.fillMaxWidth().height(84.dp))
-        Text(stringResource(label),Modifier.fillMaxWidth().padding(top = 8.dp),style = MaterialTheme.typography.bodyMedium,textAlign = TextAlign.Center)
+        Text(label,Modifier.fillMaxWidth().padding(top = 8.dp),style = MaterialTheme.typography.bodyMedium,textAlign = TextAlign.Center)
     }
 }
 
@@ -403,7 +413,8 @@ private fun SettingsAbout(version: String) {
             Text(stringResource(R.string.settings_animations),style = MaterialTheme.typography.titleSmall)
             Text(value,color = TrackerDesign.colors.textSecondary,style = MaterialTheme.typography.bodySmall)
         }
-        Switch(enabledValue,onCheckedChange = null,enabled = enabled,modifier = Modifier.clearAndSetSemantics {},
+        Switch(enabledValue,onCheckedChange = null,enabled = enabled,
+            modifier = Modifier.testTag("settings_animation_switch").clearAndSetSemantics {},
             colors = SwitchDefaults.colors(checkedThumbColor = TrackerDesign.colors.primaryButtonText,checkedTrackColor = TrackerDesign.colors.primaryButtonBg,
                 uncheckedThumbColor = TrackerDesign.colors.surface,uncheckedTrackColor = TrackerDesign.colors.divider,uncheckedBorderColor = TrackerDesign.colors.textSecondary))
     }

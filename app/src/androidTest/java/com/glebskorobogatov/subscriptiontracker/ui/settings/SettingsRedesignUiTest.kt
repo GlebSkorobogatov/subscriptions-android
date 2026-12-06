@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.provider.Settings
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -23,6 +24,7 @@ import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
 import com.glebskorobogatov.subscriptiontracker.ui.assertClockTime
 import com.glebskorobogatov.subscriptiontracker.ui.openSettingsOffsets
 import com.glebskorobogatov.subscriptiontracker.ui.revealSettingsTouchTarget
+import java.io.File
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -111,8 +113,14 @@ class SettingsRedesignUiTest {
         val scroll = {
             compose.onNodeWithTag("settings_screen").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
         }
+        val appearanceBounds = {
+            listOf("settings_theme_LIGHT", "settings_theme_DARK", "settings_theme_SYSTEM", "settings_animations").map { tag ->
+                compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            }
+        }
         val before = scroll()
-        compose.onNodeWithTag("settings_animations").performClick()
+        val beforeBounds = appearanceBounds()
+        compose.onNodeWithTag("settings_animations").performTouchInput { click() }
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("settings_animations").fetchSemanticsNodes().any {
             it.config.getOrElse(SemanticsProperties.ToggleableState) { androidx.compose.ui.state.ToggleableState.Indeterminate } ==
                 androidx.compose.ui.state.ToggleableState.Off && !it.config.contains(SemanticsProperties.Disabled)
@@ -120,6 +128,7 @@ class SettingsRedesignUiTest {
         compose.onNodeWithText("Выключены").assertIsDisplayed()
         compose.onNodeWithText("Сохраняем настройку…").assertDoesNotExist()
         assertEquals(before,scroll(),1f)
+        assertEquals("Saving the setting must preserve appearance geometry", beforeBounds, appearanceBounds())
         compose.onNodeWithTag("tab_settings").assertIsSelected()
         val version = compose.onNodeWithTag("settings_version").performScrollTo().assertIsDisplayed()
         val offsetBeforeRecreation = scroll()
@@ -200,6 +209,7 @@ class SettingsRedesignUiTest {
         openSettings()
         compose.onNodeWithText("Светлая").assertIsDisplayed()
         compose.onNodeWithText("Тёмная").assertIsDisplayed()
+        saveAppearanceScreenshot("font200-portrait")
         compose.onNodeWithText("Как в системе").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("settings_animations").performScrollTo().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("settings_version").performScrollTo().assertIsDisplayed()
@@ -211,7 +221,21 @@ class SettingsRedesignUiTest {
         compose.onNodeWithTag("settings_version").performScrollTo().assertIsDisplayed()
         revealSettings()
         compose.onNodeWithTag("bottom_navigation").assertIsDisplayed()
+        saveAppearanceScreenshot("font200-landscape")
     }
+
+    private fun saveAppearanceScreenshot(configuration: String) {
+        val directory = checkNotNull(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir"))
+        val file = File(directory, "r2-settings-$configuration.png")
+        file.parentFile?.mkdirs()
+        val frame = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        try {
+            file.outputStream().use { assertTrue(frame.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        } finally {
+            frame.recycle()
+        }
+    }
+
     private fun offsetReady(tag: String,enabled: Boolean) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().any {
         it.config.getOrElse(SemanticsProperties.ToggleableState) { androidx.compose.ui.state.ToggleableState.Indeterminate } ==
             (if(enabled) androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Off) &&

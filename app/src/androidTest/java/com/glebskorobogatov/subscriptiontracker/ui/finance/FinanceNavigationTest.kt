@@ -40,8 +40,7 @@ class FinanceNavigationTest {
         forecastReady(); scrollToSection("finance_summary")
         compose.onNodeWithTag("finance_total").assertIsDisplayed()
         compose.onNodeWithTag("finance_currency_RUB").assertDoesNotExist()
-        scrollToSection("calendar_heading")
-        compose.onNodeWithTag("finance_horizon_6").performClick().assertIsSelected()
+        scrollToSection("monthly_chart")
         val month = YearMonth.now().plusMonths(1)
         compose.revealForecastTouchTarget("finance_month_$month").performClick().assertIsSelected()
         val eventName = hasText("Учебная подписка") and hasAnyAncestor(SemanticsMatcher("forecast event") {
@@ -55,17 +54,13 @@ class FinanceNavigationTest {
         compose.activityRule.scenario.recreate()
         Log.i("FinanceNavigationTest", "Checking the restored finance tab and forecast")
         compose.onNodeWithTag("tab_finance").assertIsSelected()
-        forecastReady(); scrollToSection("calendar_heading")
-        compose.onNodeWithTag("finance_horizon_6").assertIsSelected()
-        scrollToSection("monthly_chart")
+        forecastReady(); scrollToSection("monthly_chart")
         compose.onNodeWithTag("finance_month_$month").assertIsSelected()
         Log.i("FinanceNavigationTest", "Checking forecast after returning from Settings")
         compose.onNodeWithTag("tab_settings").performClick()
         compose.onNodeWithTag("tab_finance").performClick()
         compose.onNodeWithTag("tab_finance").assertIsSelected()
-        forecastReady(); scrollToSection("calendar_heading")
-        compose.onNodeWithTag("finance_horizon_6").assertIsSelected()
-        scrollToSection("monthly_chart")
+        forecastReady(); scrollToSection("monthly_chart")
         compose.onNodeWithTag("finance_month_$month").assertIsSelected()
     }
     @Test fun lastChartMonthSurvivesThemeTabReturnRecreationAndActualRotation() = F4Evidence(
@@ -79,8 +74,6 @@ class FinanceNavigationTest {
         compose.onNodeWithText("Сохранить").performScrollToIfScrollable().performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("tab_finance").performClick(); forecastReady()
-        scrollToSection("calendar_heading")
-        compose.onNodeWithTag("finance_horizon_12").assertIsSelected()
         val last = YearMonth.now().plusMonths(11)
         fun chartSelected() {
             forecastReady(); scrollToSection("monthly_chart")
@@ -126,7 +119,8 @@ class FinanceNavigationTest {
         forecastReady(); scrollToSection("monthly_chart")
         compose.onNodeWithTag("finance_month_$earlier").assertIsDisplayed()
         compose.onNodeWithTag("finance_month_$last").assertDoesNotExist()
-        compose.seekForecastMonth(last).assertIsSelected().assertIsDisplayed()
+        compose.seekForecastMonth(last).assertIsNotSelected().assertIsDisplayed()
+        compose.revealForecastTouchTarget("finance_month_$last").performClick().assertIsSelected()
 
     }
 

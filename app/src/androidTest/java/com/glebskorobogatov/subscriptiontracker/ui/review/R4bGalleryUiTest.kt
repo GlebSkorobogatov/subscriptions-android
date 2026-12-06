@@ -7,8 +7,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.glebskorobogatov.subscriptiontracker.data.settings.Settings
@@ -21,6 +23,7 @@ import com.glebskorobogatov.subscriptiontracker.ui.settings.SettingsPhase
 import com.glebskorobogatov.subscriptiontracker.ui.settings.SettingsUiState
 import java.time.LocalTime
 import kotlin.math.min
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
@@ -37,6 +40,7 @@ class R4bGalleryUiTest {
         val frames = listOf(
             Frame("light",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.LIGHT)),390,844,1f,false),
             Frame("dark",Theme.DARK,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.DARK)),390,844,1f,true),
+            Frame("appearance-moderate-font",Theme.DARK,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.DARK)),390,844,1.3f,true),
             Frame("system",Theme.SYSTEM,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.SYSTEM)),390,844,1f,true),
             Frame("animations-on",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.LIGHT,animationsEnabled = true)),390,844,1f,false),
             Frame("animations-off",Theme.LIGHT,SettingsUiState(SettingsPhase.Content,Settings(theme = Theme.LIGHT,animationsEnabled = false)),390,844,1f,false),
@@ -85,6 +89,10 @@ class R4bGalleryUiTest {
             if(frame.variant == "animations-off") compose.onNodeWithText("Выключены").assertIsDisplayed()
             if(frame.variant == "notifications-disabled") compose.onNodeWithText("Запрещены").performScrollTo().assertIsDisplayed()
             if(frame.variant == "notifications-enabled") compose.onNodeWithText("Разрешены").performScrollTo().assertIsDisplayed()
+            when (frame.variant) {
+                "light", "dark", "appearance-moderate-font", "landscape" -> assertAppearance(horizontal = true)
+                "large-font" -> assertAppearance(horizontal = false)
+            }
             if(frame.openTime) compose.onNodeWithTag("settings_time_dialog").assertIsDisplayed()
             else compose.onNodeWithTag("settings_time_dialog").assertDoesNotExist()
             compose.onAllNodes(hasText("Резерв",substring = true)).assertCountEquals(0)
@@ -93,5 +101,40 @@ class R4bGalleryUiTest {
             if(frame.openTime) compose.onNodeWithTag("settings_time_cancel").performClick()
         }
         artifacts.finish()
+    }
+
+    private fun assertAppearance(horizontal: Boolean) {
+        compose.onNodeWithText("Оформление", useUnmergedTree = true).performScrollTo()
+        val captions = listOf("Светлая", "Тёмная", "Как в системе")
+        val thumbnails = listOf("LIGHT", "DARK", "SYSTEM").map { theme ->
+            compose.onNodeWithTag("settings_thumbnail_$theme", useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        }
+        captions.forEachIndexed { index, caption ->
+            val label = compose.onNodeWithText(caption, useUnmergedTree = true).assertIsDisplayed()
+            val layouts = mutableListOf<TextLayoutResult>()
+            label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertFalse("Caption must fit its layout: $caption", layouts.single().hasVisualOverflow)
+            val bounds = label.fetchSemanticsNode().boundsInRoot
+            if (horizontal) {
+                assertTrue("Caption must sit below its thumbnail: $caption", bounds.top >= thumbnails[index].bottom)
+                assertEquals(thumbnails[index].center.x, bounds.center.x, 1f)
+            } else {
+                assertTrue("Stacked caption must stay clear of its thumbnail: $caption", bounds.left >= thumbnails[index].right)
+            }
+        }
+        thumbnails.zipWithNext().forEach { (first, next) ->
+            if (horizontal) {
+                assertEquals(first.top, next.top, 1f)
+                assertTrue(first.right < next.left)
+            } else {
+                assertTrue(first.bottom < next.top)
+            }
+        }
+        val title = compose.onNodeWithText("Анимации", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val switch = compose.onNodeWithTag("settings_animation_switch", useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("The switch must stay to the right of its label", switch.left > title.right)
+        assertTrue("The switch and label must be in the same row", switch.top < title.bottom && title.top < switch.bottom)
     }
 }

@@ -33,7 +33,7 @@ class HorizontalChartBringIntoViewTest {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
                 TrackerTheme {
-                    Box(Modifier.width(300.dp)) { MonthlyForecastChart(months, null) {} }
+                    Box(Modifier.width(300.dp)) { MonthlyForecastChart(months, ForecastChartWindow(months.keys.first(), 12, 6, 0, 0), {}) {} }
                 }
             }
         }

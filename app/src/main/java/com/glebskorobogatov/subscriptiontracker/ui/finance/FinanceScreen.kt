@@ -7,7 +7,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -33,7 +32,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val FinanceMaxWidth = 720.dp
-private val ForecastMonthCounts = listOf(3, 6, 12)
 
 @Composable
 fun FinanceScreen(model: FinanceViewModel, settingsModel: SettingsViewModel) {
@@ -47,6 +45,7 @@ fun FinanceScreen(model: FinanceViewModel, settingsModel: SettingsViewModel) {
     FinancePane(
         state = state,
         onMonth = model::selectMonth,
+        onMove = model::moveChartWindow,
         onRetry = {
             if (settings.phase == SettingsPhase.Error) settingsModel.retryRead()
             model.retry()
@@ -58,13 +57,12 @@ fun FinanceScreen(model: FinanceViewModel, settingsModel: SettingsViewModel) {
 internal fun FinancePane(
     state: FinanceUiState,
     onMonth: (YearMonth) -> Unit = {},
+    onMove: (shift: Int, visibleCount: Int) -> Unit = { _, _ -> },
     onRetry: () -> Unit = {},
 ) {
     val savedList = rememberLazyListState()
     val ready = state.phase != FinancePhase.Loading
     val list = if (ready) savedList else rememberLazyListState()
-    val chart = rememberCalendarChartState()
-    var monthCount by rememberSaveable { mutableIntStateOf(ForecastMonthCounts.last()) }
     val empty = state.phase == FinancePhase.Empty
     BindRootList(TrackerTab.Finance, list, canHide = state.phase == FinancePhase.Content || empty, ready = ready, allowEmptyGestures = empty)
     val chrome = LocalRootContentPadding.current
@@ -74,11 +72,15 @@ internal fun FinancePane(
     val rowsById = remember(snapshot?.rows) { snapshot?.rows.orEmpty().associateBy { it.id } }
     val monthFormat = remember { DateTimeFormatter.ofPattern("LLLL yyyy", Locale.forLanguageTag("ru")) }
     val colors = TrackerDesign.graphite
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxSize().background(colors.background)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         contentAlignment = Alignment.TopCenter,
     ) {
+        val horizontalPadding = trackerPageHorizontalPadding()
+        val chartWidth = (maxWidth.coerceAtMost(FinanceMaxWidth) - horizontalPadding * 2).coerceAtLeast(0.dp)
+        val monthCount = forecastVisibleMonths(chartWidth, forecast?.months?.keys.orEmpty())
+        val window = state.chartWindow(monthCount)
         CompositionLocalProvider(LocalContentColor provides colors.textPrimary) {
             ProvideTextStyle(
                 MaterialTheme.typography.bodyMedium.copy(
@@ -89,7 +91,7 @@ internal fun FinancePane(
                     Modifier.widthIn(max = FinanceMaxWidth).fillMaxSize().testTag("finance_screen"),
                     state = list,
                     contentPadding = PaddingValues(
-                        start = trackerPageHorizontalPadding(), end = trackerPageHorizontalPadding(),
+                        start = horizontalPadding, end = horizontalPadding,
                         top = chrome.calculateTopPadding() + 12.dp, bottom = chrome.calculateBottomPadding() + 12.dp,
                     ),
                     verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
@@ -109,36 +111,15 @@ internal fun FinancePane(
                                 FinanceHeading(stringResource(R.string.finance_empty), Modifier.testTag("finance_empty"))
                                 Text(stringResource(R.string.finance_empty_explanation), color = TrackerDesign.graphite.textSecondary)
                             }
-                            if (forecast != null && normalized != null) {
-                                val firstMonth = YearMonth.from(forecast.fromInclusive)
-                                val selectedMonth = state.month?.let(forecast.months::get)
-                                    ?: forecast.months.getValue(firstMonth)
-                                val periodStart = chart.windowStart.coerceIn(0, (forecast.months.size - monthCount).coerceAtLeast(0))
-                                val periodEmpty = forecast.months.values.drop(periodStart).take(monthCount)
-                                    .none { it.charges.isNotEmpty() }
+                            if (forecast != null && normalized != null && window != null) {
+                                val selectedMonth = forecast.months.getValue(window.selectedMonth)
+                                val horizonEmpty = forecast.charges.isEmpty()
                                 item(key = "calendar_heading") {
                                     FinanceHeading(stringResource(R.string.finance_months), Modifier.padding(top = 12.dp))
-                                    if (state.phase == FinancePhase.Content && periodEmpty) {
+                                    if (state.phase == FinancePhase.Content && horizonEmpty) {
                                         Text(stringResource(R.string.finance_calendar_empty_period), Modifier.testTag("finance_calendar_empty"),
                                             color = TrackerDesign.graphite.textSecondary)
                                     }
-                                    FinancePeriodSelector(
-                                        listOf(
-                                            stringResource(R.string.finance_period_three_months),
-                                            stringResource(R.string.finance_period_six_months),
-                                            stringResource(R.string.finance_period_twelve_months),
-                                        ),
-                                        ForecastMonthCounts.indexOf(monthCount),
-                                        tag = { "finance_horizon_${ForecastMonthCounts[it]}" },
-                                        onSelect = { index ->
-                                            val count = ForecastMonthCounts[index]
-                                            if (monthCount != count) {
-                                                chart.windowStart = 0
-                                                monthCount = count
-                                                if (selectedMonth.month >= firstMonth.plusMonths(count.toLong())) onMonth(firstMonth)
-                                            }
-                                        },
-                                    )
                                 }
                                 val selectedMonthLabel = selectedMonth.month.format(monthFormat)
                                 item(key = "month_selected_summary") {
@@ -155,7 +136,10 @@ internal fun FinancePane(
                                 }
                                 item(key = "monthly_chart") {
                                     MonthlyForecastChart(
-                                        forecast.months, selectedMonth.month, chart, monthCount, onMonth,
+                                        months = forecast.months,
+                                        window = window,
+                                        onMove = { onMove(it, window.visibleCount) },
+                                        onMonth = onMonth,
                                     )
                                 }
                                 item(key = "month_details_heading") {

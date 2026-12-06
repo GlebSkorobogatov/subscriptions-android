@@ -75,7 +75,9 @@ class UxOverlapF5Test {
         awaitFinance()
         compose.waitUntil(5_000) { !exists(feedback) }
 
-        val firstMonth = "finance_month_${YearMonth.now()}"
+        val currentMonth = YearMonth.now()
+        val firstMonth = "finance_month_$currentMonth"
+        val secondMonth = "finance_month_${currentMonth.plusMonths(1)}"
         compose.revealForecastTouchTarget(firstMonth).assertIsSelected()
         compose.revealForecastTouchTarget(nextMonth)
         compose.onNodeWithTag(previousMonth).assertIsNotEnabled()
@@ -83,6 +85,7 @@ class UxOverlapF5Test {
         assertFalse("The forecast arrow must be clear of the floating island", tap.cover.overlaps(tap.target))
         compose.onNodeWithTag(previousMonth).assertIsEnabled()
         compose.onNodeWithTag(firstMonth).assertDoesNotExist()
+        compose.onNodeWithTag(secondMonth).assertIsSelected()
         capture("forecast-next")
 
         compose.activityRule.scenario.recreate()
@@ -92,7 +95,8 @@ class UxOverlapF5Test {
         compose.onNodeWithTag(firstMonth).assertDoesNotExist()
         val back = tap("forecast-previous", previousMonth, island)
         assertFalse("The forecast arrow must be clear of the floating island", back.cover.overlaps(back.target))
-        compose.onNodeWithTag(firstMonth).assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithTag(firstMonth).assertIsDisplayed().assertIsNotSelected()
+        compose.onNodeWithTag(secondMonth).assertIsSelected()
         capture("forecast-restored")
     }
 

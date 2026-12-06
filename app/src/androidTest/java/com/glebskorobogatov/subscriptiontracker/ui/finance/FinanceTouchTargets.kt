@@ -52,7 +52,7 @@ internal fun ComposeContentTestRule.seekForecastMonth(month: YearMonth): Semanti
         if (onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return onNodeWithTag(tag)
         val earliest = visibleForecastMonths().first()
         val arrow = if (month < earliest) "finance_chart_previous" else "finance_chart_next"
-        onNodeWithTag(arrow).assertIsEnabled().performClick()
+        revealForecastTouchTarget(arrow).assertIsEnabled().performClick()
     }
     error("Could not reach forecast month $month")
 }

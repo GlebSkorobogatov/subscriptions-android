@@ -30,6 +30,11 @@ classes+=",$app_id.ui.RedesignPagerUiTest,$app_id.ui.navigation.RedesignPagerSta
 classes+=",$app_id.ui.design.CalendarDateWheelUiTest,$app_id.ui.R5bLifecycleUiTest"
 classes+=",$app_id.ui.R5aEditorUiTest#createAndEditExistingSubscription"
 classes+=",$app_id.ui.R5aEditorUiTest#presetsCustomCalendarAndValidation"
+classes+=",$app_id.ui.design.PeriodIndicatorUiTest,$app_id.ui.settings.SettingsRedesignUiTest"
+classes+=",$app_id.ui.finance.MonthlyChartUiTest,$app_id.ui.finance.FinanceStatisticsUiTest"
+classes+=",$app_id.ui.finance.FinanceNavigationTest,$app_id.ui.finance.LargeFontChartUiTest"
+classes+=",$app_id.ui.finance.HorizontalChartBringIntoViewTest,$app_id.ui.finance.FinanceUiTest"
+classes+=",$app_id.ui.UxOverlapF5Test"
 ./gradlew :app:connectedDebugAndroidTest --no-daemon --max-workers=2 --console=plain \
   "-Pandroid.testInstrumentationRunnerArguments.class=$classes" \
   -Pandroid.testInstrumentationRunnerArguments.timeout_msec=90000 |& tee "$report_dir/gradle.log"
