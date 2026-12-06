@@ -10,6 +10,7 @@ on:
       - '.github/scripts/g03-api33-dispatch.sh'
       - '.github/scripts/reminders-system-regression.py'
       - '.github/scripts/redesign-api31-navigation.sh'
+      - '.github/scripts/warm-gradle-plugins.sh'
       - 'app/**'
       - 'gradle/**'
       - 'gradlew'
@@ -67,6 +68,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: ${{ github.event.pull_request.number == 18 && github.event.pull_request.head.repo.full_name == github.repository && 'gradle' || '' }}
+          cache-dependency-path: |
+            **/*.gradle.kts
+            gradle.properties
+            gradle/libs.versions.toml
+            gradle/wrapper/gradle-wrapper.properties
       - name: Free unused .NET SDK space on the hosted runner
         shell: bash
         run: |
@@ -87,6 +94,11 @@ jobs:
           command -v sdkmanager
           sdkmanager --version
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
+      - name: Resolve Gradle plugins with bounded KSP retry
+        id: plugin_config
+        if: github.event.pull_request.number == 18 && github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        run: bash .github/scripts/warm-gradle-plugins.sh 2>&1 | tee "$RUNNER_TEMP/subscriptions-plugins.log"
       - name: JVM regression tests
         id: jvm_regression
         shell: bash
@@ -101,10 +113,12 @@ jobs:
           assert counts['tests'] > 0 and counts['failures'] == counts['errors'] == counts['skipped'] == 0
           PY
       - name: Diagnose unavailable KSP plugin
-        if: failure() && steps.jvm_regression.outcome == 'failure' && github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository
+        if: failure() && (steps.plugin_config.outcome == 'failure' || steps.jvm_regression.outcome == 'failure') && github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository
         shell: bash
         run: |
-          if ! grep -Fq "Plugin [id: 'com.google.devtools.ksp'" "$RUNNER_TEMP/subscriptions-jvm.log"; then
+          log="$RUNNER_TEMP/subscriptions-jvm.log"
+          if [ ! -f "$log" ]; then log="$RUNNER_TEMP/subscriptions-plugins.log"; fi
+          if ! grep -Fq "Plugin [id: 'com.google.devtools.ksp'" "$log"; then
             exit 0
           fi
           ksp_version=$(sed -n 's/^ksp = "\([0-9.\-]*\)"$/\1/p' gradle/libs.versions.toml)
@@ -195,6 +209,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: ${{ github.event.pull_request.number == 18 && github.event.pull_request.head.repo.full_name == github.repository && 'gradle' || '' }}
+          cache-dependency-path: |
+            **/*.gradle.kts
+            gradle.properties
+            gradle/libs.versions.toml
+            gradle/wrapper/gradle-wrapper.properties
       - name: Free unused .NET SDK space on the hosted runner
         shell: bash
         run: |
@@ -215,6 +235,9 @@ jobs:
           command -v sdkmanager
           sdkmanager --version
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
+      - name: Resolve Gradle plugins with bounded KSP retry
+        if: github.event.pull_request.number == 18 && github.event.pull_request.head.repo.full_name == github.repository
+        run: bash .github/scripts/warm-gradle-plugins.sh
       - name: Build notification test APKs
         run: >-
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=2 --console=plain
@@ -284,6 +307,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: ${{ github.event.pull_request.number == 18 && github.event.pull_request.head.repo.full_name == github.repository && 'gradle' || '' }}
+          cache-dependency-path: |
+            **/*.gradle.kts
+            gradle.properties
+            gradle/libs.versions.toml
+            gradle/wrapper/gradle-wrapper.properties
       - name: Free unused .NET SDK space on the hosted runner
         shell: bash
         run: |
@@ -304,7 +333,11 @@ jobs:
           command -v sdkmanager
           sdkmanager --version
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
+      - name: Resolve Gradle plugins with bounded KSP retry
+        if: github.event.pull_request.number == 18 && github.event.pull_request.head.repo.full_name == github.repository
+        run: bash .github/scripts/warm-gradle-plugins.sh
       - name: Build isolated F-04 test app
+        id: build_f04_candidate
         run: ./gradlew :app:assembleDebug -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
       - name: Check out the previous isolated F-04 build
         if: env.F04_UPGRADE_BASELINE_APK != ''
@@ -348,6 +381,28 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: python3 .github/scripts/reminders-system-regression.py
+      - name: Collect metadata for the exact API 35 APK
+        id: api35_apk_metadata
+        if: always() && env.F04_UPGRADE_BASELINE_APK != '' && steps.build_f04_candidate.outcome == 'success'
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          mkdir -p app/build/manual-acceptance-api35
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/manual-acceptance-api35/subscriptions-f04test-api35.apk
+          cd app/build/manual-acceptance-api35
+          package_metadata=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging subscriptions-f04test-api35.apk)
+          grep -m 1 "^package: name='com.glebskorobogatov.subscriptiontracker.f04test' " <<< "$package_metadata" > apk-metadata.txt
+          printf 'PR head SHA: %s\nBuild SHA: %s\n' "$PR_HEAD_SHA" "$(git rev-parse HEAD)" >> apk-metadata.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs subscriptions-f04test-api35.apk >> apk-metadata.txt
+          sha256sum subscriptions-f04test-api35.apk > SHA256SUMS
+      - name: Preserve the API 35 APK
+        if: always() && steps.api35_apk_metadata.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: subscriptions-f04test-api35-tested
+          retention-days: 7
+          if-no-files-found: error
+          path: app/build/manual-acceptance-api35/
       - name: Preserve test reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -377,10 +432,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            **/*.gradle.kts
+            gradle.properties
+            gradle/libs.versions.toml
+            gradle/wrapper/gradle-wrapper.properties
       - name: Set up Android SDK Command-line Tools
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
       - name: Install compile SDK and Build Tools
         run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
+      - name: Resolve Gradle plugins with bounded KSP retry
+        run: bash .github/scripts/warm-gradle-plugins.sh
       - name: Prepare hosted emulator disk and KVM
         run: |
           if [ -d /usr/share/dotnet ]; then sudo rm -rf -- /usr/share/dotnet; fi
