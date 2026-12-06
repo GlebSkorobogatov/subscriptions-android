@@ -2,7 +2,24 @@
 
 ## Второй цикл приёмки R2-01–R2-10
 
-Финальные результаты второго цикла публикуются в отдельном отчёте. Покрытие включает непрерывные жесты навигации, выбор месяца и цвета, встроенные барабаны и календарь, отдельный экран отмены и настройки с реальным системным масштабом. Устаревшие тесты переключателя 3 / 6 / 12 и текстового диалога отмены заменены проверками согласованного поведения с реальными касаниями. Историческая матрица ниже сохранена. [Отчёт второго цикла](UI_REDESIGN_ROUND2_FINAL_REPORT.md) · [Чек-лист](UI_REDESIGN_ROUND2_MANUAL_ACCEPTANCE.md)
+Ревизия `1362fe92a0bb37b9c11fbe8b5d60ebd8e2f61efe`. Debug и AndroidTest APK собраны. Lint в CI дал 0 ошибок и 30 предупреждений. Устаревшие тесты переключателя 3 / 6 / 12 и текстового диалога отмены заменены проверками согласованного поведения с реальными касаниями. Историческая матрица ниже сохранена. [CI №47691064003](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47691064003) · [Отчёт второго цикла](UI_REDESIGN_ROUND2_FINAL_REPORT.md) · [Чек-лист](UI_REDESIGN_ROUND2_MANUAL_ACCEPTANCE.md)
+
+| Набор | PASS | FAIL | SKIP | NOT RUN |
+|---|---:|---:|---:|---:|
+| JVM | 449 | 0 | 0 | 0 |
+| API 31, полный | 530 | 0 | 0 | 0 |
+| API 31, расширенный целевой | 97 | 0 | 0 | 0 |
+| API 33 | 62 | 0 | 0 | 0 |
+| API 35, системный | 9 | 0 | 0 | 0 |
+
+| Требования | Автоматическое покрытие второго цикла |
+|---|---|
+| R2-01, R2-05 | `CalendarDateWheelTest`, `CalendarDateWheelUiTest`, `R5aEditorUiTest`, `SubscriptionsUiTest`, `NotificationPublisherTest`. Формат, коррекция и границы, фиксирование, прерывание инерции, календарь и черновик |
+| R2-02, R2-03, R2-10 | `RedesignPagerUiTest`, `RootChromeUiTest`, `NotificationNavigationUiTest`. Реальные последовательные касания без ожидания idle, переходы через всю панель, диагонали, последняя цель и скрытие на пустой статистике |
+| R2-04 | `MonthlyChartUiTest`, `FinanceStatisticsUiTest`, `LargeFontChartUiTest`, `ForecastEngineTest`. Шесть из 12 месяцев, каждый шаг и границы, общий масштаб, смена года и месяца, сохранение выбора, ширина и хронология |
+| R2-06 | `R5bLifecycleUiTest`, `DetailsOperationsIntegrationTest`, `LifecycleRepositoryTest`, `ReminderSystemRegressionTest`. Дата и отдельный экран, Back, пересоздание, защита от дубля, сохранение и напоминания |
+| R2-07 | `TrackerFoundationTest` и `PeriodIndicatorUiTest`. Границы двух порогов и цветовой индикатор в обеих темах |
+| R2-08, R2-09 | `SettingsRedesignUiTest`, `R4bGalleryUiTest`, проверка русских строк и `AGENTS.md`. Горизонтальные темы, крупный шрифт, переключатель и нейтральное обращение |
 
 
 ## Повторная регрессия D-01–D-25

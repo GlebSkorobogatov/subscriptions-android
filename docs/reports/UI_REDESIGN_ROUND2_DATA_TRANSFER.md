@@ -1,6 +1,6 @@
 # Перенос тестовых данных при разных сертификатах
 
-Обновление на месте с `0.3-f04-test` (`c097fb6529cbc5b99565dbd650dbb687689047ef733a056c3e9d8481396847f9`) на локальную `0.4-f04-test` (`84571c973f0b5c49ea02fa7642c4d0b1d5aa5c751f54b2f9f9f63deac407e093`, APK Signature Scheme v2) требует прежнего ключа подписи либо исходной линии смены ключа. В доступной среде есть только соответствующий локальному сертификату ключ подписи. Установленная на Galaxy A55 тестовая версия и основное приложение могут остаться на месте. Для проверок без переноса достаточно чистого второго устройства или эмулятора и синтетических записей.
+Обновление установленной `0.3-f04-test` с сертификатом `c097fb6529cbc5b99565dbd650dbb687689047ef733a056c3e9d8481396847f9` требует прежнего ключа подписи либо исходной линии смены ключа. Проверенная `0.4-f04-test` из CI подписана сертификатом `9e3a9c16515356322a6892aee15758c10b1fe0e621927cf1a61575513420be2d`. У локальной сборки сертификат `84571c973f0b5c49ea02fa7642c4d0b1d5aa5c751f54b2f9f9f63deac407e093`. Обе 0.4 используют APK Signature Scheme v2. В доступной среде можно продолжать подпись локальным ключом. Установленная на Galaxy A55 тестовая версия и основное приложение могут остаться на месте. Для проверок без переноса достаточно чистого второго устройства или эмулятора и синтетических записей. [Проверенная 0.4](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47691064003/artifacts/16005655834)
 
 ## Вариант с копией данных на отдельном устройстве
 
@@ -25,6 +25,45 @@ adb -s "$TARGET_SERIAL" shell run-as com.glebskorobogatov.subscriptiontracker.f0
 6. Откройте `0.4` и сверьте синтетические либо собственные записи в списке, деталях и архиве, настройки времени и дней уведомлений, тему и выбранные изображения. Перезапустите приложение и повторите сравнение. Для проверки новых напоминаний запускайте доставку только на одной из копий. На свежем API 33+ получателе оставьте разрешение на уведомления выключенным, пока доставка нужна на Galaxy A55.
 
 Снимок `subscriptions-<UUID>.db` включает внутренний журнал доставки Room. Его записи остаются согласованными с исходным UUID. Рабочие задания WorkManager, локальные черновики, кэш, файлы `.source`/`.tmp`, системные разрешения и настройка разрешений уведомлений создаются или проверяются отдельно на новом устройстве. После старта приложение использует обычную сверку напоминаний. Эта процедура относится только к двум тестовым debug APK и выполняется вне приложения.
+
+### Проверка локальных копий
+
+Сохраните указатель, запись журнала и SQLite с её возможными `-wal` и `-shm` в одном закрытом локальном каталоге. В примере `raw` содержит только прочитанные с источника копии. Скрипт проверяет этот снимок и создаёт `normalized.db` на компьютере. Список `assets` показывает относительный путь от `files/`, размер и SHA-256 исходных изображений.
+
+```bash
+python3 - <<'PY'
+from contextlib import closing
+from hashlib import sha256
+from pathlib import Path
+import sqlite3
+from uuid import UUID
+
+raw = Path('raw')
+generation = (raw / 'active-generation.pointer').read_text(encoding='utf-8').strip()
+assert str(UUID(generation)) == generation
+payload = f'1|{generation}|READY'
+assert (raw / f'{generation}.state').read_text(encoding='utf-8') == (
+    f'{payload}|{sha256(payload.encode()).hexdigest()}'
+)
+db_file = raw / f'subscriptions-{generation}.db'
+assert db_file.is_file()
+output = Path('normalized.db')
+assert all(not Path(f'{output}{ext}').exists() for ext in ('', '-wal', '-shm', '-journal'))
+with closing(sqlite3.connect(db_file.resolve().as_uri() + '?mode=ro', uri=True)) as src:
+    with closing(sqlite3.connect(output)) as dst:
+        src.backup(dst)
+        assert dst.execute('PRAGMA journal_mode=DELETE').fetchone() == ('delete',)
+        assert dst.execute('PRAGMA user_version').fetchone() == (5,)
+        assert dst.execute('PRAGMA quick_check').fetchall() == [('ok',)]
+        assert dst.execute('PRAGMA foreign_key_check').fetchall() == []
+        assert dst.execute('SELECT identity_hash FROM room_master_table WHERE id=42').fetchone() == (
+            '0c331614de68e9c0c98ba1d23a522dc1',
+        )
+        for path, size, digest in dst.execute('SELECT relativePath, sizeBytes, sha256 FROM assets'):
+            print(path, size, digest)
+assert all(not Path(f'{output}{ext}').exists() for ext in ('-wal', '-shm', '-journal'))
+PY
+```
 
 ## Статус проверки
 
