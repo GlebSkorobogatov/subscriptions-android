@@ -53,6 +53,8 @@ android {
     // Read-only preflight uses the unchanged Room snapshots as its historical source of truth.
     sourceSets.getByName("main").assets.srcDir("schemas")
     sourceSets.getByName("androidTest").assets.srcDir("schemas")
+    sourceSets.getByName("debug").res.srcDir("src/f04Shared/res")
+    if (isolatedDeviceTest) sourceSets.getByName("f04Owner").res.srcDir("src/f04Shared/res")
 
     // Give the JVM smoke test the actual manifest and string resources.
     sourceSets.getByName("test").resources.apply {
