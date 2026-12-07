@@ -49,7 +49,8 @@ sign() {
     echo 'APK signing failed. Verify the protected keystore, alias and passwords.' >&2
     return 1
   fi
-  verification=$("$sdk/apksigner" verify --verbose --print-certs "$output")
+  # On the manifest's API 31 floor apksigner verifies v3 only. Check both written blocks.
+  verification=$("$sdk/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$output")
   certificate=$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' <<< "$verification")
   if [[ "$certificate" != "$expected" ]]; then
     echo 'APK certificate differs from the pinned F-04 SHA-256. No acceptance APK was produced.' >&2
