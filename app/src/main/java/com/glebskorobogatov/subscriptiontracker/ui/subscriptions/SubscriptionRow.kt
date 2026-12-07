@@ -37,7 +37,8 @@ import java.util.UUID
     val cancelled = model.status == SubscriptionState.CANCELLED
     val colors = TrackerDesign.colors
     val foreground = if (cancelled) colors.textSecondary else colors.textPrimary
-    val hasIndicator = periodTone(model.remainingFraction, model.remainingDays, model.status) != PeriodTone.HIDDEN
+    val hasIndicator = model.frequency != null &&
+        periodTone(model.remainingFraction, model.remainingDays, model.status) != PeriodTone.HIDDEN
     val status = stringResource(if (cancelled) R.string.status_cancelled else R.string.details_active)
     val interaction = remember { MutableInteractionSource() }
     val liftModifier = if (animationsEnabled) {
@@ -45,7 +46,8 @@ import java.util.UUID
         val lift by animateDpAsState(if (pressed) (-2).dp else 0.dp, tween(100), label = "subscription press lift")
         Modifier.offset { IntOffset(0, lift.roundToPx()) }
     } else Modifier
-    val period = periodText(model.frequency.unit, model.frequency.count)
+    val period = model.frequency?.let { periodText(it.unit, it.count) }
+        ?: stringResource(R.string.payment_schedule_manual)
     val date = subscriptionCardDate(model)
     val shape = TrackerShapes.card
 
@@ -68,7 +70,7 @@ import java.util.UUID
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SubscriptionCardContent(model, date, period)
-                TrackerPeriodIndicator(
+                if (hasIndicator) TrackerPeriodIndicator(
                     model.remainingFraction, model.remainingDays, model.status, stringResource(R.string.progress_status, status),
                     Modifier.testTag("subscription_progress_track_${model.id}"),
                     Modifier.testTag("subscription_progress_${model.id}"),
@@ -137,6 +139,8 @@ private fun SubscriptionCardContent(model: SubscriptionCardModel, date: String, 
     val date = model.eventDate
     val days = model.remainingDays
     return when {
+        date == null && model.status == SubscriptionState.ACTIVE && model.frequency == null ->
+            stringResource(R.string.manual_payment_update_due)
         date == null -> stringResource(if (model.status == SubscriptionState.CANCELLED) R.string.access_unknown else R.string.event_unknown)
         model.status == SubscriptionState.CANCELLED -> stringResource(R.string.access_until, date.formatCalendarDate())
         days == 0L -> stringResource(R.string.event_today)

@@ -1,0 +1,5 @@
+<resources>
+    <string name="payment_schedule_manual">Без фиксированного периода</string>
+    <string name="manual_payment_update_due">Уточните дату следующего платежа</string>
+    <string name="manual_payment_duration_unknown">Срок не определён</string>
+</resources>

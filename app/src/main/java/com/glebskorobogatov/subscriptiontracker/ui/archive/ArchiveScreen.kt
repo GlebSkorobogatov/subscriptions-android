@@ -82,7 +82,7 @@ internal fun ArchivePane(state: ArchiveUiState, onOpen: (UUID) -> Unit, onRetry:
                 val priceStyle = MaterialTheme.typography.titleSmall
                 val periodStyle = MaterialTheme.typography.bodySmall
                 val priceText = formatTrackerRub(row.priceMinor)
-                val period = periodText(row.intervalUnit, row.intervalCount)
+                val period = periodText(row.intervalUnit.takeIf { row.manualPaymentDate == null }, row.intervalCount)
                 val valuePx = maxOf(
                     measurer.measure(priceText, priceStyle.copy(fontFeatureSettings = "tnum"), softWrap = false).size.width,
                     measurer.measure(period, periodStyle, softWrap = false).size.width,

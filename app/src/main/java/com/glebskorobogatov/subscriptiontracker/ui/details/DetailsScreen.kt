@@ -252,7 +252,7 @@ private fun DetailsBody(detail: SubscriptionDetails,
 private fun DetailsHero(subscription: SubscriptionEntity, status: String) {
     val typography = MaterialTheme.typography
     val amountStyle = typography.displaySmall.copy(fontFeatureSettings = "tnum")
-    val period = periodText(subscription.intervalUnit, subscription.intervalCount)
+    val period = periodText(subscription.intervalUnit.takeIf { subscription.manualPaymentDate == null }, subscription.intervalCount)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val spacing = TrackerDimensions.contentSpacing
@@ -300,10 +300,16 @@ private fun DetailsPaymentBento(detail: SubscriptionDetails, status: String) {
     val cancelled = detail.subscription.state == SubscriptionState.CANCELLED
     val date = detail.period.due ?: detail.subscription.cancelledAccessEndExclusive.takeIf { cancelled }
     val eventHeading = stringResource(if (cancelled) R.string.editor_end else R.string.details_next_payment_title)
-    val event = date?.formatCalendarDate() ?: stringResource(if (cancelled) R.string.access_unknown else R.string.event_unknown)
+    val manual = detail.subscription.manualPaymentDate != null
+    val event = date?.formatCalendarDate() ?: stringResource(when {
+        cancelled -> R.string.access_unknown
+        manual -> R.string.manual_payment_update_due
+        else -> R.string.event_unknown
+    })
     val durationHeading = stringResource(if (cancelled) R.string.details_until_access_ends else R.string.details_until_payment)
     val days = detail.period.remainingDays.takeIf { detail.period.due != null }
     val duration = when {
+        days == null && manual -> stringResource(R.string.manual_payment_duration_unknown)
         days == null -> stringResource(R.string.details_period_unknown)
         days < 0L -> stringResource(R.string.details_period_ended)
         else -> stringResource(R.string.details_days_compact, days)
@@ -350,7 +356,7 @@ private fun DetailsPaymentBento(detail: SubscriptionDetails, status: String) {
                     Text(duration, style = durationStyle, modifier = if (spokenDuration != null) {
                         Modifier.clearAndSetSemantics { contentDescription = spokenDuration }
                     } else Modifier)
-                    TrackerPeriodIndicator(
+                    if (!manual) TrackerPeriodIndicator(
                         detail.period.remainingFraction, detail.period.remainingDays, detail.subscription.state, progressDescription,
                         modifier = Modifier.testTag("details_progress_track"),
                         indicatorModifier = Modifier.testTag("details_progress"),
@@ -381,7 +387,8 @@ private fun DetailsPrice(subscription: SubscriptionEntity, period: String, modif
 }
 
 @Composable
-internal fun periodText(unit: FrequencyUnit, count: Int): String {
+internal fun periodText(unit: FrequencyUnit?, count: Int): String {
+    if (unit == null) return stringResource(R.string.payment_schedule_manual)
     val named = when {
         count == 1 && unit == FrequencyUnit.DAY -> R.string.home_period_day
         count == 1 && unit == FrequencyUnit.WEEK -> R.string.home_period_week
