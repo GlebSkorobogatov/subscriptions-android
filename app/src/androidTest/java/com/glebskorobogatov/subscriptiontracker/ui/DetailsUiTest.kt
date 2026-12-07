@@ -2,12 +2,14 @@ package com.glebskorobogatov.subscriptiontracker.ui
 
 import android.view.KeyEvent
 import androidx.activity.BackEventCompat
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
 import com.glebskorobogatov.subscriptiontracker.notifications.dismissFirstSaveNotificationExplanationIfPermissionDenied
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -133,7 +135,14 @@ class DetailsUiTest {
         compose.onNodeWithText("Отмените подписку у поставщика. Дата доступа рассчитана по вашему расписанию.").assertIsDisplayed()
         compose.onNodeWithTag("cancellation_end_date").assertTextEquals(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yy")))
         compose.onNodeWithTag("details_date_picker_end").assertDoesNotExist()
-        compose.onNodeWithText("Подтвердить отмену").performScrollTo().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        val confirm = compose.onNodeWithText("Подтвердить отмену").performScrollTo().assertIsDisplayed()
+        val target = confirm.fetchSemanticsNode()
+        val hit = target.touchBoundsInRoot
+        val painted = target.boundsInRoot
+        val minimum = 48f * compose.density.density
+        assertTrue("Cancellation touch target must be at least 48 × 48 dp: $hit", hit.height >= minimum - 1f && hit.width >= minimum - 1f)
+        val hitPoint = Offset(hit.center.x - painted.left, (hit.top + painted.top) / 2f - painted.top)
+        confirm.performTouchInput { click(hitPoint) }
         compose.waitUntil(5000) { compose.onAllNodesWithTag("subscriptions_screen").fetchSemanticsNodes().isNotEmpty() }
         compose.openArchive()
         compose.onNodeWithText("Сервис D03").performScrollToIfScrollable().performClick()
