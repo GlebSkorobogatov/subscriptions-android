@@ -292,13 +292,15 @@ def verify_photo():
     with f04_upgrade_data.copy_database(generation, rooted=True) as (_, local):
         with closing(sqlite3.connect(local)) as database:
             asset = database.execute('''
-                SELECT a.relativePath, a.sizeBytes, a.sha256 FROM subscriptions s
+                SELECT a.relativePath, a.mimeType, a.sizeBytes, a.sha256 FROM subscriptions s
                 JOIN assets a ON a.id = s.logoAssetId WHERE s.name = ?
             ''', ('R5 Optimized Edited',)).fetchone()
         assert asset, 'Image import did not link a private asset to the subscription'
-        path, size, expected_hash = asset
-        assert re.fullmatch(rf'assets/{generation}/images/[0-9a-f-]+\.png', path), path
+        path, mime, size, expected_hash = asset
+        assert re.fullmatch(rf'assets/{generation}/images/[0-9a-f-]+\.(?:png|jpg)', path), path
         data = f04_upgrade_data.open_app_file('files/' + path, rooted=True)
+        signatures = {'image/png': b'\x89PNG\r\n\x1a\n', 'image/jpeg': b'\xff\xd8\xff'}
+        assert mime in signatures and data.startswith(signatures[mime]), mime
         assert len(data) == size and sha256(data).hexdigest() == expected_hash
     return {'picked': True, 'retained_after_original_removed': True, 'image_sha256': expected_hash}
 
