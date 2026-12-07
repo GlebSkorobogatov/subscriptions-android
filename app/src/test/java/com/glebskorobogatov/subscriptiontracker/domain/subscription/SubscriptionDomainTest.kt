@@ -164,11 +164,16 @@ class SubscriptionDomainTest {
         assertEquals(SubscriptionState.CANCELLED, cancelled.state)
     }
     @Test fun cancellationAutomaticallyFreezesTheNearestRenewalForEveryPeriod() {
-        val firstDue = today.minusYears(1)
-        for (frequency in listOf(Frequency(FrequencyUnit.WEEK, 1), month, Frequency(FrequencyUnit.MONTH, 3),
-            Frequency(FrequencyUnit.YEAR, 1), Frequency(FrequencyUnit.DAY, 30))) {
-            val active = row(first = firstDue.toString(), frequency = frequency)
-            val due = domain.nextDue(active.schedule, today)
+        val intervals = listOf(
+            Triple(Frequency(FrequencyUnit.WEEK, 1), "2027-02-03", "2027-02-10"),
+            Triple(month, "2026-01-31", "2027-02-28"),
+            Triple(Frequency(FrequencyUnit.MONTH, 3), "2026-01-31", "2027-04-30"),
+            Triple(Frequency(FrequencyUnit.YEAR, 1), "2026-03-01", "2027-03-01"),
+            Triple(Frequency(FrequencyUnit.DAY, 30), "2027-01-31", "2027-03-02"),
+        )
+        for ((frequency, firstDue, expected) in intervals) {
+            val active = row(first = firstDue, frequency = frequency)
+            val due = d(expected)
             val cancelled = domain.cancel(active, today)
             assertEquals(due,cancelled.cancelledAccessEndExclusive)
             assertEquals(active.schedule,cancelled.schedule)

@@ -52,7 +52,7 @@ class WorkManagerReminderScheduler(context: Context,
     suspend fun rescheduleAfterClockChange() = enqueueGate.withLock {
         requestLocked()
         manager.getWorkInfosByTag(ROOT).awaitReminder()
-            .filter { !it.state.isFinished && it.state != WorkInfo.State.RUNNING && (DELIVERY in it.tags || WAKE in it.tags) }
+            .filter { !it.state.isFinished && it.state != WorkInfo.State.RUNNING && DELIVERY in it.tags }
             .forEach { manager.cancelWorkById(it.id).result.awaitReminder() }
     }
     private suspend fun requestLocked() {
@@ -170,7 +170,13 @@ class ReminderTimeReceiver : BroadcastReceiver() {
         val pending = goAsync()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope.launch {
-            try { withTimeout(8_000) { WorkManagerReminderScheduler(context).rescheduleAfterClockChange() } }
+            try {
+                withTimeout(8_000) {
+                    val scheduler = WorkManagerReminderScheduler(context)
+                    if (intent.action == Intent.ACTION_BOOT_COMPLETED) scheduler.requestReconcile()
+                    else scheduler.rescheduleAfterClockChange()
+                }
+            }
             catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { android.util.Log.w("ReminderTimeReceiver", "Reconciliation deferred to next wake/start") }
             finally { pending.finish(); scope.cancel() }
