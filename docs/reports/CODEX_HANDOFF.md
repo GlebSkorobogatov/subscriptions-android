@@ -1,12 +1,18 @@
 # Передача работы Codex
 
-## R4 · готовность к ручной приёмке
+## R5 · READY FOR OWNER SIGNING
+
+Исходная ревизия `dbad242bd0b7e2b9c761d5664ce8d4256090600e`. Кандидат с итоговым сценарием проверки `f0c48d586d0c715bf51b5fe3b7278a66264387ad` включает R8 full mode и удаление ресурсов для Release и `f04Owner`. Изолированный пакет `.f04test` имеет версию `0.7-f04-test` / `7`. Локально собран unsigned `f04Owner`, его размер 4 042 759 байт. Контроль без R8 занимает 26 698 653 байта. Итоговый CI №47909113558 прошёл. Обычная регрессия дала 1 210 PASS с пересечениями и 0 FAIL. Lint дал 0 ошибок и 33 предупреждения. Оптимизированная APK прошла 8/8 на API 35, включая совместимое обновление 6 → 7 с временной подписью. Открытых P0/P1 и существенных P2 по R5 нет. [Отчёт R5](RELEASE_OPTIMIZATION_REPORT.md) · [CI №47909113558](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47909113558) · [Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18)
+
+Владелец создаёт постоянный ключ локально в Android Studio и хранит две независимые защищённые копии. Рабочий процесс не требует секретов GitHub Actions. Требуются проверка обновления с постоянным ключом и приёмка подписанной им APK на Galaxy A55 до ввода реальных данных. [Локальная сборка и подпись](APK_SIGNING.md)
+
+## R4 · завершённая ручная приёмка
 
 В Draft PR №18 завершены решения №87–89 и независимый аудит. Агенты Gesture & Wheel Picker, Billing & Data, UI & Dialog и четыре независимых проверяющих закончили работу. Ревизия приложения и тестов `2ee65a85b64b3dbf0a3dbc4c090f8db1e6ec4839`. Последующий коммит фиксирует документацию и доказательства. Открытых P0, P1 и существенных P2 по R4 — 0. [Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18) · [Реестр R4](UI_REDESIGN_ROUND4_ACCEPTANCE_CHANGES.md) · [Итоговый отчёт](UI_REDESIGN_ROUND4_FINAL_REPORT.md)
 
 Обычный CI №47858860360 завершился успешно. JVM 461, полный API 31 551, расширенный API 31 127, API 33 62, системный API 35 9. Всего 1210 PASS с пересечением наборов, 0 FAIL, 0 SKIP, 0 NOT RUN. Lint в CI — 0 ошибок и 33 предупреждения. Debug и AndroidTest собраны. Фактическая временная APK сверена по байтам и сертификату, системное обновление `0.5 → 0.6` сохранило пять записей Room 6, DataStore, изображение и напоминание. Сохранены реальные PNG, локальная видеозапись прервалась на системных ANR. [Итоговый CI](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47858860360) · [Проверенная временная APK](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47858860360/artifacts/16079125508) · [Кадры](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47858860360/artifacts/16078857214)
 
-`f04test-permanent-signing` имеет статус SKIP. Защищённое обновление с постоянным сертификатом ожидает настройки владельца. Следующий шаг владельца — принять интерфейс с синтетическими данными, настроить и резервировать собственный ключ, пройти защищённую проверку и принять неотладочную APK до ввода реальных данных. [Чек-лист](UI_REDESIGN_ROUND4_MANUAL_ACCEPTANCE.md) · [Инструкция для компьютера и GitHub](APK_SIGNING.md)
+`f04test-permanent-signing` имеет статус SKIP. Защищённое обновление с постоянным сертификатом ожидает настройки владельца. Владелец завершил ручную приёмку R4 на Galaxy A55 с результатом 3/3 и без замечаний. Постоянная подпись и приёмка оптимизированной APK относятся к R5. [Чек-лист](UI_REDESIGN_ROUND4_MANUAL_ACCEPTANCE.md) · [Инструкция для компьютера и GitHub](APK_SIGNING.md)
 
 ## R3 · последняя интеграция
 
