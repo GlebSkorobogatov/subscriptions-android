@@ -2,12 +2,15 @@ package com.glebskorobogatov.subscriptiontracker.ui.design
 
 import android.annotation.SuppressLint
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerState
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
@@ -23,11 +26,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
@@ -72,7 +78,7 @@ internal fun TrackerCalendarSheet(
         }
     }
     var pickerState by remember { mutableStateOf<DatePickerState?>(null) }
-    TrackerBottomSheet(onDismiss, Modifier.testTag("editor_date_sheet"), skipPartiallyExpanded = true, footer = {
+    TrackerBottomSheet(onDismiss, Modifier.testTag("editor_date_sheet"), skipPartiallyExpanded = true, bodyHorizontalPadding = 0.dp, footer = {
         TrackerPrimaryButton(stringResource(R.string.editor_choose), {
             pickerState?.selectedDateMillis?.let(::dateFromCalendarUtc)?.takeIf { it in pickerDates }?.let {
                 onConfirm(it)
@@ -97,44 +103,83 @@ internal fun TrackerCalendarSheet(
             val currentSelection = dateState.selectedDateMillis?.let(::dateFromCalendarUtc)
             SideEffect { pickerState = dateState }
             Text(stringResource(R.string.editor_pick_date), style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.semantics { heading() })
-            DatePicker(
-                state = dateState,
-                title = null,
-                showModeToggle = false,
-                headline = {
-                    currentSelection?.let {
-                        Text(it.formatCalendarDate(), Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                            style = MaterialTheme.typography.headlineSmall)
-                    }
-                },
-                colors = DatePickerDefaults.colors(
-                    containerColor = colors.surfaceRaised,
-                    titleContentColor = colors.textPrimary,
-                    headlineContentColor = colors.textPrimary,
-                    weekdayContentColor = colors.textSecondary,
-                    subheadContentColor = colors.textSecondary,
-                    navigationContentColor = colors.textPrimary,
-                    yearContentColor = colors.textPrimary,
-                    disabledYearContentColor = colors.textSecondary,
-                    currentYearContentColor = colors.textPrimary,
-                    selectedYearContentColor = colors.primaryButtonText,
-                    disabledSelectedYearContentColor = colors.textSecondary,
-                    selectedYearContainerColor = colors.primaryButtonBg,
-                    disabledSelectedYearContainerColor = colors.surfaceSubtle,
-                    dayContentColor = colors.textPrimary,
-                    disabledDayContentColor = colors.textSecondary,
-                    selectedDayContentColor = colors.primaryButtonText,
-                    disabledSelectedDayContentColor = colors.textSecondary,
-                    selectedDayContainerColor = colors.primaryButtonBg,
-                    disabledSelectedDayContainerColor = colors.surfaceSubtle,
-                    todayContentColor = colors.textPrimary,
-                    todayDateBorderColor = colors.textSecondary,
-                    dayInSelectionRangeContentColor = colors.textPrimary,
-                    dayInSelectionRangeContainerColor = colors.surfaceSubtle,
-                    dividerColor = colors.divider,
-                ),
-            )
+                modifier = Modifier.padding(horizontal = TrackerDimensions.modalPadding).semantics { heading() })
+            CalendarPickerWidth { headlinePadding ->
+                DatePicker(
+                    state = dateState,
+                    title = null,
+                    showModeToggle = false,
+                    headline = {
+                        currentSelection?.let {
+                            Text(it.formatCalendarDate(), Modifier.padding(horizontal = headlinePadding, vertical = 8.dp),
+                                style = MaterialTheme.typography.headlineSmall)
+                        }
+                    },
+                    colors = DatePickerDefaults.colors(
+                        containerColor = colors.surfaceRaised,
+                        titleContentColor = colors.textPrimary,
+                        headlineContentColor = colors.textPrimary,
+                        weekdayContentColor = colors.textSecondary,
+                        subheadContentColor = colors.textSecondary,
+                        navigationContentColor = colors.textPrimary,
+                        yearContentColor = colors.textPrimary,
+                        disabledYearContentColor = colors.textSecondary,
+                        currentYearContentColor = colors.textPrimary,
+                        selectedYearContentColor = colors.primaryButtonText,
+                        disabledSelectedYearContentColor = colors.textSecondary,
+                        selectedYearContainerColor = colors.primaryButtonBg,
+                        disabledSelectedYearContainerColor = colors.surfaceSubtle,
+                        dayContentColor = colors.textPrimary,
+                        disabledDayContentColor = colors.textSecondary,
+                        selectedDayContentColor = colors.primaryButtonText,
+                        disabledSelectedDayContentColor = colors.textSecondary,
+                        selectedDayContainerColor = colors.primaryButtonBg,
+                        disabledSelectedDayContainerColor = colors.surfaceSubtle,
+                        todayContentColor = colors.textPrimary,
+                        todayDateBorderColor = colors.textSecondary,
+                        dayInSelectionRangeContentColor = colors.textPrimary,
+                        dayInSelectionRangeContainerColor = colors.surfaceSubtle,
+                        dividerColor = colors.divider,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+private const val CalendarWeekSize = 7
+private val MaterialCalendarWidth = 360.dp
+private val MaterialCalendarSideInset = 12.dp
+private val MaterialCalendarDayWidth = 40.dp
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CalendarPickerWidth(content: @Composable (headlinePadding: Dp) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val padding = ((maxWidth - MaterialCalendarWidth) / 2).coerceIn(0.dp, TrackerDimensions.modalPadding)
+        val density = LocalDensity.current
+        val available = with(density) { maxWidth.roundToPx() - 2 * padding.roundToPx() }
+        // Material keeps seven cells at least 40 dp wide and adds 12 dp at each edge.
+        // Reduce the outer spacing first, then fit the cell allocation on compact windows.
+        val minimum = with(density) {
+            CalendarWeekSize * MaterialCalendarDayWidth.roundToPx() + 2 * MaterialCalendarSideInset.roundToPx()
+        }
+        val pickerDensity = if (available < minimum) {
+            // Reserve room for independently rounded cells and insets at the reduced density.
+            val scale = (available - CalendarWeekSize).coerceAtLeast(1).toFloat() / minimum
+            Density(density.density * scale, density.fontScale)
+        } else density
+        val daySize = with(pickerDensity) {
+            ((available - 2 * MaterialCalendarSideInset.roundToPx()) / CalendarWeekSize).toDp()
+                .coerceIn(MaterialCalendarDayWidth, TrackerDimensions.minimumTouchTarget)
+        }
+        Box(Modifier.padding(horizontal = padding)) {
+            CompositionLocalProvider(
+                LocalDensity provides pickerDensity,
+                LocalMinimumInteractiveComponentSize provides daySize,
+            ) {
+                content(TrackerDimensions.modalPadding * 2 - padding)
+            }
         }
     }
 }

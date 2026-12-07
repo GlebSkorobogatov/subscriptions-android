@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
@@ -95,18 +96,20 @@ fun TrackerSurface(modifier: Modifier = Modifier, role: TrackerSurfaceRole = Tra
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrackerBottomSheet(onDismiss: () -> Unit, modifier: Modifier = Modifier, skipPartiallyExpanded: Boolean = false,
-    footer: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
+    bodyHorizontalPadding: Dp = TrackerDimensions.modalPadding, content: @Composable ColumnScope.() -> Unit) {
     if (trackerMotionDuration(LocalTrackerAnimations.current) == 0) {
-        TrackerImmediateSheet(onDismiss, modifier, footer, content)
+        TrackerImmediateSheet(onDismiss, modifier, footer, bodyHorizontalPadding, content)
     } else {
-        TrackerModalSheet(onDismiss, modifier, skipPartiallyExpanded, footer, content)
+        TrackerModalSheet(onDismiss, modifier, skipPartiallyExpanded, footer, bodyHorizontalPadding, content)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TrackerImmediateSheet(onDismiss: () -> Unit, modifier: Modifier,
-    footer: (@Composable ColumnScope.() -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
+    footer: (@Composable ColumnScope.() -> Unit)?, bodyHorizontalPadding: Dp,
+    content: @Composable ColumnScope.() -> Unit) {
     Popup(onDismissRequest = onDismiss, properties = PopupProperties(
         focusable = true, dismissOnBackPress = true, dismissOnClickOutside = false, clippingEnabled = false)) {
         Box(Modifier.fillMaxSize().semantics { dialog() }) {
@@ -118,7 +121,7 @@ private fun TrackerImmediateSheet(onDismiss: () -> Unit, modifier: Modifier,
                 .pointerInput(Unit) { detectTapGestures { } },
                 color = TrackerDesign.colors.surfaceRaised, contentColor = TrackerDesign.colors.textPrimary,
                 shape = TrackerShapes.card, tonalElevation = 0.dp) {
-                TrackerSheetBody(footer, content)
+                TrackerSheetBody(footer, bodyHorizontalPadding, content)
             }
         }
     }
@@ -127,22 +130,25 @@ private fun TrackerImmediateSheet(onDismiss: () -> Unit, modifier: Modifier,
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TrackerModalSheet(onDismiss: () -> Unit, modifier: Modifier, skipPartiallyExpanded: Boolean,
-    footer: (@Composable ColumnScope.() -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
+    footer: (@Composable ColumnScope.() -> Unit)?, bodyHorizontalPadding: Dp,
+    content: @Composable ColumnScope.() -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = skipPartiallyExpanded)
     ModalBottomSheet(onDismissRequest = onDismiss, modifier = modifier, sheetState = sheetState,
         containerColor = TrackerDesign.colors.surfaceRaised, contentColor = TrackerDesign.colors.textPrimary,
         shape = TrackerShapes.card, tonalElevation = 0.dp) {
-        TrackerSheetBody(footer, content)
+        TrackerSheetBody(footer, bodyHorizontalPadding, content)
     }
 }
 
 @Composable
-private fun TrackerSheetBody(footer: (@Composable ColumnScope.() -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
+private fun TrackerSheetBody(footer: (@Composable ColumnScope.() -> Unit)?, bodyHorizontalPadding: Dp,
+    content: @Composable ColumnScope.() -> Unit) {
+    val bodyPadding = Modifier.padding(horizontal = bodyHorizontalPadding, vertical = TrackerDimensions.modalPadding)
     if (footer == null) {
-        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(TrackerDimensions.modalPadding), content = content)
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).then(bodyPadding), content = content)
     } else {
         Column(Modifier.fillMaxWidth().fillMaxHeight().imePadding()) {
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(TrackerDimensions.modalPadding), content = content)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).then(bodyPadding), content = content)
             Column(Modifier.fillMaxWidth().background(TrackerDesign.colors.background)
                 .padding(horizontal = TrackerDimensions.modalPadding)
                 .padding(top = TrackerDimensions.itemSpacing, bottom = TrackerDimensions.modalPadding),

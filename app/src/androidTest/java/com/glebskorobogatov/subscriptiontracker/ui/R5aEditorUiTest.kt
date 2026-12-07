@@ -39,8 +39,10 @@ import com.glebskorobogatov.subscriptiontracker.ui.preview.DetailsEditorPreviewD
 import com.glebskorobogatov.subscriptiontracker.ui.preview.EditorDemo
 import java.io.File
 import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.TextStyle
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import java.util.regex.Pattern
 import kotlin.math.roundToInt
@@ -160,7 +162,8 @@ class R5aEditorUiTest {
         compose.onNodeWithText("Следующая дата платежа устанавливается вручную.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("field_date").assertTextContains(pickerStart.formatCalendarDate())
         shot("r4-manual-date")
-        val next = pickerStart.plusMonths(3).withDayOfMonth(1)
+        val next = pickerStart.plusMonths(3).withDayOfMonth(2)
+            .with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
         val russian = Locale.forLanguageTag("ru")
         val monthNames = listOf(TextStyle.FULL, TextStyle.FULL_STANDALONE).map { next.month.getDisplayName(it, russian) }
         fun openCalendar() {
@@ -175,10 +178,20 @@ class R5aEditorUiTest {
                 compose.onNode(hasContentDescription("Перейти к следующему месяцу", substring = true)).assertExists().performClick()
             }
             compose.onAllNodes(hasContentDescription("Change to next month", substring = true)).assertCountEquals(0)
-            val dayMatcher = calendarDay(next.dayOfMonth, monthNames)
-            val days = compose.onAllNodes(dayMatcher)
-            val visible = if (days.fetchSemanticsNodes().isEmpty()) compose.onAllNodes(dayMatcher, useUnmergedTree = true) else days
-            visible.onFirst().performClick()
+            fun calendarCell(number: Int): SemanticsNodeInteraction {
+                val matcher = calendarDay(number, monthNames)
+                val merged = compose.onAllNodes(matcher)
+                val cells = if (merged.fetchSemanticsNodes().isEmpty()) compose.onAllNodes(matcher, useUnmergedTree = true) else merged
+                return cells.assertCountEquals(1).onFirst().assertIsDisplayed().assertIsEnabled()
+            }
+            val sunday = calendarCell(next.dayOfMonth)
+            val saturday = calendarCell(next.dayOfMonth - 1).fetchSemanticsNode().boundsInRoot
+            val sundayBounds = sunday.fetchSemanticsNode().boundsInRoot
+            assertTrue("The Sunday column must remain as wide as Saturday", sundayBounds.width + 1f >= saturday.width)
+            assertTrue("Adjacent calendar cells must not overlap", sundayBounds.left + 1f >= saturday.right)
+            sunday.performTouchInput { click() }
+            compose.onNode(hasText(next.formatCalendarDate()) and hasAnyAncestor(hasTestTag("editor_date_sheet")))
+                .assertIsDisplayed()
         }
         openCalendar()
         pickMonthThreeMonthsAhead()
@@ -191,7 +204,7 @@ class R5aEditorUiTest {
         compose.onNodeWithTag("editor_date_confirm").performClick()
         compose.onNodeWithTag("editor_date_sheet").assertDoesNotExist()
         compose.onNodeWithTag("field_date").assertTextContains(next.formatCalendarDate())
-        val wheelValues = mapOf("day" to "1", "month" to monthNames.last().replaceFirstChar(Char::uppercase), "year" to next.year.toString())
+        val wheelValues = mapOf("day" to next.dayOfMonth.toString(), "month" to monthNames.last().replaceFirstChar(Char::uppercase), "year" to next.year.toString())
         wheelValues.forEach { (wheel, value) ->
             compose.onNodeWithTag("field_date_$wheel").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value))
         }
