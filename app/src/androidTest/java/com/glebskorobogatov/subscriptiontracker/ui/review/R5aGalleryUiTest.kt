@@ -151,13 +151,13 @@ class R5aGalleryUiTest {
                     compose.onNodeWithTag("catalog_pick_image").assertIsDisplayed()
                 }
                 "validation" -> compose.onNodeWithTag("field_amount").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
-                "r4-unsaved-light", "r4-unsaved-dark" -> assertUnsavedDialogLayout(frame.theme)
                 "font-2" -> compose.onNodeWithTag("editor_save").performScrollTo().assertIsDisplayed()
             }
             if (frame.action != "calendar" && frame.action != "catalog" && frame.action != "unsaved")
                 compose.onNodeWithTag("editor_icon").assertExists()
             compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
             artifacts.capture(compose, ReviewScene.EditorEdit, frame.theme.name.lowercase(), frame.font, density, frame.variant)
+            if (frame.action == "unsaved") assertUnsavedDialogLayout(frame.theme)
             if (frame.action == "catalog") compose.onNodeWithText("Закрыть каталог").performClick()
             if (frame.action == "calendar") compose.onNodeWithTag("editor_date_confirm").performClick()
         }
@@ -178,9 +178,22 @@ class R5aGalleryUiTest {
             val text = compose.onNodeWithText(label, useUnmergedTree = true)
             text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             val layout = layouts.single()
-            assertFalse("$label must fit", layout.hasVisualOverflow)
             assertEquals("$label must use one line", 1, layout.lineCount)
-            val textCenter = text.fetchSemanticsNode().boundsInRoot.center
+            assertFalse("$label must show without ellipsis", layout.isLineEllipsized(0))
+            assertEquals("The entire label must be visible", label.length, layout.getLineEnd(0, visibleEnd = true))
+            // Compose 1.9.4 reconstructs the semantics paragraph at the input maximum width.
+            // Check the glyph bounds against the actual placed text area, including ancestor clipping.
+            val textNode = text.fetchSemanticsNode()
+            val visibleText = textNode.boundsInRoot
+            for (index in label.indices) {
+                val glyph = layout.getBoundingBox(index).translate(textNode.positionInRoot)
+                assertTrue(
+                    "$label glyph $index is clipped: $glyph outside $visibleText",
+                    glyph.left >= visibleText.left - 1f && glyph.right <= visibleText.right + 1f &&
+                        glyph.top >= visibleText.top - 1f && glyph.bottom <= visibleText.bottom + 1f,
+                )
+            }
+            val textCenter = visibleText.center
             assertEquals("$label must be centered horizontally", button.boundsInRoot.center.x, textCenter.x, 1f)
             assertEquals("$label must be centered vertically", button.boundsInRoot.center.y, textCenter.y, 1f)
             button.boundsInRoot
