@@ -24,8 +24,8 @@ check_package() {
   expected_line="package: name='$package' versionCode='$2' versionName='$3'"
   [[ "$package_line" == "$expected_line" || "$package_line" == "$expected_line "* ]]
 }
-check_package "$previous" 4 '0.4-f04-test'
-check_package "$candidate" 5 '0.5-f04-test'
+check_package "$previous" 5 '0.5-f04-test'
+check_package "$candidate" 6 '0.6-f04-test'
 owner_badging=$("$sdk/aapt" dump badging "$candidate")
 owner_manifest=$("$sdk/aapt" dump xmltree "$candidate" AndroidManifest.xml)
 if [[ "$owner_badging" == *$'\napplication-debuggable'* || "$owner_manifest" == *ReminderSystemProbeReceiver* ||

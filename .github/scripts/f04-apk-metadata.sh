@@ -5,7 +5,7 @@ apk=$1
 signing=$2
 source_sha=$3
 build_tools="${ANDROID_HOME:?Android SDK is required}/build-tools/35.0.0"
-expected_package="package: name='com.glebskorobogatov.subscriptiontracker.f04test' versionCode='5' versionName='0.5-f04-test'"
+expected_package="package: name='com.glebskorobogatov.subscriptiontracker.f04test' versionCode='6' versionName='0.6-f04-test'"
 verification_args=()
 
 [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]

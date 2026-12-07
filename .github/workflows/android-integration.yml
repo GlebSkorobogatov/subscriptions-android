@@ -172,7 +172,7 @@ jobs:
             ~/.gradle/caches/modules-2/metadata-*
             ~/.gradle/wrapper
           key: ${{ steps.full_gradle_cache.outputs.cache-primary-key }}
-      - name: Build temporary isolated R3 APK
+      - name: Build temporary isolated R4 APK
         id: build_isolated
         if: ${{ !cancelled() && env.REDESIGN_CI == 'true' && steps.build_debug.outcome == 'success' }}
         env:
@@ -181,14 +181,15 @@ jobs:
           ./gradlew :app:assembleDebug -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
           mkdir -p app/build/manual-acceptance
           test "$(git rev-parse HEAD)" = "$PR_HEAD_SHA"
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/manual-acceptance/subscriptions-r3-temporary-build-only.apk
-          bash .github/scripts/f04-apk-metadata.sh app/build/manual-acceptance/subscriptions-r3-temporary-build-only.apk temporary "$PR_HEAD_SHA"
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/manual-acceptance/subscriptions-r4-temporary-build-only.apk
+          bash .github/scripts/f04-apk-metadata.sh app/build/manual-acceptance/subscriptions-r4-temporary-build-only.apk temporary "$PR_HEAD_SHA"
+          printf 'Compatible update: not tested for this artifact.\n' >> app/build/manual-acceptance/apk-metadata.txt
       - name: Preserve temporary APK for disposable checks
         id: preserve_isolated
         if: ${{ !cancelled() && steps.build_isolated.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: subscriptions-r3-temporary-build-only
+          name: subscriptions-r4-temporary-build-only
           retention-days: 7
           if-no-files-found: error
           path: app/build/manual-acceptance/
@@ -342,7 +343,7 @@ jobs:
     env:
       GRADLE_OPTS: -Dorg.gradle.daemon=false
       F04_UPGRADE_BASELINE_APK: ${{ github.event.pull_request.number == 18 && github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository && 'ci-f04-upgrade-baseline/app/build/outputs/apk/debug/app-debug.apk' || '' }}
-      F04_BASELINE_COMMIT: 4a57f5c5d0eb91d8886c9962d4dbf33dc54f19e0
+      F04_BASELINE_COMMIT: 54b29b8177fff3613e46c0fc2545951f4df13919
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -396,7 +397,7 @@ jobs:
           ref: ${{ env.F04_BASELINE_COMMIT }}
           path: ci-f04-upgrade-baseline
           persist-credentials: false
-      - name: Rebuild 0.4 for upgrade with the runner's debug key
+      - name: Rebuild R3 for upgrade with the runner's debug key
         if: env.F04_UPGRADE_BASELINE_APK != ''
         working-directory: ci-f04-upgrade-baseline
         run: ./gradlew :app:assembleDebug -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
@@ -445,14 +446,14 @@ jobs:
         run: |
           mkdir -p app/build/manual-acceptance-api35
           test "$(git rev-parse HEAD)" = "$PR_HEAD_SHA"
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/manual-acceptance-api35/subscriptions-r3-temporary-api35.apk
-          bash .github/scripts/f04-apk-metadata.sh app/build/manual-acceptance-api35/subscriptions-r3-temporary-api35.apk temporary "$PR_HEAD_SHA"
-          printf 'Synthetic upgrade baseline: rebuilt 0.4 from %s with the runner debug key\n' "$F04_BASELINE_COMMIT" >> app/build/manual-acceptance-api35/apk-metadata.txt
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/manual-acceptance-api35/subscriptions-r4-temporary-api35.apk
+          bash .github/scripts/f04-apk-metadata.sh app/build/manual-acceptance-api35/subscriptions-r4-temporary-api35.apk temporary "$PR_HEAD_SHA"
+          printf 'Compatible update on API 35: PASS from 0.5 rebuilt with this runner certificate (%s).\n' "$F04_BASELINE_COMMIT" >> app/build/manual-acceptance-api35/apk-metadata.txt
       - name: Preserve the API 35 tested temporary APK
         if: success() && steps.api35_apk_metadata.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: subscriptions-r3-temporary-api35-tested
+          name: subscriptions-r4-temporary-api35-tested
           retention-days: 7
           if-no-files-found: error
           path: app/build/manual-acceptance-api35/
@@ -468,7 +469,7 @@ jobs:
         if: success() && steps.api35_apk_metadata.outcome == 'success' && vars.F04_SIGNING_ENABLED == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: subscriptions-r3-temporary-signing-inputs-do-not-install
+          name: subscriptions-r4-temporary-signing-inputs-do-not-install
           retention-days: 1
           if-no-files-found: error
           path: ${{ runner.temp }}/f04-signing-inputs/
@@ -582,7 +583,7 @@ jobs:
         run: sdkmanager 'build-tools;35.0.0' 'platform-tools'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: subscriptions-r3-temporary-signing-inputs-do-not-install
+          name: subscriptions-r4-temporary-signing-inputs-do-not-install
           path: ${{ runner.temp }}/f04-signing-inputs/
       - name: Verify the signing inputs came from this run's exact source revision
         env:
@@ -632,12 +633,13 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           mkdir -p app/build/manual-acceptance-permanent
-          cp "$RUNNER_TEMP/f04-permanent/candidate.apk" app/build/manual-acceptance-permanent/subscriptions-0.5-f04-test.apk
-          bash .github/scripts/f04-apk-metadata.sh app/build/manual-acceptance-permanent/subscriptions-0.5-f04-test.apk permanent "$PR_HEAD_SHA"
+          cp "$RUNNER_TEMP/f04-permanent/candidate.apk" app/build/manual-acceptance-permanent/subscriptions-0.6-f04-test.apk
+          bash .github/scripts/f04-apk-metadata.sh app/build/manual-acceptance-permanent/subscriptions-0.6-f04-test.apk permanent "$PR_HEAD_SHA"
+          printf 'Compatible update on API 35: PASS from synthetic R3 baseline with the owner certificate.\n' >> app/build/manual-acceptance-permanent/apk-metadata.txt
       - name: Preserve APK for owner acceptance
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: subscriptions-r3-owner-acceptance-permanent
+          name: subscriptions-r4-owner-acceptance-permanent
           retention-days: 30
           if-no-files-found: error
           path: app/build/manual-acceptance-permanent/

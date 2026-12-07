@@ -68,8 +68,8 @@ androidComponents {
         onVariants(selector().all()) { variant ->
             if (variant.buildType != "debug" && variant.buildType != "f04Owner") return@onVariants
             variant.outputs.forEach { output ->
-                output.versionName.set("0.5-f04-test")
-                output.versionCode.set(5)
+                output.versionName.set("0.6-f04-test")
+                output.versionCode.set(6)
             }
         }
     }

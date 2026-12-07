@@ -1,4 +1,4 @@
-"""Synthetic v5 Room fixture and v6 verification for the disposable F-04 emulator."""
+"""Synthetic Room v6 fixture and verification for the disposable F-04 emulator."""
 
 from contextlib import contextmanager, closing
 from datetime import date, timedelta
@@ -14,12 +14,12 @@ import zlib
 
 
 PACKAGE = 'com.glebskorobogatov.subscriptiontracker.f04test'
-BASE_SCHEMA = 5
+BASE_SCHEMA = 6
 TARGET_SCHEMA = 6
 SUBSCRIPTION_COLUMNS = '''id, name, accountLabel, priceMinor, intervalUnit, intervalCount, state,
 anchorYear, anchorMonth, anchorDay, currentPeriodStartOverride, currentPeriodEnd,
 cancelledAccessEndExclusive, frozenCancelledPeriodStart, logoAssetId, catalogLogoId,
-createdAt, updatedAt, archivedAt'''
+createdAt, updatedAt, archivedAt, manualPaymentDate'''
 
 
 def shell(*args, data=None):
@@ -100,16 +100,20 @@ def seed(generation, active_id, today):
                            (asset_id, relative_image, 'image/png', len(image), sha256(image).hexdigest(), created))
                 db.execute('UPDATE subscriptions SET logoAssetId=? WHERE id=?', (asset_id, active_id))
                 records = (
-                    ('F04 Cancelled Service', 'CANCELLED', today + timedelta(days=14),
-                     epoch_day(today + timedelta(days=14)), epoch_day(today - timedelta(days=14)), None),
-                    ('F04 Archived Service', 'ARCHIVED', today - timedelta(days=4),
-                     None, None, epoch_day(today - timedelta(days=5))),
+                    ('F04 Cancelled Service', 'CANCELLED', 'MONTH', 1, today + timedelta(days=14),
+                     epoch_day(today + timedelta(days=14)), epoch_day(today - timedelta(days=14)), None, None),
+                    ('F04 Archived Service', 'ARCHIVED', 'MONTH', 1, today - timedelta(days=4),
+                     None, None, epoch_day(today - timedelta(days=5)), None),
+                    ('F04 Legacy Service', 'ACTIVE', 'DAY', 45, today + timedelta(days=20),
+                     None, None, None, None),
+                    ('F04 Manual Service', 'ACTIVE', 'DAY', 1, today + timedelta(days=180),
+                     None, None, None, epoch_day(today + timedelta(days=180))),
                 )
-                for name, state, due, access_end, frozen_start, archived in records:
-                    db.execute(f'INSERT INTO subscriptions ({SUBSCRIPTION_COLUMNS}) VALUES ({",".join("?" * 19)})',
-                               (str(uuid4()), name, 'Synthetic account', 129900, 'MONTH', 1, state,
+                for name, state, unit, count, due, access_end, frozen_start, archived, manual in records:
+                    db.execute(f'INSERT INTO subscriptions ({SUBSCRIPTION_COLUMNS}) VALUES ({",".join("?" * 20)})',
+                               (str(uuid4()), name, 'Synthetic account', 129900, unit, count, state,
                                 due.year, due.month, due.day, None, None, access_end, frozen_start,
-                                None, 'generic-music', created, created, archived))
+                                None, 'generic-music', created, created, archived, manual))
             assert db.execute('PRAGMA quick_check').fetchall() == [('ok',)]
             assert db.execute('PRAGMA foreign_key_check').fetchall() == []
             # Checkpoint the copied WAL before writing the single fixture file back.
@@ -129,9 +133,13 @@ def snapshot(generation, expected_schema, *, rooted=False):
             db.row_factory = sqlite3.Row
             subscriptions = [dict(row) for row in db.execute(
                 f'SELECT {SUBSCRIPTION_COLUMNS} FROM subscriptions ORDER BY id')]
-            assert sorted(row['state'] for row in subscriptions) == ['ACTIVE', 'ARCHIVED', 'CANCELLED']
-            if expected_schema == TARGET_SCHEMA:
-                assert db.execute('SELECT COUNT(*) FROM subscriptions WHERE manualPaymentDate IS NOT NULL').fetchone()[0] == 0
+            assert sorted(row['state'] for row in subscriptions) == ['ACTIVE', 'ACTIVE', 'ACTIVE', 'ARCHIVED', 'CANCELLED']
+            named = {row['name']: row for row in subscriptions}
+            legacy = named['F04 Legacy Service']
+            manual = named['F04 Manual Service']
+            assert (legacy['intervalUnit'], legacy['intervalCount'], legacy['manualPaymentDate']) == ('DAY', 45, None)
+            assert manual['manualPaymentDate'] == epoch_day(date(manual['anchorYear'], manual['anchorMonth'], manual['anchorDay']))
+            assert sum(row['manualPaymentDate'] is not None for row in subscriptions) == 1
             assets = [dict(row) for row in db.execute('SELECT * FROM assets ORDER BY id')]
             assert len(assets) == 1 and assets[0]['id'] in [s['logoAssetId'] for s in subscriptions]
             assert assets[0]['relativePath'] == f"assets/{generation}/images/{UUID(assets[0]['id'])}.png"

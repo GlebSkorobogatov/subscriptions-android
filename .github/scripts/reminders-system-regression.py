@@ -17,8 +17,8 @@ import f04_upgrade_data
 
 PACKAGE = 'com.glebskorobogatov.subscriptiontracker.f04test'
 NAMESPACE = 'com.glebskorobogatov.subscriptiontracker'
-UPGRADE_FROM = (4, '0.4-f04-test')
-UPGRADE_TO = (5, '0.5-f04-test')
+UPGRADE_FROM = (5, '0.5-f04-test')
+UPGRADE_TO = (6, '0.6-f04-test')
 REPORT = Path(os.environ.get('F04_SYSTEM_REPORT', 'app/build/reports/reminders-system-api35'))
 REPORT.mkdir(parents=True, exist_ok=True)
 RESULTS = []
@@ -257,7 +257,7 @@ def settings_time_card():
 
 
 def choose_upgrade_reminder_time():
-    # Configure the real 0.4 UI before replacing its APK.
+    # Configure reminders through the baseline UI before replacing its APK.
     start()
     tap_ui_control('Настройки', 'content-desc')
     wait_for_ui_control('Оформление', 'text')
@@ -363,7 +363,7 @@ def package_upgrade(previous, candidate, tools, coexistence_apk, *, owner=False)
             'fixture': before['fixture'], 'settings_sha256': before_settings, 'subscription_visible': True,
             'reminder_time': before['time'], 'reminder_days': reminder_days, 'coexisting_primary_app': main_app,
             'owner_apk_non_debuggable': owner,
-            'migration': [f04_upgrade_data.BASE_SCHEMA, f04_upgrade_data.TARGET_SCHEMA],
+            'room_schemas': [f04_upgrade_data.BASE_SCHEMA, f04_upgrade_data.TARGET_SCHEMA],
             'preserved_subscription_ids': [row['id'] for row in after_data['subscriptions']],
             'preserved_image_sha256': after_data['assets'][0]['sha256'], 'delivered_reminder_id': due['id']}
 
