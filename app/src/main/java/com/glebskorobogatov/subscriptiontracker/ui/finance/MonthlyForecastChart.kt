@@ -140,7 +140,6 @@ internal fun MonthlyForecastChart(
 
 @Composable
 private fun ChartArrows(canMoveBack: Boolean, canMoveForward: Boolean, onMove: (Int) -> Unit) {
-    val colors = TrackerDesign.colors
     Row(
         Modifier.fillMaxWidth().testTag("finance_chart_controls"),
         horizontalArrangement = Arrangement.SpaceBetween,
