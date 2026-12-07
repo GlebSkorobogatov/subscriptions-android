@@ -409,14 +409,18 @@ class R5aEditorUiTest {
                 compose.waitUntil(5_000) { !imeVisible() && editorBack.isDisplayed() }
                 back()
                 val title = compose.onNodeWithText("Есть несохранённые изменения")
+                val message = compose.onNodeWithText("Введённые изменения ещё не сохранены")
                 val proceed = compose.onNodeWithText("Продолжить редактирование")
                 val discard = compose.onNodeWithText("Выйти без сохранения")
                 compose.waitUntil(5_000) { title.isDisplayed() }
-                title.performScrollTo().assertIsDisplayed()
-                proceed.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-                discard.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+                assertFullyVisible(title.performScrollTo(), "Dialog heading")
+                assertFullyVisible(message, "Dialog explanation")
+                shot("r3-editor-unsaved-landscape-font-2-top")
+                discard.performScrollTo()
+                assertFullyVisible(proceed.assertHeightIsAtLeast(48.dp), "Continue editing button")
+                assertFullyVisible(discard.assertHeightIsAtLeast(48.dp), "Discard changes button")
                 shot("r3-editor-unsaved-landscape-font-2")
-                proceed.performScrollTo().performTouchInput { click() }
+                proceed.performTouchInput { click() }
                 title.assertDoesNotExist()
                 account.assertTextContains("Семейный")
             } finally { orient(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT) }
@@ -757,7 +761,15 @@ class R5aEditorUiTest {
         }
     }
 
+    private fun assertFullyVisible(target: SemanticsNodeInteraction, label: String) {
+        val node = target.assertIsDisplayed().fetchSemanticsNode()
+        val visible = node.boundsInRoot
+        assertTrue("$label is clipped: $visible, layout ${node.size}",
+            visible.width >= node.size.width - 1 && visible.height >= node.size.height - 1)
+    }
+
     private fun shot(name: String) {
+        compose.waitForIdle()
         val file = File(checkNotNull(InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")), "r5a-device-$name.png")
         file.parentFile!!.mkdirs()
         val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())

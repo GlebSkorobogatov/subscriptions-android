@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -14,11 +15,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerDesign
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerDialogHeading
@@ -32,9 +36,18 @@ import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTextButton
 @Composable
 internal fun EditorUnsavedDialog(onDiscard: () -> Unit, onContinue: () -> Unit, tag: String = "editor_unsaved_dialog") {
     val title = stringResource(R.string.editor_unsaved)
-    Dialog(onDismissRequest = onContinue) {
+    val configuration = LocalConfiguration.current
+    val useWideDialog = configuration.fontScale >= 1.5f && configuration.screenWidthDp >= 480
+    Dialog(
+        onDismissRequest = onContinue,
+        properties = DialogProperties(usePlatformDefaultWidth = !useWideDialog),
+    ) {
+        val cardWidth = if (useWideDialog) {
+            // The dialog window fits the system bars. Keep an additional visual margin in its viewport.
+            Modifier.padding(horizontal = TrackerDimensions.screenPadding).widthIn(max = 560.dp)
+        } else Modifier
         TrackerSurface(
-            modifier = Modifier.fillMaxWidth().testTag(tag).semantics { paneTitle = title },
+            modifier = cardWidth.fillMaxWidth().testTag(tag).semantics { paneTitle = title },
             role = TrackerSurfaceRole.MODAL,
         ) {
             Column(
