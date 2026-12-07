@@ -4,6 +4,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -15,6 +17,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -33,6 +36,8 @@ import androidx.test.uiautomator.UiDevice
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
 import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.Locale
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -186,6 +191,7 @@ class CalendarDateWheelUiTest {
         }
     }
 
+    @OptIn(ExperimentalMaterial3Api::class)
     @Test fun materialCalendarDisablesDatesOutsideTheSameWindowAndCancelKeepsWheelDate() {
         val today = LocalDate.of(2027, 1, 15)
         val allowed = today..today.plusWeeks(1)
@@ -200,12 +206,18 @@ class CalendarDateWheelUiTest {
                 }
             }
         }
-        fun calendarDay(number: Int) = compose.onNode(SemanticsMatcher("calendar day $number") { node ->
-            // Material3 Day exposes Role.Button and the formatted full date via SemanticsProperties.Text.
-            val dayNumber = Regex("(?<!\\d)$number(?!\\d)")
-            node.config.getOrNull(SemanticsProperties.Role) == Role.Button &&
-                node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { dayNumber.containsMatchIn(it.text) }
-        })
+        val formatter = DatePickerDefaults.dateFormatter()
+        val russian = Locale.forLanguageTag("ru")
+        fun calendarDay(number: Int): SemanticsNodeInteraction {
+            val date = today.withDayOfMonth(number)
+            val millis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+            val label = requireNotNull(formatter.formatDate(millis, russian, forContentDescription = true))
+            return compose.onNode(SemanticsMatcher("calendar cell for $date") { node ->
+                // Material3 may prefix today's qualifier and keeps adjacent months composed.
+                node.config.getOrNull(SemanticsProperties.Role) == Role.Button &&
+                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text.endsWith(label) }
+            })
+        }
         compose.onNodeWithTag("test_calendar").performClick()
         compose.onNodeWithTag("editor_date_confirm").assertIsDisplayed()
         calendarDay(14).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
