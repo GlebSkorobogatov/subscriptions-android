@@ -11,6 +11,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 from datetime import date, datetime
+from hashlib import sha256
 from zoneinfo import ZoneInfo
 import f04_upgrade_data
 
@@ -189,13 +190,12 @@ def installed_build(package_id=PACKAGE):
     return {'version_code': int(version[1]), 'version_name': name[1].strip(), 'first_install_time': first_install[1].strip()}
 
 
-def settings_sha256(generation):
+def settings_sha256(generation, *, rooted=False):
     assert re.fullmatch(r'[0-9a-f-]{36}', generation), generation
     path = f'files/datastore/settings-{generation}.preferences_pb'
-    output = shell('run-as', PACKAGE, 'sha256sum', path)
-    digest, _, _ = output.partition(' ')
-    assert re.fullmatch(r'[0-9a-f]{64}', digest), output
-    return digest
+    settings = f04_upgrade_data.open_app_file(path, rooted)
+    assert settings, 'Missing persisted preferences'
+    return sha256(settings).hexdigest()
 
 
 def find_ui_control(root, label, attribute, clickable):
@@ -273,7 +273,7 @@ def choose_upgrade_reminder_time():
     return until('A non-default reminder time is persisted', probe, lambda state: state['time'] != '09:00')
 
 
-def package_upgrade(previous, candidate, tools, coexistence_apk):
+def package_upgrade(previous, candidate, tools, coexistence_apk, *, owner=False):
     assert apk_version(previous, tools) == UPGRADE_FROM
     assert apk_version(candidate, tools) == UPGRADE_TO
     previous_cert = certificate_sha256(previous, tools)
@@ -314,6 +314,12 @@ def package_upgrade(previous, candidate, tools, coexistence_apk):
     assert after_install and (after_install['version_code'], after_install['version_name']) == UPGRADE_TO, after_install
     assert after_install['first_install_time'] == before_install['first_install_time'], (before_install, after_install)
     assert installed_build(NAMESPACE) == main_app, 'Primary package changed while upgrading the isolated app'
+    if owner:
+        run_as = shell('run-as', PACKAGE, 'true', check=False, include_stderr=True)
+        assert 'not debuggable' in run_as, f'Owner APK permitted run-as or returned an unrelated error: {run_as}'
+        adb('root')
+        adb('wait-for-device')
+        assert shell('id', '-u') == '0', 'Google APIs emulator did not provide ADB root for read-only owner data checks'
     shell('pm', 'grant', PACKAGE, 'android.permission.POST_NOTIFICATIONS')
     start()
     xml = until('Saved subscription is shown by the upgraded app', ui_xml, lambda value: any(
@@ -321,28 +327,37 @@ def package_upgrade(previous, candidate, tools, coexistence_apk):
         for node in ET.fromstring(value).iter('node')))
     (REPORT / 'upgrade-subscription.xml').write_text(xml, encoding='utf-8')
     (REPORT / 'upgrade-subscription.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
-    after = probe()
-    assert after['fixture'] == before['fixture'], (before, after)
-    assert after['currentTarget'] == before['currentTarget'] and after['time'] == before['time'], (before, after)
     due = next(row for row in seeded['rows'] if row['target'] == before['fixture']['target'])
-    assert any(row['id'] == due['id'] for row in after['rows']), 'Persisted reminder ledger row disappeared during upgrade'
-    probe('kick')
-    reminder_after = until('Persisted reminder remains deliverable', probe, lambda value: any(
-        row['id'] == due['id'] and row['state'] == 'DELIVERED' for row in value['rows'])
-        and len(value['notifications']) == 1, timeout=45)
-    assert_fixture_delivery(reminder_after, seeded, 'DELIVERED')
-    assert reminder_after['notifications'][0]['tag'] == f"reminder:v1:{generation}:{before['fixture']['subscription']}"
-    assert settings_sha256(generation) == before_settings, 'Persisted reminder preferences changed during upgrade'
+    notification_tag = f"reminder:v1:{generation}:{before['fixture']['subscription']}"
+    if owner:
+        until('Owner APK displayed the persisted reminder', lambda: shell('cmd', 'notification', 'list'),
+              lambda state: notification_tag in state, timeout=45)
+        until('Owner APK acknowledged the original ledger row',
+              lambda: f04_upgrade_data.owner_delivery_state(generation, due['id']),
+              lambda state: state == ('DELIVERED',), timeout=45)
+    else:
+        after = probe()
+        assert after['fixture'] == before['fixture'], (before, after)
+        assert after['currentTarget'] == before['currentTarget'] and after['time'] == before['time'], (before, after)
+        assert any(row['id'] == due['id'] for row in after['rows']), 'Persisted reminder ledger row disappeared during upgrade'
+        probe('kick')
+        reminder_after = until('Persisted reminder remains deliverable', probe, lambda value: any(
+            row['id'] == due['id'] and row['state'] == 'DELIVERED' for row in value['rows'])
+            and len(value['notifications']) == 1, timeout=45)
+        assert_fixture_delivery(reminder_after, seeded, 'DELIVERED')
+        assert reminder_after['notifications'][0]['tag'] == notification_tag
+    assert settings_sha256(generation, rooted=owner) == before_settings, 'Persisted reminder preferences changed during upgrade'
     assert shell('logcat', '-b', 'events', '-d', '-s', 'am_anr').count(PACKAGE) == previous_anrs, 'Application ANR during upgrade'
-    after_data = f04_upgrade_data.snapshot(generation, f04_upgrade_data.TARGET_SCHEMA)
+    after_data = f04_upgrade_data.snapshot(generation, f04_upgrade_data.TARGET_SCHEMA, rooted=owner)
     assert after_data == before_data, 'Persisted subscriptions, appearance or asset changed during upgrade'
     (REPORT / 'upgrade-after.json').write_text(json.dumps({
         'installed': after_install, 'room_schema': f04_upgrade_data.TARGET_SCHEMA, 'room_data': after_data,
         'settings_sha256': before_settings, 'delivered_reminder_id': due['id'],
     }, indent=2), encoding='utf-8')
     return {'from': before_install, 'to': after_install, 'certificate_sha256': candidate_cert,
-            'fixture': after['fixture'], 'settings_sha256': before_settings, 'subscription_visible': True,
-            'reminder_time': after['time'], 'reminder_days': reminder_days, 'coexisting_primary_app': main_app,
+            'fixture': before['fixture'], 'settings_sha256': before_settings, 'subscription_visible': True,
+            'reminder_time': before['time'], 'reminder_days': reminder_days, 'coexisting_primary_app': main_app,
+            'owner_apk_non_debuggable': owner,
             'migration': [f04_upgrade_data.BASE_SCHEMA, f04_upgrade_data.TARGET_SCHEMA],
             'preserved_subscription_ids': [row['id'] for row in after_data['subscriptions']],
             'preserved_image_sha256': after_data['assets'][0]['sha256'], 'delivered_reminder_id': due['id']}
@@ -625,12 +640,16 @@ def main():
     tools = Path(sdk) / 'build-tools/35.0.0'
     apk_version(apk, tools)
     upgraded = False
+    owner_upgrade = os.environ.get('F04_OWNER_UPGRADE') == 'true'
     previous = os.environ.get('F04_UPGRADE_BASELINE_APK')
     if previous:
         primary = os.environ['F04_MAIN_DEBUG_APK']
         assert primary, 'Missing primary Debug APK for coexistence'
-        record_scenario('package_upgrade', lambda: package_upgrade(Path(previous), apk, tools, Path(primary)))
+        record_scenario('package_upgrade', lambda: package_upgrade(Path(previous), apk, tools, Path(primary), owner=owner_upgrade))
         upgraded = RESULTS[-1]['status'] == 'PASS'
+    if owner_upgrade:
+        assert upgraded, 'Owner APK upgrade did not pass; inspect results.json'
+        return
     if not upgraded:
         adb('install', '-r', '-t', str(apk))
     for name, test in [('cold_launcher', cold_launcher), ('finished_activity', activity_finished), ('process_and_cold_intent', process_restart),

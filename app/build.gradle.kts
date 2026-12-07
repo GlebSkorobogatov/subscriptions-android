@@ -32,6 +32,14 @@ android {
             manifestPlaceholders["debugAppLabel"] = "@string/app_name"
         }
     }
+    if (isolatedDeviceTest) {
+        buildTypes.create("f04Owner") {
+            initWith(buildTypes.getByName("release"))
+            applicationIdSuffix = ".f04test"
+            isDebuggable = false
+            matchingFallbacks += "release"
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -55,7 +63,8 @@ android {
 
 androidComponents {
     if (isolatedDeviceTest) {
-        onVariants(selector().withBuildType("debug")) { variant ->
+        onVariants(selector().all()) { variant ->
+            if (variant.buildType != "debug" && variant.buildType != "f04Owner") return@onVariants
             variant.outputs.forEach { output ->
                 output.versionName.set("0.5-f04-test")
                 output.versionCode.set(5)

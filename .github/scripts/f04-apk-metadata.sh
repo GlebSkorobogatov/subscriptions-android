@@ -14,7 +14,12 @@ package_line=$(sed -n '/^package: /p' <<< "$package_metadata")
 
 case "$signing" in
   temporary) purpose='Temporary CI debug certificate. Disposable acceptance only. Do not enter real data.' ;;
-  permanent) purpose='Owner-managed permanent F-04 test key. Manual acceptance is required before real data.' ;;
+  permanent)
+    manifest=$("$build_tools/aapt" dump xmltree "$apk" AndroidManifest.xml)
+    [[ "$package_metadata" != *$'\napplication-debuggable'* ]]
+    [[ "$manifest" != *ReminderSystemProbeReceiver* && "$manifest" != *IsolatedMainActivity* ]]
+    purpose='Owner-managed permanent F-04 test key. Non-debuggable. Manual acceptance is required before real data.'
+    ;;
   *) exit 2 ;;
 esac
 

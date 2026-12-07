@@ -40,17 +40,32 @@ def put(path, data):
     app_shell('sh', '-c', f'cat > {shlex.quote(path)}', data=data)
 
 
+def open_app_file(path, rooted):
+    if rooted:
+        return shell('cat', f'/data/user/0/{PACKAGE}/{path}')
+    return app_shell('cat', path)
+
+
 @contextmanager
-def stopped_database(generation):
+def copy_database(generation, *, stop=True, rooted=False):
     assert str(UUID(generation)) == generation
     assert shell('getprop', 'ro.kernel.qemu').strip() == b'1'
-    shell('am', 'force-stop', PACKAGE)
+    if rooted:
+        assert shell('id', '-u').strip() == b'0', 'Owner upgrade proof requires ADB root on the isolated emulator'
+    if stop:
+        shell('am', 'force-stop', PACKAGE)
     relative = f'databases/subscriptions-{generation}.db'
     with TemporaryDirectory(prefix='f04-room-') as scratch:
         local = Path(scratch) / 'subscriptions.db'
-        local.write_bytes(app_shell('cat', relative))
-        if exists(relative + '-wal'):
-            Path(str(local) + '-wal').write_bytes(app_shell('cat', relative + '-wal'))
+        local.write_bytes(open_app_file(relative, rooted))
+        wal = relative + '-wal'
+        if rooted:
+            path = shlex.quote(f'/data/user/0/{PACKAGE}/{wal}')
+            data = shell('sh', '-c', f'if test -f {path}; then cat {path}; fi')
+        else:
+            data = app_shell('cat', wal) if exists(wal) else b''
+        if data:
+            Path(str(local) + '-wal').write_bytes(data)
         yield relative, local
 
 
@@ -74,7 +89,7 @@ def seed(generation, active_id, today):
     asset_id = str(uuid4())
     image = fixture_png()
     relative_image = f'assets/{generation}/images/{asset_id}.png'
-    with stopped_database(generation) as (relative, local):
+    with copy_database(generation) as (relative, local):
         with closing(sqlite3.connect(local)) as db:
             assert db.execute('PRAGMA user_version').fetchone() == (BASE_SCHEMA,)
             assert db.execute('SELECT id, state FROM subscriptions').fetchall() == [(active_id, 'ACTIVE')]
@@ -105,8 +120,8 @@ def seed(generation, active_id, today):
         app_shell('rm', '-f', relative + '-wal', relative + '-shm')
 
 
-def snapshot(generation, expected_schema):
-    with stopped_database(generation) as (_, local):
+def snapshot(generation, expected_schema, *, rooted=False):
+    with copy_database(generation, rooted=rooted) as (_, local):
         with closing(sqlite3.connect(local)) as db:
             assert db.execute('PRAGMA user_version').fetchone() == (expected_schema,)
             assert db.execute('PRAGMA quick_check').fetchall() == [('ok',)]
@@ -119,7 +134,14 @@ def snapshot(generation, expected_schema):
                 assert db.execute('SELECT COUNT(*) FROM subscriptions WHERE manualPaymentDate IS NOT NULL').fetchone()[0] == 0
             assets = [dict(row) for row in db.execute('SELECT * FROM assets ORDER BY id')]
             assert len(assets) == 1 and assets[0]['id'] in [s['logoAssetId'] for s in subscriptions]
-            image = app_shell('cat', 'files/' + assets[0]['relativePath'])
+            assert assets[0]['relativePath'] == f"assets/{generation}/images/{UUID(assets[0]['id'])}.png"
+            image = open_app_file('files/' + assets[0]['relativePath'], rooted)
             assert image == fixture_png()
             assert len(image) == assets[0]['sizeBytes'] and sha256(image).hexdigest() == assets[0]['sha256']
             return {'subscriptions': subscriptions, 'assets': assets}
+
+
+def owner_delivery_state(generation, reminder_id):
+    with copy_database(generation, stop=False, rooted=True) as (_, local):
+        with closing(sqlite3.connect(local)) as db:
+            return db.execute('SELECT state FROM notification_delivery_ledger WHERE id=?', (reminder_id,)).fetchone()
