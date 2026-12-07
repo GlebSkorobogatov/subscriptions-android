@@ -377,9 +377,9 @@ def package_upgrade(previous, candidate, tools, coexistence_apk, *, seed_apk=Non
               lambda state: state == ('DELIVERED',), timeout=45)
         # A force-stop for the database snapshot clears live notifications. Open the real
         # notification while it is still published, after killing the now-background process.
-        shell('input', 'keyevent', 'KEYCODE_HOME')
-        kill_cached()
-        open_notification_details()
+        kill_owner_background_process()
+        assert notification_tag in shell('cmd', 'notification', 'list')
+        open_notification_details(require_cold=True)
         cold_notification = True
     else:
         after = probe()
@@ -461,6 +461,27 @@ def kill_cached():
     return old
 
 
+def kill_owner_background_process():
+    assert shell('getprop', 'ro.kernel.qemu') == '1'
+    assert PACKAGE == 'com.glebskorobogatov.subscriptiontracker.f04test'
+    assert shell('id', '-u') == '0'
+    shell('input', 'keyevent', 'KEYCODE_HOME')
+
+    def app_in_foreground():
+        activities = shell('dumpsys', 'activity', 'activities')
+        return any(PACKAGE in line and ('topResumedActivity' in line or 'mResumedActivity' in line)
+                   for line in activities.splitlines())
+
+    until('Android moved the owner app to the background', app_in_foreground, lambda current: not current)
+    pid = shell('pidof', PACKAGE)
+    assert re.fullmatch(r'[1-9]\d*', pid), f'Expected one owner process, got {pid!r}'
+    assert shell('cat', f'/proc/{pid}/cmdline').rstrip('\x00') == PACKAGE
+    # LAST_ACTIVITY is background, but Android may retain it through am kill.
+    shell('kill', '-KILL', pid)
+    until('Owner process terminated', lambda: shell('pidof', PACKAGE, check=False), lambda current: not current)
+    assert 'stopped=true' not in shell('dumpsys', 'package', PACKAGE)
+
+
 def cold_launcher():
     # The launcher path owns the process in both palettes after the install or upgrade.
     initial = shell('cmd', 'uimode', 'night').split(':', 1)[-1].strip()
@@ -507,12 +528,14 @@ def process_restart():
     return {'old_pid': old, 'new_pid': after['pid'], 'cold_pending_intent': 'PASS'}
 
 
-def open_notification_details():
+def open_notification_details(*, require_cold=False):
     shell('cmd', 'statusbar', 'expand-notifications')
     xml = until('Native notification visible in SystemUI', ui_xml, lambda x: 'F04 Test Service' in x)
     (REPORT / 'cold-notification.xml').write_text(xml, encoding='utf-8')
     node = next(n for n in ET.fromstring(xml).iter('node') if 'F04 Test Service' in n.get('text', ''))
     x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.attrib['bounds']))
+    if require_cold:
+        assert not shell('pidof', PACKAGE, check=False), 'Owner process restarted before tapping the notification'
     shell('input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
     xml = until('Cold PendingIntent opens details', ui_xml,
                 lambda x: all(any(n.get('package') == PACKAGE and n.get('text') == text

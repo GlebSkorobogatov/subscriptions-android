@@ -11,6 +11,7 @@ on:
       - '.github/scripts/reminders-system-regression.py'
       - '.github/scripts/f04_upgrade_data.py'
       - '.github/scripts/f04_apk_inventory.py'
+      - '.github/scripts/f04-owner-ui.py'
       - '.github/scripts/f04-apk-metadata.sh'
       - '.github/scripts/sign-f04-apks.sh'
       - '.github/scripts/redesign-api31-navigation.sh'
@@ -654,7 +655,9 @@ jobs:
           emulator-boot-timeout: 360
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: python3 .github/scripts/reminders-system-regression.py
+          script: >-
+            python3 .github/scripts/reminders-system-regression.py &&
+            python3 .github/scripts/f04-owner-ui.py
       - name: Collect verified temporarily signed APK and metadata
         run: |
           output="$RUNNER_TEMP/f04-optimized-tested"
