@@ -3,8 +3,15 @@ package com.glebskorobogatov.subscriptiontracker.ui.design
 import android.os.Build
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,11 +25,14 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +51,11 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -60,9 +75,13 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.glebskorobogatov.subscriptiontracker.R
 import kotlin.math.abs
+import kotlin.math.sign
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -114,6 +133,7 @@ internal fun TrackerWheel(
     stepTarget: (Int) -> Int? = { it.takeIf { index -> index in 0 until itemCount } },
     centerRestoredOffset: Boolean = true,
     labelTransition: () -> WheelLabelTransition? = { null },
+    bounded: Boolean = false,
 ) {
     val colors = TrackerDesign.colors
     val increase = stringResource(R.string.settings_time_increase)
@@ -138,12 +158,23 @@ internal fun TrackerWheel(
     val contentPadding = with(LocalDensity.current) {
         ((viewportHeight.roundToPx() - rowHeight.roundToPx()) / 2).coerceAtLeast(0).toDp()
     }
-    val fling = rememberSnapFlingBehavior(state, SnapPosition.Center)
+    val snap = rememberSnapFlingBehavior(state, SnapPosition.Center)
+    val boundary = if (bounded) {
+        val limit = with(LocalDensity.current) { if (animateNumbers) 12.dp.toPx() else 0f }
+        remember(state, limit) { WheelBoundary(limit, scope) }
+    } else null
+    val boundaryModifier = if (boundary == null) Modifier else {
+        Modifier.nestedScroll(boundary).keepWheelGesture(rememberUpdatedState(boundary))
+    }
+    val fling = if (bounded) remember(state, snap) { snap.withinWheelBounds(state) } else snap
     LazyColumn(
         modifier = Modifier.width(width).height(viewportHeight)
             .clip(wheelShape)
             .background(colors.surfaceSubtle)
-            .drawWheel(state, valueAt, rowHeight, textMeasurer, style, animateNumbers, colors, labelTransition)
+            .then(boundaryModifier)
+            .drawWheel(state, valueAt, rowHeight, textMeasurer, style, animateNumbers, colors, labelTransition) {
+                boundary?.displacement ?: 0f
+            }
             .testTag(tag)
             .clearAndSetSemantics {
                 contentDescription = label
@@ -175,12 +206,92 @@ internal fun TrackerWheel(
         state = state,
         contentPadding = PaddingValues(vertical = contentPadding),
         flingBehavior = fling,
-        userScrollEnabled = interactive,
+        // The list still owns touch on a fixed date column. Its selection actions remain disabled.
+        userScrollEnabled = interactive || bounded,
         overscrollEffect = null,
     ) {
         items(itemCount) { index ->
             Spacer(Modifier.fillMaxWidth().height(rowHeight).testTag("${tag}_item_${valueAt(index)}"))
         }
+    }
+}
+
+// Replacing a LazyListState on a range change cancels its drag detector. Keep ownership of
+// an already recognized vertical drag while the finger is still down so Compose cannot hand it upward.
+private fun Modifier.keepWheelGesture(boundary: State<WheelBoundary>) = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        val touchedBoundary = boundary.value
+        touchedBoundary.touchStarted()
+        try {
+            var owned = false
+            do {
+                val event = awaitPointerEvent()
+                owned = owned || event.changes.any { it.isConsumed && it.positionChangeIgnoreConsumed().y != 0f }
+                if (owned) event.changes.forEach { if (it.positionChangeIgnoreConsumed().y != 0f) it.consume() }
+            } while (event.changes.any { it.pressed })
+        } finally {
+            touchedBoundary.touchEnded()
+        }
+    }
+}
+
+private class WheelBoundary(private val limit: Float, private val scope: CoroutineScope) : NestedScrollConnection {
+    var displacement by mutableFloatStateOf(0f)
+        private set
+    private var touching = false
+    private var returning: Job? = null
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (!touching || source != NestedScrollSource.UserInput || available.y * displacement >= 0f) {
+            return Offset.Zero
+        }
+        // Unwind the small visual offset first. Any remaining reverse movement reaches the list.
+        val taken = minOf(abs(available.y), abs(displacement)) * available.y.sign
+        displacement += taken
+        return Offset(0f, taken)
+    }
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        if (touching && source == NestedScrollSource.UserInput && limit > 0f) {
+            val resistance = (1f - abs(displacement) / limit) * 0.3f
+            displacement = (displacement + available.y * resistance).coerceIn(-limit, limit)
+        }
+        // Both pointer drags and fling frames stop propagating vertically at this wheel.
+        return Offset(0f, available.y)
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity = Velocity(0f, available.y)
+
+    fun touchStarted() {
+        touching = true
+        returning?.cancel()
+    }
+
+    fun touchEnded() {
+        touching = false
+        if (displacement == 0f) return
+        returning = scope.launch {
+            animate(displacement, 0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { value, _ ->
+                displacement = value
+            }
+        }
+    }
+}
+
+// Foundation reports nested consumption to the fling. Preserve snap's normal early exit
+// at the list boundary even though the wheel has absorbed the unused vertical delta.
+private fun FlingBehavior.withinWheelBounds(state: LazyListState): FlingBehavior = object : FlingBehavior {
+    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+        val source = this
+        val bounded = object : ScrollScope {
+            override fun scrollBy(pixels: Float): Float = when {
+                pixels > 0f && !state.canScrollForward -> 0f
+                pixels < 0f && !state.canScrollBackward -> 0f
+                else -> source.scrollBy(pixels)
+            }
+        }
+        return with(this@withinWheelBounds) { bounded.performFling(initialVelocity) }
     }
 }
 
@@ -193,6 +304,7 @@ private fun Modifier.drawWheel(
     animateNumbers: Boolean,
     colors: TrackerColors,
     labelTransition: () -> WheelLabelTransition?,
+    boundaryOffset: () -> Float,
 ) = drawWithCache {
     val capsuleInset = 6.dp.toPx()
     val capsuleRadius = CornerRadius(17.dp.toPx())
@@ -206,8 +318,9 @@ private fun Modifier.drawWheel(
         val layout = state.layoutInfo
         val transition = labelTransition()
         val selected = if (animateNumbers && transition == null) null else state.centeredIndex()
+        val displacement = boundaryOffset()
         for (item in layout.visibleItemsInfo) {
-            val glyphCenter = Offset(center.x, layout.itemCenter(item.offset, item.size))
+            val glyphCenter = Offset(center.x, layout.itemCenter(item.offset, item.size) + displacement)
             val value = valueAt(item.index)
             if (transition != null && item.index == selected && transition.outgoing != value) {
                 clipPath(mask) {

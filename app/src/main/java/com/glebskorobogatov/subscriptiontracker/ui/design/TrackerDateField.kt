@@ -357,6 +357,7 @@ private fun DateWheelRow(tag: String, days: DateWheel, months: DateWheel, years:
             sizes.day, sizes.row, sizes.row * 3, measurer, numberStyle, days.movable, days.movable, animateNumbers, tick,
             stepTarget = days::stepTarget,
             labelTransition = { correction()?.label { it.dayOfMonth.toString() } },
+            bounded = !days.cyclic,
         )
         TrackerWheel(
             months.state, months.itemCount, { monthNames[months.valueAt(it) - 1] },
@@ -364,12 +365,14 @@ private fun DateWheelRow(tag: String, days: DateWheel, months: DateWheel, years:
             sizes.month, sizes.row, sizes.row * 3, measurer, monthStyle, months.movable, months.movable, animateNumbers, tick,
             stepTarget = months::stepTarget,
             labelTransition = { correction()?.label { monthNames[it.monthValue - 1] } },
+            bounded = !months.cyclic,
         )
         TrackerWheel(
             years.state, years.itemCount, { years.valueAt(it).toString() },
             stringResource(R.string.date_year), "${tag}_year",
             sizes.year, sizes.row, sizes.row * 3, measurer, numberStyle, years.movable, years.movable, animateNumbers, tick,
             labelTransition = { correction()?.label { it.year.toString() } },
+            bounded = true,
         )
     }
 }
