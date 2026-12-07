@@ -26,31 +26,41 @@ import com.glebskorobogatov.subscriptiontracker.ui.design.trackerMotionDuration
 
 internal val EditorPageMaxWidth = 640.dp
 
-/** Preserve the status insets when the title collapses while editing a field. */
+/** Keep Back available while the editor title collapses for the keyboard. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditorHeader(title: String, onBack: () -> Unit) {
     val imeVisible = WindowInsets.isImeVisible
     val duration = trackerMotionDuration(animatedMillis = 180)
-    Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+    Row(
+        Modifier.fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .wrapContentWidth().widthIn(max = EditorPageMaxWidth).fillMaxWidth()
+            .padding(horizontal = TrackerDimensions.screenPadding),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TrackerIconButton(
+            Icons.AutoMirrored.Filled.ArrowBack,
+            stringResource(R.string.navigate_back),
+            onBack,
+            Modifier.testTag("editor_back"),
+        )
         AnimatedVisibility(
             visible = !imeVisible,
+            modifier = Modifier.weight(1f),
             enter = expandVertically(tween(duration), expandFrom = Alignment.Top) + fadeIn(tween(duration)),
             exit = shrinkVertically(tween(duration), shrinkTowards = Alignment.Top) + fadeOut(tween(duration)),
         ) {
-            Row(Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = EditorPageMaxWidth).fillMaxWidth()
-                .padding(horizontal = TrackerDimensions.screenPadding, vertical = TrackerDimensions.itemSpacing),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!imeVisible) EditorBackControl(onBack) else Spacer(Modifier.size(TrackerDimensions.minimumTouchTarget))
-                Text(title, Modifier.weight(1f).semantics { heading() }.testTag("editor_title"),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)))
-            }
+            Text(
+                title,
+                Modifier.padding(vertical = TrackerDimensions.itemSpacing)
+                    .heightIn(min = TrackerDimensions.minimumTouchTarget).wrapContentHeight()
+                    .semantics { heading() }.testTag("editor_title"),
+                style = MaterialTheme.typography.titleLarge.copy(
+                    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+                ),
+            )
         }
     }
-}
-
-@Composable
-internal fun EditorBackControl(onBack: () -> Unit, modifier: Modifier = Modifier) {
-    TrackerIconButton(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.navigate_back), onBack, modifier)
 }

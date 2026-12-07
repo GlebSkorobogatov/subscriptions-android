@@ -241,7 +241,9 @@ class SubscriptionsUiTest {
         start(fontScale = 2f)
         compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText("Добавить подписку"))
         compose.onNodeWithText("Добавить подписку").assertIsDisplayed().performClick()
-        compose.onNodeWithContentDescription("Назад").assertIsDisplayed().performClick()
+        val back = compose.onNodeWithTag("editor_back")
+        compose.waitUntil(5_000) { back.isDisplayed() }
+        back.assertContentDescriptionEquals("Назад").performTouchInput { click() }
         compose.onNodeWithTag("tab_subscriptions").assertIsSelected()
     }
     @Test fun detailsRouteRestoresWithSameUuidAndData() {

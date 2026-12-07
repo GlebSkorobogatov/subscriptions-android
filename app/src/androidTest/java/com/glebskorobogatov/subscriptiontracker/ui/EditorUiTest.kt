@@ -65,8 +65,9 @@ class EditorUiTest {
     }
     @Test fun dirtyFormWarnsOnBackAndCanContinue() {
         open(); compose.onNodeWithTag("field_name").performTextInput("Черновик")
-        compose.onNodeWithContentDescription("Назад").performClick()
-        compose.onNodeWithText("Есть несохранённые изменения").assertIsDisplayed()
+        compose.onNodeWithTag("editor_back").assertIsDisplayed().performTouchInput { click() }
+        val title = compose.onNodeWithText("Есть несохранённые изменения")
+        compose.waitUntil(5_000) { title.isDisplayed() }
         compose.onNodeWithText("Введённые изменения ещё не сохранены").assertIsDisplayed()
         compose.onNodeWithText("Продолжить редактирование").assertIsDisplayed().performTouchInput { click() }
         compose.onNodeWithTag("field_name").assertTextContains("Черновик")
@@ -88,8 +89,10 @@ class EditorUiTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("field_name").performTextReplacement("Несохранённое название")
         compose.onNodeWithTag("field_label").performTextReplacement("Несохранённая подпись")
-        compose.onNodeWithContentDescription("Назад").performScrollToIfScrollable().assertIsDisplayed().performClick()
-        compose.onNodeWithText("Выйти без сохранения").assertIsDisplayed().performTouchInput { click() }
+        compose.onNodeWithTag("editor_back").assertIsDisplayed().performTouchInput { click() }
+        val discard = compose.onNodeWithText("Выйти без сохранения")
+        compose.waitUntil(5_000) { discard.isDisplayed() }
+        discard.performTouchInput { click() }
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("Сохранённая подписка").assertIsDisplayed()
         compose.onNodeWithText("Семейный аккаунт").assertIsDisplayed()

@@ -265,20 +265,13 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
                                 date("start", R.string.editor_start)
                             }
                         }
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (imeVisible) EditorBackControl(onExit, Modifier.testTag("editor_ime_back"))
-                            TrackerPrimaryButton(
-                                stringResource(if (state.saving) R.string.editor_saving else R.string.editor_save),
-                                onClick = { saveAttempts++; onSave() },
-                                modifier = Modifier.weight(1f).testTag("editor_save"),
-                                enabled = !blocked && movingDates.values.none { it },
-                                loading = state.saving,
-                            )
-                        }
+                        TrackerPrimaryButton(
+                            stringResource(if (state.saving) R.string.editor_saving else R.string.editor_save),
+                            onClick = { saveAttempts++; onSave() },
+                            modifier = Modifier.fillMaxWidth().testTag("editor_save"),
+                            enabled = !blocked && movingDates.values.none { it },
+                            loading = state.saving,
+                        )
                     }
                 }
             }

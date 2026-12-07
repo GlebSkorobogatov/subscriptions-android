@@ -340,15 +340,18 @@ class R5aEditorUiTest {
     @Test fun saveFollowsContentWithImeFontAndLandscape() {
         open()
         val save = compose.onNodeWithTag("editor_save")
-        compose.onNodeWithTag("editor_title").assertIsDisplayed()
+        val editorTitle = compose.onNodeWithTag("editor_title")
+        val editorBack = compose.onNodeWithTag("editor_back")
+        editorTitle.assertIsDisplayed()
+        editorBack.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         compose.onAllNodesWithTag("editor_save").assertCountEquals(1)
         save.assertIsNotDisplayed()
         shot("r3-editor-ime-off")
         compose.onNodeWithTag("field_name").performClick().performTextInput("Клавиатура")
         showIme()
-        compose.onNodeWithTag("editor_title").assertDoesNotExist()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("editor_title").fetchSemanticsNodes().isEmpty() }
         save.assertIsNotDisplayed()
-        compose.onNodeWithTag("editor_ime_back").assertIsNotDisplayed()
+        editorBack.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("field_name").assertIsDisplayed().assertIsFocused().assertTextContains("Клавиатура")
         editorAboveIme()
         shot("r3-editor-ime-on")
@@ -363,12 +366,11 @@ class R5aEditorUiTest {
         amount.assertIsFocused().performTextInput("350")
         amount.assertIsDisplayed().assertTextContains("350")
         save.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        compose.onNodeWithTag("editor_ime_back").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        editorBack.assertIsDisplayed()
         editorAboveIme()
         back()
-        compose.waitUntil(5_000) { !imeVisible() }
-        compose.onNodeWithTag("editor_title").assertIsDisplayed()
-        compose.onNodeWithTag("editor_ime_back").assertDoesNotExist()
+        compose.waitUntil(5_000) { !imeVisible() && editorTitle.isDisplayed() }
+        editorBack.assertIsDisplayed()
         compose.onNodeWithTag("editor_extra").performScrollTo().performClick()
         val lastField = compose.onNodeWithTag("field_start")
         lastField.performScrollTo().assertIsDisplayed()
@@ -404,10 +406,12 @@ class R5aEditorUiTest {
             shot("r3-editor-font-2-save")
             orient(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
             try {
+                compose.waitUntil(5_000) { !imeVisible() && editorBack.isDisplayed() }
                 back()
                 val title = compose.onNodeWithText("Есть несохранённые изменения")
                 val proceed = compose.onNodeWithText("Продолжить редактирование")
                 val discard = compose.onNodeWithText("Выйти без сохранения")
+                compose.waitUntil(5_000) { title.isDisplayed() }
                 title.performScrollTo().assertIsDisplayed()
                 proceed.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
                 discard.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
