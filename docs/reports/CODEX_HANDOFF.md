@@ -1,5 +1,11 @@
 # Передача работы Codex
 
+## R3 · исходная контрольная точка
+
+Начальный HEAD `4a57f5c5d0eb91d8886c9962d4dbf33dc54f19e0`, рабочее дерево чистое, существующий PR №18 открыт как Draft. Предыдущий CI №47746513152 завершил четыре задания успешно. R3-регрессия ещё не запущена. Начальный checkout на ветке `work` оставлен без изменений, работа ведётся в отдельном рабочем дереве целевой ветки.
+
+Назначены направления A «Периодичность и календарь», B «Редактор», C «Отмена и жизненный цикл», D «Финансы», E «Сборка и подпись». Следующая контрольная точка — интеграция доменного контракта, интерфейса и тестов. Подтверждённая привязка ключа владельца в облачном окружении отсутствует. [Реестр R3](UI_REDESIGN_ROUND3_ACCEPTANCE_CHANGES.md) · [Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18) · [Предыдущий CI](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47746513152)
+
 ## Второй цикл приёмки. Этап 4
 
 Ветка `codex/ui-redesign-r01-r07`, Draft PR №18. Исходный опубликованный HEAD `9b36ac4625c97087a56c98ffd479ed073511d876`. Опубликованный коммит навигации `7042e023ef45342734e206afb7f0a965109e3a48`. SHA текущего коммита доступен в Draft PR и через `git rev-parse HEAD`. История D-01–D-25 ниже. [Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18) · [Реестр R2-01–R2-10](UI_REDESIGN_ROUND2_ACCEPTANCE_CHANGES.md)
