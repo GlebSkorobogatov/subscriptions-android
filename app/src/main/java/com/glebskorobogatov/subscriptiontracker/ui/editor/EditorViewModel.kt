@@ -23,7 +23,7 @@ data class EditorState(val fields: Map<String,String> = emptyMap(), val loading:
     val loadFailure: Boolean = false, val notFound: Boolean = false,
     val logoAssetId: UUID? = null, val pendingImageId: UUID? = null, val imageRemoved: Boolean = false,
     val importingImage: Boolean = false, val catalogLogoId: String? = null, val scheduleEditable: Boolean = true,
-    /** Null derives the capsule from unit/count. True keeps «Другая» even when the pair matches a preset. */
+    /** Keep legacy fields open while editing their parameters, including transient matches to presets. */
     val customFrequency: Boolean? = null, val today: LocalDate = LocalDate.now(),
     val dateAdjusted: Boolean = false)
 

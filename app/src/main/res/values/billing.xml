@@ -2,5 +2,5 @@
 <resources>
     <string name="billing_date_adjusted">Дата скорректирована по выбранному периоду.</string>
     <string name="billing_repair_date">Дата выходит за допустимые границы. Выберите новую дату, чтобы исправить расписание.</string>
-    <string name="billing_manual_explanation">В прогнозе и напоминаниях учитывается только указанный платёж. После этой даты укажите следующую вручную.</string>
+    <string name="billing_manual_explanation">Следующая дата платежа устанавливается вручную.</string>
 </resources>

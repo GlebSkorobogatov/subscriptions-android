@@ -20,7 +20,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.data.integration.*
+import com.glebskorobogatov.subscriptiontracker.data.mapping.toDomain
 import com.glebskorobogatov.subscriptiontracker.data.room.*
 import com.glebskorobogatov.subscriptiontracker.data.settings.*
 import com.glebskorobogatov.subscriptiontracker.domain.calendar.*
@@ -28,6 +30,7 @@ import com.glebskorobogatov.subscriptiontracker.domain.integration.CurrentDate
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.*
 import com.glebskorobogatov.subscriptiontracker.domain.lifecycle.*
 import com.glebskorobogatov.subscriptiontracker.domain.model.*
+import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme
 import com.glebskorobogatov.subscriptiontracker.ui.navigation.TrackerApp
 import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.*
@@ -171,8 +174,11 @@ class SubscriptionsUiTest {
         compose.onNodeWithTag("field_currency").assertDoesNotExist()
         compose.onNodeWithText("Периодичность оплаты").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("frequency_month").assertIsSelected()
-        for (tag in listOf("frequency_week", "frequency_quarter", "frequency_year", "frequency_custom", "frequency_manual"))
+        for (tag in listOf("frequency_week", "frequency_quarter", "frequency_year", "frequency_manual"))
             compose.onNodeWithTag(tag).assertHasClickAction()
+        compose.onAllNodes(hasAnyAncestor(hasTestTag("frequency_choices")) and
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)).assertCountEquals(5)
+        compose.onNodeWithText("Без фиксированного периода").assertDoesNotExist()
         compose.onNodeWithText("Автопродление").assertDoesNotExist()
         compose.onNodeWithText("Ручное продление").assertDoesNotExist()
         compose.onNodeWithText("Сохранить").performScrollToIfScrollable().assertIsDisplayed().assertHasClickAction()
@@ -328,6 +334,7 @@ class SubscriptionsUiTest {
         awaitContent(1)
         show(row.id)
         compose.onNodeWithTag("subscription_date_${row.id}", useUnmergedTree = true).assertTextEquals("Сегодня")
+        compose.onNodeWithText("Другая").assertExists()
         compose.onNodeWithTag("subscription_progress_${row.id}", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithTag("subscription_${row.id}").performClick()
         compose.onNodeWithTag("details_event_date").assertTextEquals("31.01.27")
@@ -340,5 +347,70 @@ class SubscriptionsUiTest {
         show(row.id)
         compose.onNodeWithTag("subscription_date_${row.id}", useUnmergedTree = true).assertTextEquals(updateDate)
         assertEquals(row, runBlocking { use.subscriptions.first().single() })
+    }
+
+    @Test fun savedLegacyIntervalStaysEditableAndIsConvertedOnlyAfterSave() {
+        val firstDue = day.plusDays(12)
+        val legacy = runBlocking {
+            use.createSubscription(
+                SubscriptionDraft(UUID.randomUUID(), "Учебный VPS", "Тестовый аккаунт", RubPrice(37500),
+                    ScheduleEdit(firstDue, Frequency(FrequencyUnit.DAY, 45))),
+                now,
+            )
+        }
+        start()
+        awaitContent(1)
+        show(legacy.id)
+        compose.onNodeWithTag("subscription_${legacy.id}").performClick()
+        val manual = compose.onNodeWithTag("frequency_manual")
+        val count = compose.onNodeWithTag("field_count")
+        val detailsDate = hasTestTag("details_event_date") and hasAnyAncestor(hasTestTag("details_${legacy.id}"))
+
+        fun awaitDetailsDate(date: LocalDate) {
+            val expectedDate = date.formatCalendarDate()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodes(detailsDate and hasText(expectedDate)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNode(detailsDate).assertTextEquals(expectedDate)
+        }
+
+        fun openEditor() {
+            compose.onNodeWithText("Редактировать").assertIsDisplayed().performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithTag("frequency_legacy_interval").fetchSemanticsNodes().isNotEmpty()
+            }
+            manual.assertIsNotSelected()
+            compose.onNodeWithTag("frequency_legacy_interval").performScrollTo().assertIsDisplayed()
+            count.performScrollTo().assertTextContains("45").assertIsEnabled()
+            compose.onNodeWithTag("frequency_unit_DAY").performScrollTo().assertIsSelected()
+        }
+
+        awaitDetailsDate(firstDue)
+        openEditor()
+        captureBillingEvidence("legacy-45-day-interval")
+        count.performScrollTo().performTextReplacement("46")
+        count.assertTextContains("46")
+        manual.performScrollTo().performClick().assertIsSelected()
+        count.assertDoesNotExist()
+        compose.onNodeWithTag("frequency_unit_DAY").assertDoesNotExist()
+        assertEquals(legacy, runBlocking { use.subscriptions.first().single() })
+        compose.onNodeWithContentDescription("Назад").performClick()
+        compose.onNodeWithText(context.getString(R.string.editor_discard)).performClick()
+        awaitDetailsDate(firstDue)
+        assertEquals(legacy, runBlocking { use.subscriptions.first().single() })
+
+        openEditor()
+        manual.performScrollTo().performClick().assertIsSelected()
+        val next = day.plusMonths(4)
+        compose.selectWheelDate("field_date", next)
+        compose.onNodeWithTag("editor_save").performScrollTo().performClick()
+        awaitDetailsDate(next)
+        val updated = runBlocking { use.subscriptions.first().single() }
+        assertEquals(legacy.id, updated.id)
+        assertEquals(legacy.accountLabel, updated.accountLabel)
+        assertEquals(legacy.priceMinor, updated.priceMinor)
+        assertEquals(ManualPaymentSchedule(next), updated.toDomain().schedule)
+        compose.onNodeWithTag("details_progress").assertDoesNotExist()
     }
 }

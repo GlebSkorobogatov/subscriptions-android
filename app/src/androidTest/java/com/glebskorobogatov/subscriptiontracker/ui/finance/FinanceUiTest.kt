@@ -17,6 +17,7 @@ import com.glebskorobogatov.subscriptiontracker.data.mapping.toEntity
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
 import com.glebskorobogatov.subscriptiontracker.domain.model.CurrencyCode
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.ManualPaymentSchedule
+import com.glebskorobogatov.subscriptiontracker.ui.captureBillingEvidence
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme
 import com.glebskorobogatov.subscriptiontracker.ui.preview.FinancePreviewData
 import java.time.Instant
@@ -136,6 +137,7 @@ class FinanceUiTest {
         val event = "finance_charge_${manual.id}_$today"
         screen.performScrollToNode(hasTestTag(event))
         compose.onNodeWithTag(event).assertIsDisplayed()
+        captureBillingEvidence("forecast-single-manual-payment")
         screen.performScrollToKey("monthly_chart")
         compose.seekForecastMonth(YearMonth.of(2027, 2)).performScrollTo().performClick()
         screen.performScrollToNode(hasTestTag("finance_month_empty"))

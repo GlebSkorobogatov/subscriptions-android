@@ -202,25 +202,14 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
                         Text(stringResource(R.string.editor_frequency), style = MaterialTheme.typography.labelLarge)
                         val preset = editorFrequencySelection(value("unit"), value("count"), state.customFrequency, manual)
                         val scheduleEnabled = enabled && state.scheduleEditable
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
-                            verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
-                            EditorPeriodPreset.entries.forEach { choice ->
-                                TrackerSelectedCapsule(stringResource(choice.label), preset == choice, {
-                                    when (choice) {
-                                        EditorPeriodPreset.MANUAL -> onChange("manual", "true")
-                                        EditorPeriodPreset.CUSTOM -> if (preset != EditorPeriodPreset.CUSTOM) {
-                                            onFrequencyMode(true)
-                                            onChangeFrequency(choice.unit, choice.count)
-                                        }
-                                        else -> {
-                                            onFrequencyMode(false)
-                                            onChangeFrequency(choice.unit, choice.count)
-                                        }
-                                    }
-                                }, Modifier.testTag(choice.tag), enabled = scheduleEnabled)
-                            }
+                        EditorFrequencyOptions(preset, scheduleEnabled) { choice ->
+                            onFrequencyMode(false)
+                            if (choice == EditorPeriodPreset.MANUAL) onChange("manual", "true")
+                            else onChangeFrequency(choice.unit, choice.count)
                         }
-                        if (preset == EditorPeriodPreset.CUSTOM) {
+                        if (preset == null) {
+                            Text(stringResource(R.string.editor_saved_interval), style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.testTag("frequency_legacy_interval"))
                             TrackerTextField(value("count"), {
                                 onFrequencyMode(true)
                                 onChange("count", it)

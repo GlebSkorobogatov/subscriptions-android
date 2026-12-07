@@ -37,15 +37,17 @@ class EditorFrequencyTest {
     @Before fun open() { Dispatchers.setMain(dispatcher) }
     @After fun close() { store.clear(); dispatcher.scheduler.advanceUntilIdle(); Dispatchers.resetMain() }
 
-    @Test fun fivePresetsAndSixMonthsStayCustom() {
-        assertEquals(EditorPeriodPreset.WEEK, editorPeriodPreset("WEEK", "1"))
-        assertEquals(EditorPeriodPreset.MONTH, editorPeriodPreset("MONTH", "1"))
-        assertEquals(EditorPeriodPreset.QUARTER, editorPeriodPreset("MONTH", "3"))
-        assertEquals(EditorPeriodPreset.YEAR, editorPeriodPreset("YEAR", "1"))
-        assertEquals(EditorPeriodPreset.CUSTOM, editorPeriodPreset("MONTH", "6"))
-        assertEquals(EditorPeriodPreset.CUSTOM, editorPeriodPreset("DAY", "14"))
-        assertEquals(EditorPeriodPreset.CUSTOM, editorPeriodPreset("YEAR", "2"))
-        assertEquals(EditorPeriodPreset.CUSTOM, editorPeriodPreset(null, null))
+    @Test fun fivePresetsKeepManualAndOlderIntervalsDistinct() {
+        assertEquals(5, EditorPeriodPreset.entries.size)
+        assertEquals(EditorPeriodPreset.WEEK, editorFrequencySelection("WEEK", "1", null))
+        assertEquals(EditorPeriodPreset.MONTH, editorFrequencySelection("MONTH", "1", null))
+        assertEquals(EditorPeriodPreset.QUARTER, editorFrequencySelection("MONTH", "3", null))
+        assertEquals(EditorPeriodPreset.YEAR, editorFrequencySelection("YEAR", "1", null))
+        assertEquals(EditorPeriodPreset.MANUAL, editorFrequencySelection("DAY", "45", true, manual = true))
+        assertNull(editorFrequencySelection("MONTH", "6", null))
+        assertNull(editorFrequencySelection("DAY", "14", null))
+        assertNull(editorFrequencySelection("YEAR", "2", null))
+        assertNull(editorFrequencySelection(null, null, null))
     }
 
     @Test fun hiddenAnchorOrStartErrorOpensExtraAndAmountErrorDoesNot() {
@@ -82,7 +84,7 @@ class EditorFrequencyTest {
     @Test fun customSixMonthsRoundTripKeepsTheOriginalSeries() = runTest(dispatcher) {
         val (vm, fields) = loaded()
         vm.changeFrequency("MONTH", "6")
-        assertEquals(EditorPeriodPreset.CUSTOM, editorPeriodPreset(vm.state.value.fields["unit"], vm.state.value.fields["count"]))
+        assertNull(editorFrequencySelection(vm.state.value.fields["unit"], vm.state.value.fields["count"], null))
         assertFalse("start" in vm.state.value.fields)
         vm.changeFrequency("MONTH", "1")
         assertEquals(fields["start"], vm.state.value.fields["start"])
@@ -170,16 +172,16 @@ class EditorFrequencyTest {
         assertEquals("Черновик", saved.get<HashMap<String, String>>("fields")?.get("name"))
     }
 
-    @Test fun customModeKeepsEveryPresetPairUntilTheCapsuleIsChosen() {
-        assertEquals(EditorPeriodPreset.CUSTOM, editorFrequencySelection("MONTH", "1", true))
-        assertEquals(EditorPeriodPreset.CUSTOM, editorFrequencySelection("WEEK", "1", true))
-        assertEquals(EditorPeriodPreset.CUSTOM, editorFrequencySelection("MONTH", "3", true))
-        assertEquals(EditorPeriodPreset.CUSTOM, editorFrequencySelection("YEAR", "1", true))
+    @Test fun legacyFieldsStayVisibleWhenAnEditedPairMatchesAPreset() {
+        assertNull(editorFrequencySelection("MONTH", "1", true))
+        assertNull(editorFrequencySelection("WEEK", "1", true))
+        assertNull(editorFrequencySelection("MONTH", "3", true))
+        assertNull(editorFrequencySelection("YEAR", "1", true))
         assertEquals(EditorPeriodPreset.MONTH, editorFrequencySelection("MONTH", "1", false))
         assertEquals(EditorPeriodPreset.WEEK, editorFrequencySelection("WEEK", "1", null))
         assertEquals(EditorPeriodPreset.QUARTER, editorFrequencySelection("MONTH", "3", null))
         assertEquals(EditorPeriodPreset.YEAR, editorFrequencySelection("YEAR", "1", false))
-        assertEquals(EditorPeriodPreset.CUSTOM, editorFrequencySelection("MONTH", "6", null))
+        assertNull(editorFrequencySelection("MONTH", "6", null))
     }
 
     @Test fun sequentialCustomEditsKeepTheModeAndCorrectAnOutOfRangeDate() = runTest(dispatcher) {
@@ -227,7 +229,7 @@ class EditorFrequencyTest {
         assertEquals(true, restored.state.value.customFrequency)
         assertEquals("YEAR", restored.state.value.fields["unit"])
         assertEquals("1", restored.state.value.fields["count"])
-        assertEquals(EditorPeriodPreset.CUSTOM, editorFrequencySelection(
+        assertNull(editorFrequencySelection(
             restored.state.value.fields["unit"], restored.state.value.fields["count"], restored.state.value.customFrequency))
     }
 

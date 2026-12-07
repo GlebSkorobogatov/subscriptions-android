@@ -127,7 +127,7 @@ class DetailsViewModel(private val saved: SavedStateHandle, private val owner: S
         saved.remove<Boolean>("frequencyCustom")
         mutable.value = state.value.copy(action = action,fields = fields,error = null,conflicted = false,customFrequency = null)
     }
-    /** Presentation only. Custom editing stays on «Другая» until a preset capsule is chosen. */
+    /** Keep legacy fields open if their values temporarily match a preset while editing. */
     fun setFrequencyMode(custom: Boolean) {
         if (state.value.action != DetailsAction.Reactivate || state.value.frozen || state.value.phase == DetailsPhase.OperationInProgress) return
         if (saved.get<Boolean>("frequencyCustom") == custom && state.value.customFrequency == custom) return

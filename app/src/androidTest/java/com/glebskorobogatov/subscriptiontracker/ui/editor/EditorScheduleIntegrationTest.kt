@@ -10,6 +10,8 @@ import com.glebskorobogatov.subscriptiontracker.data.room.*
 import com.glebskorobogatov.subscriptiontracker.data.settings.*
 import com.glebskorobogatov.subscriptiontracker.domain.integration.CurrentDate
 import com.glebskorobogatov.subscriptiontracker.domain.model.*
+import com.glebskorobogatov.subscriptiontracker.domain.reminders.ReminderRules
+import com.glebskorobogatov.subscriptiontracker.domain.reminders.ReminderSubscription
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.*
 import com.glebskorobogatov.subscriptiontracker.fixtures.*
 import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.*
@@ -276,6 +278,59 @@ class EditorScheduleIntegrationTest {
         assertEquals(ManualPaymentSchedule(next), updated.toDomain().schedule)
         assertEquals(next, domain.period(updated.toDomain(), date.today.value).due)
         assertNull(domain.period(updated.toDomain(), next.plusDays(1)).due)
+    }
+
+    @Test fun legacyIntervalKeepsScheduleUntilConfirmedManualConversion() = runBlocking {
+        val original = fixture(FrequencyUnit.DAY, count = 45)
+        val baseline = requireNotNull(use.forecasts.first().forecast).charges.map { it.dueDate }
+        assertTrue(baseline.size > 1)
+        assertEquals(baseline.first().plusDays(45), baseline[1])
+        val offsets = setOf(3, 1)
+        val zone = ZoneOffset.UTC
+        val time = LocalTime.of(9, 0)
+        val rules = ReminderRules()
+        fun plan(row: SubscriptionEntity, due: LocalDate) = rules.plan(
+            listOf(ReminderSubscription(row.toDomain(), offsets)), time,
+            due.minusDays(3).atStartOfDay().toInstant(zone), zone,
+        )
+        val oldPlan = plan(original, baseline.first())
+        assertEquals(listOf(baseline.first(), baseline.first()), oldPlan.map { it.targetDate })
+
+        val legacyEditor = model(original)
+        change(legacyEditor, "name", "Обновлённое название")
+        val renamed = save(legacyEditor)
+        unchangedSeries(original, renamed)
+        assertEquals(baseline, requireNotNull(use.forecasts.first().forecast).charges.map { it.dueDate })
+        assertEquals(oldPlan, plan(renamed, baseline.first()))
+
+        val handle = SavedStateHandle()
+        val conversion = model(renamed, handle)
+        change(conversion, "manual", "true")
+        assertEquals(baseline.first().toString(), conversion.state.value.fields["date"])
+        val next = date.today.value.plusMonths(4)
+        change(conversion, "date", next.toString())
+        assertEquals(renamed, stored(original.id))
+        assertEquals(baseline, requireNotNull(use.forecasts.first().forecast).charges.map { it.dueDate })
+        assertEquals(1, reconciliations)
+
+        val snapshot = restored(handle)
+        clearModels()
+        val restored = model(renamed, snapshot)
+        assertTrue(restored.state.value.fields.manualPayment())
+        val manual = save(restored)
+        assertEquals(original.id, manual.id)
+        assertEquals(original.catalogLogoId, manual.catalogLogoId)
+        assertEquals(ManualPaymentSchedule(next), manual.toDomain().schedule)
+        val snapshotAfterSave = use.forecasts.first()
+        val forecast = requireNotNull(snapshotAfterSave.forecast)
+        assertEquals(listOf(next), forecast.charges.map { it.dueDate })
+        assertTrue(forecast.next30Days.charges.isEmpty())
+        assertTrue(requireNotNull(snapshotAfterSave.normalizedCosts).ranked.isEmpty())
+        assertTrue(plan(manual, baseline.first()).isEmpty())
+        assertEquals(listOf(next, next), plan(manual, next).map { it.targetDate })
+        assertEquals(offsets, plan(manual, next).map { it.offsetDays }.toSet())
+        assertTrue(plan(manual, next.plusDays(4)).isEmpty())
+        assertEquals(2, reconciliations)
     }
     @Test fun explicitMonthlyAndAnnualRefinementsRemainAvailable() = runBlocking {
         date.update(LocalDate.of(2027,2,15))

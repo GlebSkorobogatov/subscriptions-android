@@ -40,7 +40,7 @@ import com.glebskorobogatov.subscriptiontracker.data.room.SubscriptionEntity
 import com.glebskorobogatov.subscriptiontracker.domain.model.FrequencyUnit
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionState
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
-import com.glebskorobogatov.subscriptiontracker.ui.editor.EditorPeriodPreset
+import com.glebskorobogatov.subscriptiontracker.ui.editor.EditorFrequencyOptions
 import com.glebskorobogatov.subscriptiontracker.ui.editor.editorFrequencySelection
 import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.SubscriptionTransitionPart
 import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.subscriptionTransitionTarget
@@ -560,23 +560,13 @@ private fun ReactivateFields(state: DetailsUiState, locked: Boolean, onChange: (
         suffix = { Text(stringResource(R.string.editor_ruble_suffix)) })
     Text(stringResource(R.string.editor_frequency), style = MaterialTheme.typography.labelLarge)
     val preset = editorFrequencySelection(state.fields["unit"], state.fields["count"], state.customFrequency, state.manualReactivation)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
-        verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
-        EditorPeriodPreset.entries.forEach { choice ->
-            TrackerSelectedCapsule(stringResource(choice.label), preset == choice, {
-                if (choice == EditorPeriodPreset.CUSTOM) {
-                    if (preset != EditorPeriodPreset.CUSTOM) {
-                        onFrequencyMode(true)
-                        onFrequency(choice.unit, choice.count)
-                    }
-                } else {
-                    onFrequencyMode(false)
-                    onFrequency(choice.unit, choice.count)
-                }
-            }, Modifier.testTag(choice.tag), enabled = !locked)
-        }
+    EditorFrequencyOptions(preset, !locked) { choice ->
+        onFrequencyMode(false)
+        onFrequency(choice.unit, choice.count)
     }
-    if (preset == EditorPeriodPreset.CUSTOM) {
+    if (preset == null) {
+        Text(stringResource(R.string.editor_saved_interval), style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.testTag("frequency_legacy_interval"))
         TrackerTextField(state.fields["count"].orEmpty(), {
             onFrequencyMode(true)
             onChange("count", it)
@@ -594,8 +584,9 @@ private fun ReactivateFields(state: DetailsUiState, locked: Boolean, onChange: (
         }
     }
     DateField("date", R.string.details_next_renewal, state, locked, onChange, onPick, onMotion)
+    Text(stringResource(if (state.manualReactivation) R.string.billing_manual_explanation else R.string.editor_series),
+        color = TrackerDesign.colors.textSecondary)
     if (state.manualReactivation) return
-    Text(stringResource(R.string.editor_series), color = TrackerDesign.colors.textSecondary)
     var expanded by rememberSaveable { mutableStateOf(false) }
     val anchorError = state.error == R.string.details_anchor_invalid
     val showAnchor = expanded || anchorError
