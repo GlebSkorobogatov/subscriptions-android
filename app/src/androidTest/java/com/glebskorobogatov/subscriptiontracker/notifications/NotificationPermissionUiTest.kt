@@ -8,7 +8,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -24,7 +24,7 @@ import java.time.LocalDate
 import org.junit.*
 import org.junit.Assert.*
 
-internal fun ComposeContentTestRule.dismissFirstSaveNotificationExplanationIfPermissionDenied(context: Context) {
+internal fun ComposeTestRule.dismissFirstSaveNotificationExplanationIfPermissionDenied(context: Context) {
     if (Build.VERSION.SDK_INT < 33 ||
         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     ) return
