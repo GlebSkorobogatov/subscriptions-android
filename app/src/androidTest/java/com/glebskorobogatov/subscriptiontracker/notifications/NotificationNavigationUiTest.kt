@@ -8,6 +8,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.*
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.glebskorobogatov.subscriptiontracker.app.DetailsOperationPause
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
 import com.glebskorobogatov.subscriptiontracker.data.room.*
@@ -138,12 +141,7 @@ class NotificationNavigationUiTest {
             scenario.followActivityIntent()
             compose.waitForIdle()
             compose.onNodeWithText("Продолжить редактирование").performClick()
-            compose.waitForIdle()
-            // Continuing the older dialog leaves the editor open. The newer request stays pending until the user leaves.
-            if (compose.onAllNodesWithText("Выйти без сохранения").fetchSemanticsNodes().isEmpty()) {
-                compose.onNodeWithContentDescription("Назад").performClick()
-            }
-            compose.onNodeWithText("Выйти без сохранения").performClick()
+            leaveDirtyEditor()
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("details_${other.id}").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("details_${sub.id}").assertDoesNotExist()
         }
@@ -171,11 +169,7 @@ class NotificationNavigationUiTest {
                 tag.startsWith("editor_exit_${bound}_live_") && !tag.endsWith("_live_$bound") && !tag.endsWith("_live_none")
             }
             compose.onNodeWithText("Продолжить редактирование").performClick()
-            compose.waitForIdle()
-            if (compose.onAllNodesWithText("Выйти без сохранения").fetchSemanticsNodes().isEmpty()) {
-                compose.onNodeWithContentDescription("Назад").performClick()
-            }
-            compose.onNodeWithText("Выйти без сохранения").performClick()
+            leaveDirtyEditor()
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("details_${other.id}").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("details_${sub.id}").assertDoesNotExist()
         }
@@ -196,8 +190,7 @@ class NotificationNavigationUiTest {
             recreateForegroundActivity()
             compose.waitUntil(5000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("field_name").assertTextContains("Несохранённый учебный черновик")
-            compose.onNodeWithContentDescription("Назад").performClick()
-            compose.onNodeWithText("Выйти без сохранения").performClick()
+            leaveDirtyEditor()
             home(); compose.onNodeWithTag("details_${sub.id}").assertDoesNotExist()
         }
     }
@@ -379,7 +372,7 @@ class NotificationNavigationUiTest {
         ActivityScenario.launch<IsolatedMainActivity>(intent().setAction(Intent.ACTION_MAIN).setData(null)).whileAlive { scenario ->
             openEditor()
             compose.onNodeWithTag("field_name").performTextInput("Черновик без уведомления")
-            compose.onNodeWithContentDescription("Назад").performClick()
+            clickEditorBack()
             compose.waitUntil(5_000) { exitRequestTags().singleOrNull()?.startsWith("editor_exit_unbound_") == true }
             recreateForegroundActivity()
             compose.waitUntil(5_000) { exitRequestTags().singleOrNull()?.startsWith("editor_exit_unbound_") == true }
@@ -421,7 +414,7 @@ class NotificationNavigationUiTest {
             home()
             openEditor()
             compose.onNodeWithTag("field_name").performTextInput("Следующий черновик")
-            compose.onNodeWithContentDescription("Назад").performClick()
+            clickEditorBack()
             compose.waitUntil(5_000) { exitRequestTags().singleOrNull()?.startsWith("editor_exit_unbound_") == true }
             assertFalse(exitTag().startsWith("editor_exit_${bound}_"))
             deliver(scenario)
@@ -440,11 +433,28 @@ class NotificationNavigationUiTest {
     private fun exitTag(): String = exitRequestTags().single()
 
     private fun leaveDirtyEditor() {
-        compose.waitForIdle()
-        if (compose.onAllNodesWithText("Выйти без сохранения").fetchSemanticsNodes().isEmpty()) {
-            compose.onNodeWithContentDescription("Назад").performClick()
+        val discard = compose.onNodeWithText("Выйти без сохранения")
+        // A newer NotificationRoute can already have opened its own prompt.
+        val back = compose.onNodeWithTag("editor_back")
+        compose.waitUntil(5_000) { discard.isDisplayed() || back.isDisplayed() && editorWindowHasFocus() }
+        if (!discard.isDisplayed()) clickEditorBack()
+        compose.waitUntil(5_000) { discard.isDisplayed() }
+        discard.performClick()
+    }
+
+    private fun clickEditorBack() {
+        val back = compose.onNodeWithTag("editor_back")
+        compose.waitUntil(5_000) { back.isDisplayed() && editorWindowHasFocus() }
+        back.performClick()
+    }
+
+    private fun editorWindowHasFocus(): Boolean {
+        var focused = false
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            focused = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<IsolatedMainActivity>().any { it.hasWindowFocus() }
         }
-        compose.onNodeWithText("Выйти без сохранения").performClick()
+        return focused
     }
 
     private fun openEditor() {
