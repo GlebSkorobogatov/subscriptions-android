@@ -138,6 +138,20 @@ class FinanceViewModelTest {
         assertEquals(12,vm.state.value.snapshot!!.forecast!!.months.size)
         assertTrue(vm.state.value.snapshot!!.forecast!!.months.values.all { it.totalMinor == 0L && it.charges.isEmpty() })
     }
+    @Test fun manualOnlyAccountKeepsFinanceContentWhenItsPaymentDatePasses() = runTest(dispatcher) {
+        val manual = sub(rub).copy(schedule = ManualPaymentSchedule(day))
+        val row = manual.toEntity(Instant.EPOCH)
+        val source = Source(MutableStateFlow(forecastSnapshot(listOf(row), day)))
+        val vm = model(source)
+        runCurrent()
+        assertEquals(FinancePhase.Content, vm.state.value.phase)
+        assertEquals(12_345L, vm.state.value.snapshot!!.forecast!!.next30Days.totalMinor)
+        assertTrue(vm.state.value.snapshot!!.normalizedCosts!!.ranked.isEmpty())
+        source.values.value = forecastSnapshot(listOf(row), day.plusDays(1))
+        runCurrent()
+        assertEquals(FinancePhase.Content, vm.state.value.phase)
+        assertTrue(vm.state.value.snapshot!!.forecast!!.charges.isEmpty())
+    }
     @Test fun retryRecalculatesAfterOverflowCauseIsCorrected() = runTest(dispatcher) {
         var row = sub(rub).copy(price = RubPrice(Long.MAX_VALUE))
         val vm = model(object: FinanceSource {

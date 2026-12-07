@@ -1,7 +1,9 @@
 package com.glebskorobogatov.subscriptiontracker.domain.forecast
 
+import com.glebskorobogatov.subscriptiontracker.domain.model.Frequency
 import com.glebskorobogatov.subscriptiontracker.domain.model.FrequencyUnit
 import com.glebskorobogatov.subscriptiontracker.domain.model.SubscriptionId
+import com.glebskorobogatov.subscriptiontracker.domain.subscription.RecurringSchedule
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionRecord
 import java.math.BigInteger
 
@@ -49,15 +51,16 @@ data class NormalizedAmounts internal constructor(
 data class NormalizedSubscriptionCost(val subscriptionId: SubscriptionId, val amounts: NormalizedAmounts)
 data class NormalizedCostResult(val total: NormalizedAmounts, val ranked: List<NormalizedSubscriptionCost>)
 
-/** Tariff estimates for a standard 365-day year. Schedule dates and the selected month are irrelevant. */
+/** Recurring tariff estimates for a standard 365-day year, independent of the forecast dates. */
 object NormalizedCostEngine {
     /** Throws ArithmeticException if any rounded row or total cannot be represented in Long kopecks. */
     fun calculate(subscriptions: List<SubscriptionRecord>): NormalizedCostResult {
         var total = ExactKopecks.ZERO
         val ranked = subscriptions.asSequence()
             .filter { it.participatesInCalculations }
-            .map { subscription ->
-                val annual = annualCost(subscription)
+            .mapNotNull { subscription ->
+                val schedule = subscription.schedule as? RecurringSchedule ?: return@mapNotNull null
+                val annual = annualCost(subscription.price.amountMinor, schedule.frequency)
                 total += annual
                 NormalizedSubscriptionCost(subscription.id, amounts(annual))
             }
@@ -67,9 +70,8 @@ object NormalizedCostEngine {
         return NormalizedCostResult(amounts(total), ranked)
     }
 
-    private fun annualCost(subscription: SubscriptionRecord): ExactKopecks {
-        val price = BigInteger.valueOf(subscription.price.amountMinor)
-        val frequency = subscription.schedule.frequency
+    private fun annualCost(amountMinor: Long, frequency: Frequency): ExactKopecks {
+        val price = BigInteger.valueOf(amountMinor)
         val count = BigInteger.valueOf(frequency.count.toLong())
         return when (frequency.unit) {
             FrequencyUnit.DAY -> ExactKopecks.of(price * BigInteger.valueOf(365), count)

@@ -20,7 +20,7 @@ import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
 
 @Composable
-internal fun FinanceSummary(nextThirtyDays: Long, annualEstimate: Long) {
+internal fun FinanceSummary(nextThirtyDays: Long, annualEstimate: Long?, hasManualPayments: Boolean) {
     var showCalculation by rememberSaveable { mutableStateOf(false) }
     val title = stringResource(R.string.finance_calculation_details)
     val expenses = stringResource(R.string.finance_expected_expenses)
@@ -31,6 +31,8 @@ internal fun FinanceSummary(nextThirtyDays: Long, annualEstimate: Long) {
     val density = LocalDensity.current
     val titleStyle = MaterialTheme.typography.titleSmall
     val annualMoneyStyle = MaterialTheme.typography.titleLarge
+    val noRegularPayments = stringResource(R.string.finance_no_recurring_payments)
+    val onlyRegularPayments = stringResource(R.string.finance_recurring_payments_only)
     val primaryMinWidth = with(density) {
         val label = expenses.split(' ').maxOf { textMeasurer.measure(it, style = titleStyle).size.width.toDp() }
         val value = textMeasurer.measure(formatTrackerRub(nextThirtyDays), style = TrackerMoneyStyle).size.width.toDp()
@@ -38,7 +40,11 @@ internal fun FinanceSummary(nextThirtyDays: Long, annualEstimate: Long) {
     }
     val secondaryMinWidth = with(density) {
         val label = annual.split(' ').maxOf { textMeasurer.measure(it, style = titleStyle).size.width.toDp() }
-        val value = textMeasurer.measure(formatTrackerRub(annualEstimate), style = annualMoneyStyle).size.width.toDp()
+        val value = if (annualEstimate == null) {
+            noRegularPayments.split(' ').maxOf { textMeasurer.measure(it, style = titleStyle).size.width.toDp() }
+        } else {
+            textMeasurer.measure(formatTrackerRub(annualEstimate), style = annualMoneyStyle).size.width.toDp()
+        }
         maxOf(label, value) + cardPadding * 2
     }
     TrackerBentoLayout(
@@ -93,11 +99,22 @@ internal fun FinanceSummary(nextThirtyDays: Long, annualEstimate: Long) {
                         style = titleStyle,
                         color = graphite.textSecondary,
                     )
-                    TrackerMoney(
-                        annualEstimate,
-                        Modifier.testTag("finance_total"),
-                        style = annualMoneyStyle,
-                    )
+                    if (annualEstimate == null) {
+                        Text(noRegularPayments, style = titleStyle, modifier = Modifier.testTag("finance_no_recurring"))
+                    } else {
+                        TrackerMoney(
+                            annualEstimate,
+                            Modifier.testTag("finance_total"),
+                            style = annualMoneyStyle,
+                        )
+                        if (hasManualPayments) {
+                            Text(
+                                onlyRegularPayments,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = graphite.textSecondary,
+                            )
+                        }
+                    }
                 }
             }
         },
@@ -115,6 +132,7 @@ internal fun FinanceSummary(nextThirtyDays: Long, annualEstimate: Long) {
                     if (scrollTitle) TrackerDialogHeading(title)
                     Text(stringResource(R.string.finance_calculation_window))
                     Text(stringResource(R.string.finance_calculation_year))
+                    if (hasManualPayments) Text(stringResource(R.string.finance_calculation_manual))
                 }
             },
             confirmButton = {

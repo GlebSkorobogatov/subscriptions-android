@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.data.room.SubscriptionEntity
+import com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionState
 import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
 import com.glebskorobogatov.subscriptiontracker.ui.settings.SettingsPhase
@@ -70,6 +71,9 @@ internal fun FinancePane(
     val forecast = snapshot?.forecast
     val normalized = snapshot?.normalizedCosts
     val rowsById = remember(snapshot?.rows) { snapshot?.rows.orEmpty().associateBy { it.id } }
+    val activeCount = remember(snapshot?.rows) {
+        snapshot?.rows.orEmpty().count { it.state == SubscriptionState.ACTIVE }
+    }
     val monthFormat = remember { DateTimeFormatter.ofPattern("LLLL yyyy", Locale.forLanguageTag("ru")) }
     val colors = TrackerDesign.graphite
     BoxWithConstraints(
@@ -104,7 +108,14 @@ internal fun FinancePane(
                         FinancePhase.Empty, FinancePhase.Content -> {
                             if (forecast != null && normalized != null) {
                                 item(key = "finance_summary") {
-                                    FinanceSummary(forecast.next30Days.totalMinor, normalized.total.annualMinor)
+                                    val hasManualPayments = activeCount > normalized.ranked.size
+                                    FinanceSummary(
+                                        forecast.next30Days.totalMinor,
+                                        annualEstimate = normalized.total.annualMinor.takeUnless {
+                                            hasManualPayments && normalized.ranked.isEmpty()
+                                        },
+                                        hasManualPayments = hasManualPayments,
+                                    )
                                 }
                             }
                             if (state.phase == FinancePhase.Empty) item(key = "active_empty") {

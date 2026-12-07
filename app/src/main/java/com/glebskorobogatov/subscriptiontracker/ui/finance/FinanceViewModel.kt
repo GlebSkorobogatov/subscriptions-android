@@ -2,6 +2,7 @@ package com.glebskorobogatov.subscriptiontracker.ui.finance
 
 import androidx.lifecycle.*
 import com.glebskorobogatov.subscriptiontracker.data.integration.SubscriptionUseCases
+import com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionState
 import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.*
 import java.time.YearMonth
 import kotlinx.coroutines.*
@@ -57,10 +58,9 @@ class FinanceViewModel(private val saved: SavedStateHandle,private val source: F
                         val selected = savedMonth("month")
                             ?.takeIf { java.time.temporal.ChronoUnit.MONTHS.between(first,it) in 0L..11L } ?: first
                         saved["month"] = selected.toString()
-                        val ranking = snapshot.normalizedCosts?.ranked
                         val phase = when {
-                            snapshot.forecast == null || ranking == null -> FinancePhase.Error
-                            ranking.isEmpty() -> FinancePhase.Empty
+                            snapshot.forecast == null || snapshot.normalizedCosts == null -> FinancePhase.Error
+                            snapshot.rows.none { it.state == SubscriptionState.ACTIVE } -> FinancePhase.Empty
                             else -> FinancePhase.Content
                         }
                         mutable.value = FinanceUiState(phase, snapshot, selected, savedMonth("month_window_start"))

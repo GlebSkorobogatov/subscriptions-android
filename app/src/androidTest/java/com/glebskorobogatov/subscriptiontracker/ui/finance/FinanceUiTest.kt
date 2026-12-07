@@ -12,10 +12,14 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.glebskorobogatov.subscriptiontracker.data.integration.forecastSnapshot
+import com.glebskorobogatov.subscriptiontracker.data.mapping.toEntity
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
 import com.glebskorobogatov.subscriptiontracker.domain.model.CurrencyCode
+import com.glebskorobogatov.subscriptiontracker.domain.subscription.ManualPaymentSchedule
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme
 import com.glebskorobogatov.subscriptiontracker.ui.preview.FinancePreviewData
+import java.time.Instant
 import java.time.YearMonth
 import org.junit.*
 import org.junit.Assert.*
@@ -109,5 +113,39 @@ class FinanceUiTest {
         compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag("finance_30_total"))
         compose.onNodeWithTag("finance_30_total").assertTextEquals("1 597 ₽")
         compose.onNodeWithTag("finance_total").assertTextEquals("6 587 ₽")
+    }
+
+    @Test fun manualPaymentAppearsInForecastAndDoesNotProduceAnAnnualEstimate() {
+        val today = FinancePreviewData.day
+        val manual = FinancePreviewData.rows.first().toDomain()
+            .copy(schedule = ManualPaymentSchedule(today)).toEntity(Instant.EPOCH)
+        val monthly = forecastSnapshot(listOf(manual), today)
+        var ui by mutableStateOf(FinanceUiState(FinancePhase.Content, monthly, YearMonth.from(today)))
+        compose.setContent {
+            TrackerTheme {
+                FinancePane(ui, onMonth = { ui = ui.copy(month = it) },
+                    onMove = { by, visible -> ui = ui.moveChartWindow(by, visible) })
+            }
+        }
+        val screen = compose.onNodeWithTag("finance_screen")
+        screen.performScrollToNode(hasTestTag("finance_no_recurring"))
+        compose.onNodeWithTag("finance_no_recurring").assertTextEquals("Нет регулярных платежей")
+        compose.onNodeWithTag("finance_total").assertDoesNotExist()
+        compose.onNodeWithTag("finance_empty").assertDoesNotExist()
+        compose.onNodeWithTag("finance_30_total").assertTextEquals("499 ₽")
+        val event = "finance_charge_${manual.id}_$today"
+        screen.performScrollToNode(hasTestTag(event))
+        compose.onNodeWithTag(event).assertIsDisplayed()
+        screen.performScrollToKey("monthly_chart")
+        compose.seekForecastMonth(YearMonth.of(2027, 2)).performScrollTo().performClick()
+        screen.performScrollToNode(hasTestTag("finance_month_empty"))
+        compose.onNodeWithTag("finance_month_empty").assertIsDisplayed()
+
+        val mixed = forecastSnapshot(listOf(manual, FinancePreviewData.rows.last()), today)
+        compose.runOnIdle { ui = ui.copy(snapshot = mixed) }
+        screen.performScrollToNode(hasTestTag("finance_total"))
+        compose.onNodeWithTag("finance_total").assertTextEquals("599 ₽")
+        compose.onNodeWithText("Только регулярные платежи").assertExists()
+        compose.onNodeWithTag("finance_30_total").assertTextEquals("1 098 ₽")
     }
 }
