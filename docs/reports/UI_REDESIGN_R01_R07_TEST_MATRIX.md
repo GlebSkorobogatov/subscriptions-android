@@ -1,5 +1,26 @@
 # Матрица тестирования R-01–R-07
 
+## Третий цикл приёмки R3
+
+Историческая контрольная точка остаётся в разделе R2. Ожидаемые сценарии R3 записаны в [TEST_PLAN](../../TEST_PLAN.md), фактические результаты — в [отчёте R3](UI_REDESIGN_ROUND3_FINAL_REPORT.md). Каждый прогон сверяется с его исходным SHA и XML. Расширенный API 31 входит в общий счёт с пересечением тестов.
+
+| Решение | Автоматическое покрытие |
+|---|---|
+| №80 | `PaymentDateRangeTest`, `SubscriptionDomainTest`, `EditorFrequencyTest`, `EditorDraftRegressionTest`, `EditorScheduleIntegrationTest`, `CalendarDateWheelUiTest`, `R5aGalleryUiTest`. Календарные границы, опора, черновик, быстрые жесты, выбор и отмена календаря. |
+| №80 · ручная дата | `ForecastEngineTest`, `NormalizedCostTest`, `FinanceIntegrationTest`, `ReminderRulesTest`, `SubscriptionsUiTest.manualPaymentTodayShowsNoProgressAndRequiresDateAfterPassing`. Единственное событие, отсутствие нормализации, прогресса и повтора, запрос уточнения после даты. |
+| №81 и №83 | `R5aEditorUiTest.saveFollowsContentWithImeFontAndLandscape`, `EditorUiTest.discardingEditPreservesSavedNameAndAccountLabel`, `R5aGalleryUiTest`, навигационные проверки уведомлений и `UxOverlapF5Test`. Настоящая IME, прокрутка, единственное сохранение, Back, фиксация и отказ. |
+| №84 | `MonthlyChartUiTest`, `FinanceStatisticsUiTest`, `LargeFontChartUiTest`, `FinanceNavigationTest`. Края, цели, шаг, быстрые нажатия, масштаб, сохранение выбора, системный шрифт и снимки. |
+| №85 и №86 | `SubscriptionDomainTest`, `DetailsViewModelTest`, `LifecycleRepositoryTest`, `SubscriptionUseCasesTest`, `R5bLifecycleUiTest`, `R5bFontScaleUiTest`, `ReminderSystemRegressionTest`. Подтверждение и отказ, переход даты, исключение из прогноза и напоминаний, архив, восстановление, оформление и ID. |
+| Схема и подпись | Room v5→v6, `f04_upgrade_data.py` и системный API 35. Две APK одного пакета, сертификат SHA-256, `install -r`, сохранение активной, отменённой и архивной записи, DataStore, изображения, ID и напоминания. Постоянный ключ проверяется отдельно. |
+
+Причины адаптации прежних проверок:
+
+- **№80.** Проверки общего компонента с историческим свободным диапазоном сохранены. Сценарии редактора используют ограниченное множество дат. У фикстур для редактирования короткого периода изменены дата действия или выбранный интервал, чтобы проверяемый список, восстановление опоры и пограничное значение оставались достижимыми. Прежняя дальняя дата задаётся старой сохранённой записью для проверки обратной совместимости.
+- **№81.** `pinnedSaveStaysAvailableWithImeScrollFontAndLandscape` заменён проверкой `saveFollowsContentWithImeFontAndLandscape`. Тесты редактора, повторных сохранений и переходов из уведомлений прокручивают форму к Save перед нажатием. Проверки черновиков, блокировки операции, записи и навигации сохранены.
+- **№83.** Галерея использует фактический диалог редактора, добавлены крупный шрифт и тёмная тема. Добавлена проверка сохранённых имени и подписи после отказа.
+- **№84.** `arrowsShareOneCenteredCapsuleAndClampSelectionAtEitherEdge` заменён `separateArrowsAlignWithChartEdgesAndClampSelectionAtEitherEdge`. Сохранены утверждения о границах и выбранном месяце, добавлены позиции двух центров и сенсорные области.
+- **№85–86.** Селекторы следуют новому пользовательскому тексту. Проверки ручных полей отмены заменены проверками вычисленной даты, возврата без подтверждения, изменения даты при открытой форме и идемпотентного перехода. Фикстуры отмены с будущим доступом используют дату не ранее завтра. Сценарий отмены в день платежа сверяет непосредственное попадание в архив.
+
 ## Второй цикл приёмки R2-01–R2-10
 
 Ревизия `1362fe92a0bb37b9c11fbe8b5d60ebd8e2f61efe`. Debug и AndroidTest APK собраны. Lint в CI дал 0 ошибок и 30 предупреждений. Устаревшие тесты переключателя 3 / 6 / 12 и текстового диалога отмены заменены проверками согласованного поведения с реальными касаниями. Историческая матрица ниже сохранена. [CI №47691064003](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47691064003) · [Отчёт второго цикла](UI_REDESIGN_ROUND2_FINAL_REPORT.md) · [Чек-лист](UI_REDESIGN_ROUND2_MANUAL_ACCEPTANCE.md)
