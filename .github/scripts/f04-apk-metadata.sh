@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+apk=$1
+signing=$2
+source_sha=$3
+build_tools="${ANDROID_HOME:?Android SDK is required}/build-tools/35.0.0"
+expected_package="package: name='com.glebskorobogatov.subscriptiontracker.f04test' versionCode='5' versionName='0.5-f04-test'"
+
+[[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+package_metadata=$("$build_tools/aapt" dump badging "$apk")
+package_line=$(sed -n '/^package: /p' <<< "$package_metadata")
+[[ "$package_line" == "$expected_package" || "$package_line" == "$expected_package "* ]]
+
+case "$signing" in
+  temporary) purpose='Temporary CI debug certificate. Disposable acceptance only. Do not enter real data.' ;;
+  permanent) purpose='Owner-managed permanent F-04 test key. Manual acceptance is required before real data.' ;;
+  *) exit 2 ;;
+esac
+
+output_dir=$(dirname -- "$apk")
+{
+  printf '%s\nSource revision: %s\nSigning: %s\n' "$package_line" "$source_sha" "$purpose"
+  "$build_tools/apksigner" verify --verbose --print-certs "$apk"
+} > "$output_dir/apk-metadata.txt"
+(cd "$output_dir" && sha256sum -- "$(basename -- "$apk")") > "$output_dir/SHA256SUMS"

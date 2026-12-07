@@ -9,6 +9,8 @@ on:
       - '.github/scripts/notification-api33-tests.sh'
       - '.github/scripts/g03-api33-dispatch.sh'
       - '.github/scripts/reminders-system-regression.py'
+      - '.github/scripts/f04_upgrade_data.py'
+      - '.github/scripts/f04-apk-metadata.sh'
       - '.github/scripts/redesign-api31-navigation.sh'
       - '.github/scripts/retry-gradle-resolution.sh'
       - 'app/**'
@@ -18,6 +20,8 @@ on:
       - '*.gradle.kts'
       - 'gradle.properties'
       - 'settings.gradle.kts'
+      - 'docs/reports/UI_REDESIGN_ROUND3_*.md'
+      - 'CODEX_HANDOFF.md'
 
 permissions:
   contents: read
@@ -64,6 +68,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ env.REDESIGN_CI == 'true' && github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Restore full API 31 Gradle dependencies
         id: full_gradle_cache
@@ -166,7 +171,7 @@ jobs:
             ~/.gradle/caches/modules-2/metadata-*
             ~/.gradle/wrapper
           key: ${{ steps.full_gradle_cache.outputs.cache-primary-key }}
-      - name: Build isolated redesign APK
+      - name: Build temporary isolated R3 APK
         id: build_isolated
         if: ${{ !cancelled() && env.REDESIGN_CI == 'true' && steps.build_debug.outcome == 'success' }}
         env:
@@ -174,19 +179,15 @@ jobs:
         run: |
           ./gradlew :app:assembleDebug -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
           mkdir -p app/build/manual-acceptance
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/manual-acceptance/subscriptions-r01-r07-f04test.apk
-          cd app/build/manual-acceptance
-          package_metadata=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging subscriptions-r01-r07-f04test.apk)
-          grep -m 1 "^package: name='com.glebskorobogatov.subscriptiontracker.f04test' " <<< "$package_metadata" > apk-metadata.txt
-          printf 'PR head SHA: %s\nBuild SHA: %s\n' "$PR_HEAD_SHA" "$(git rev-parse HEAD)" >> apk-metadata.txt
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs subscriptions-r01-r07-f04test.apk >> apk-metadata.txt
-          sha256sum subscriptions-r01-r07-f04test.apk > SHA256SUMS
-      - name: Preserve isolated redesign APK
+          test "$(git rev-parse HEAD)" = "$PR_HEAD_SHA"
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/manual-acceptance/subscriptions-r3-temporary-build-only.apk
+          bash .github/scripts/f04-apk-metadata.sh app/build/manual-acceptance/subscriptions-r3-temporary-build-only.apk temporary "$PR_HEAD_SHA"
+      - name: Preserve temporary APK for disposable checks
         id: preserve_isolated
         if: ${{ !cancelled() && steps.build_isolated.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: subscriptions-r01-r07-f04test
+          name: subscriptions-r3-temporary-build-only
           retention-days: 7
           if-no-files-found: error
           path: app/build/manual-acceptance/
@@ -244,6 +245,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ github.event.pull_request.number == 18 && github.head_ref == 'codex/ui-redesign-r01-r07' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
@@ -339,9 +341,11 @@ jobs:
     env:
       GRADLE_OPTS: -Dorg.gradle.daemon=false
       F04_UPGRADE_BASELINE_APK: ${{ github.event.pull_request.number == 18 && github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository && 'ci-f04-upgrade-baseline/app/build/outputs/apk/debug/app-debug.apk' || '' }}
+      F04_BASELINE_COMMIT: 4a57f5c5d0eb91d8886c9962d4dbf33dc54f19e0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ env.F04_UPGRADE_BASELINE_APK != '' && github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
@@ -388,10 +392,10 @@ jobs:
         if: env.F04_UPGRADE_BASELINE_APK != ''
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: 9b36ac4625c97087a56c98ffd479ed073511d876
+          ref: ${{ env.F04_BASELINE_COMMIT }}
           path: ci-f04-upgrade-baseline
           persist-credentials: false
-      - name: Rebuild 0.3 for upgrade with the runner's debug key
+      - name: Rebuild 0.4 for upgrade with the runner's debug key
         if: env.F04_UPGRADE_BASELINE_APK != ''
         working-directory: ci-f04-upgrade-baseline
         run: ./gradlew :app:assembleDebug -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
@@ -412,6 +416,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Android 15 external system regression
+        id: api35_system
         env:
           F04_MAIN_DEBUG_APK: ${{ env.F04_UPGRADE_BASELINE_APK != '' && format('{0}/subscriptions-primary-debug.apk', runner.temp) || '' }}
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2 (Node 24)
@@ -428,26 +433,22 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: python3 .github/scripts/reminders-system-regression.py
-      - name: Collect metadata for the exact API 35 APK
+      - name: Collect metadata for the API 35 tested temporary APK
         id: api35_apk_metadata
-        if: always() && env.F04_UPGRADE_BASELINE_APK != '' && steps.build_f04_candidate.outcome == 'success'
+        if: success() && env.F04_UPGRADE_BASELINE_APK != '' && steps.api35_system.outcome == 'success'
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           mkdir -p app/build/manual-acceptance-api35
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/manual-acceptance-api35/subscriptions-f04test-api35.apk
-          cd app/build/manual-acceptance-api35
-          package_metadata=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging subscriptions-f04test-api35.apk)
-          grep -m 1 "^package: name='com.glebskorobogatov.subscriptiontracker.f04test' " <<< "$package_metadata" > apk-metadata.txt
-          printf 'PR head SHA: %s\nBuild SHA: %s\n' "$PR_HEAD_SHA" "$(git rev-parse HEAD)" >> apk-metadata.txt
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs subscriptions-f04test-api35.apk >> apk-metadata.txt
-          printf 'Upgrade fixture: rebuilt 0.3 from %s with the runner debug key\n' "$(git -C "$GITHUB_WORKSPACE/ci-f04-upgrade-baseline" rev-parse HEAD)" >> apk-metadata.txt
-          sha256sum subscriptions-f04test-api35.apk > SHA256SUMS
-      - name: Preserve the API 35 APK
-        if: always() && steps.api35_apk_metadata.outcome == 'success'
+          test "$(git rev-parse HEAD)" = "$PR_HEAD_SHA"
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/manual-acceptance-api35/subscriptions-r3-temporary-api35.apk
+          bash .github/scripts/f04-apk-metadata.sh app/build/manual-acceptance-api35/subscriptions-r3-temporary-api35.apk temporary "$PR_HEAD_SHA"
+          printf 'Synthetic upgrade baseline: rebuilt 0.4 from %s with the runner debug key\n' "$F04_BASELINE_COMMIT" >> app/build/manual-acceptance-api35/apk-metadata.txt
+      - name: Preserve the API 35 tested temporary APK
+        if: success() && steps.api35_apk_metadata.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: subscriptions-f04test-api35-tested
+          name: subscriptions-r3-temporary-api35-tested
           retention-days: 7
           if-no-files-found: error
           path: app/build/manual-acceptance-api35/

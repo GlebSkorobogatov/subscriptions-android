@@ -12,12 +12,13 @@ import time
 import xml.etree.ElementTree as ET
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
+import f04_upgrade_data
 
 PACKAGE = 'com.glebskorobogatov.subscriptiontracker.f04test'
 NAMESPACE = 'com.glebskorobogatov.subscriptiontracker'
-UPGRADE_FROM = (3, '0.3-f04-test')
-UPGRADE_TO = (4, '0.4-f04-test')
-REPORT = Path('app/build/reports/reminders-system-api35')
+UPGRADE_FROM = (4, '0.4-f04-test')
+UPGRADE_TO = (5, '0.5-f04-test')
+REPORT = Path(os.environ.get('F04_SYSTEM_REPORT', 'app/build/reports/reminders-system-api35'))
 REPORT.mkdir(parents=True, exist_ok=True)
 RESULTS = []
 
@@ -256,7 +257,7 @@ def settings_time_card():
 
 
 def choose_upgrade_reminder_time():
-    # Configure the real 0.3 UI. The test baseline is rebuilt with the runner debug key.
+    # Configure the real 0.4 UI before replacing its APK.
     start()
     tap_ui_control('Настройки', 'content-desc')
     wait_for_ui_control('Оформление', 'text')
@@ -295,11 +296,14 @@ def package_upgrade(previous, candidate, tools, coexistence_apk):
     assert before['fixture'] == seeded['fixture'], (seeded, before)
     generation = before['fixture']['generation']
     before_settings = settings_sha256(generation)
+    f04_upgrade_data.seed(generation, before['fixture']['subscription'], date.fromisoformat(before['fixture']['target']))
+    before_data = f04_upgrade_data.snapshot(generation, f04_upgrade_data.BASE_SCHEMA)
     reminder_days = sorted({row['offset'] for row in seeded['rows']})
     assert reminder_days == [1], seeded
     (REPORT / 'upgrade-before.json').write_text(json.dumps({
         'installed': before_install, 'fixture': before['fixture'], 'settings_sha256': before_settings,
         'certificate_sha256': previous_cert, 'reminder_time': before['time'], 'reminder_days': reminder_days,
+        'room_schema': f04_upgrade_data.BASE_SCHEMA, 'room_data': before_data,
     }, indent=2), encoding='utf-8')
 
     # Finish the old task so the upgraded launcher opens the list with the saved fixture.
@@ -318,11 +322,26 @@ def package_upgrade(previous, candidate, tools, coexistence_apk):
     after = probe()
     assert after['fixture'] == before['fixture'], (before, after)
     assert after['currentTarget'] == before['currentTarget'] and after['time'] == before['time'], (before, after)
+    due = next(row for row in seeded['rows'] if row['target'] == before['fixture']['target'])
+    assert any(row['id'] == due['id'] for row in after['rows']), 'Persisted reminder ledger row disappeared during upgrade'
+    probe('kick')
+    reminder_after = until('Persisted reminder remains deliverable', probe, lambda value: any(
+        row['id'] == due['id'] and row['state'] == 'DELIVERED' for row in value['rows']), timeout=45)
+    assert_fixture_delivery(reminder_after, seeded, 'DELIVERED')
     assert settings_sha256(generation) == before_settings, 'Persisted reminder preferences changed during upgrade'
     assert shell('logcat', '-b', 'events', '-d', '-s', 'am_anr').count(PACKAGE) == previous_anrs, 'Application ANR during upgrade'
+    after_data = f04_upgrade_data.snapshot(generation, f04_upgrade_data.TARGET_SCHEMA)
+    assert after_data == before_data, 'Persisted subscriptions, appearance or asset changed during upgrade'
+    (REPORT / 'upgrade-after.json').write_text(json.dumps({
+        'installed': after_install, 'room_schema': f04_upgrade_data.TARGET_SCHEMA, 'room_data': after_data,
+        'settings_sha256': before_settings, 'delivered_reminder_id': due['id'],
+    }, indent=2), encoding='utf-8')
     return {'from': before_install, 'to': after_install, 'certificate_sha256': candidate_cert,
             'fixture': after['fixture'], 'settings_sha256': before_settings, 'subscription_visible': True,
-            'reminder_time': after['time'], 'reminder_days': reminder_days, 'coexisting_primary_app': main_app}
+            'reminder_time': after['time'], 'reminder_days': reminder_days, 'coexisting_primary_app': main_app,
+            'migration': [f04_upgrade_data.BASE_SCHEMA, f04_upgrade_data.TARGET_SCHEMA],
+            'preserved_subscription_ids': [row['id'] for row in after_data['subscriptions']],
+            'preserved_image_sha256': after_data['assets'][0]['sha256'], 'delivered_reminder_id': due['id']}
 
 
 def recover(before, kick=True):
@@ -596,7 +615,7 @@ def record_scenario(name, test):
 def main():
     assert shell('getprop', 'ro.kernel.qemu') == '1', 'Refusing to run on a physical device'
     assert PACKAGE == 'com.glebskorobogatov.subscriptiontracker.f04test'
-    apk = Path('app/build/outputs/apk/debug/app-debug.apk')
+    apk = Path(os.environ.get('F04_CANDIDATE_APK', 'app/build/outputs/apk/debug/app-debug.apk'))
     sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
     assert sdk, 'Missing Android SDK for APK identity check'
     tools = Path(sdk) / 'build-tools/35.0.0'
