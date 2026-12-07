@@ -74,6 +74,7 @@ class LargeFontChartUiTest {
                     }
                     compose.onNodeWithTag("finance_screen").performScrollToKey("monthly_chart")
                     compose.seekForecastMonth(YearMonth.of(2027, 1)).performScrollTo().performClick()
+                    assertEdgeControls()
                     captureChart(value, expected)
                     val exact = "finance_selected_total"
                     compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag(exact))
@@ -88,10 +89,20 @@ class LargeFontChartUiTest {
         } finally { orientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,Configuration.ORIENTATION_PORTRAIT) }
     }
 
+    private fun assertEdgeControls() {
+        val previous = compose.onNodeWithTag("finance_chart_previous").performScrollTo().assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).assertIsNotEnabled()
+        val next = compose.onNodeWithTag("finance_chart_next").assertIsDisplayed()
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).assertIsEnabled()
+        val chart = compose.onNodeWithTag("finance_month_chart").fetchSemanticsNode().boundsInRoot
+        assertEquals(chart.left, previous.fetchSemanticsNode().boundsInRoot.left, 1f)
+        assertEquals(chart.right, next.fetchSemanticsNode().boundsInRoot.right, 1f)
+    }
+
     private fun captureChart(theme: Theme, orientation: Int) {
         val output = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
         val direction = if (orientation == Configuration.ORIENTATION_LANDSCAPE) "landscape" else "portrait"
-        val file = File(output, "round2/finance-chart-font-200-$direction-${theme.name.lowercase()}.png")
+        val file = File(output, "round3/finance-chart-font-200-$direction-${theme.name.lowercase()}.png")
         file.parentFile?.mkdirs()
         val chart = compose.onNodeWithTag("finance_month_chart").performScrollTo().captureToImage().asAndroidBitmap()
         file.outputStream().use { chart.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }

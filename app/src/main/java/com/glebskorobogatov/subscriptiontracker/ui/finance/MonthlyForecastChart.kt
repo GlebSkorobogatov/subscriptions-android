@@ -142,11 +142,11 @@ internal fun MonthlyForecastChart(
 private fun ChartArrows(canMoveBack: Boolean, canMoveForward: Boolean, onMove: (Int) -> Unit) {
     val colors = TrackerDesign.colors
     Row(
-        Modifier.testTag("finance_chart_controls").clip(TrackerShapes.capsule).background(colors.surfaceSubtle),
+        Modifier.fillMaxWidth().testTag("finance_chart_controls"),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ChartArrow(previous = true, enabled = canMoveBack) { onMove(-1) }
-        Box(Modifier.width(1.dp).height(20.dp).background(colors.divider))
         ChartArrow(previous = false, enabled = canMoveForward) { onMove(1) }
     }
 }
@@ -158,6 +158,7 @@ private fun ChartArrow(previous: Boolean, enabled: Boolean, onClick: () -> Unit)
     Box(
         Modifier.size(minimumTouchTarget)
             .testTag(if (previous) "finance_chart_previous" else "finance_chart_next")
+            .clip(TrackerShapes.capsule).background(colors.surfaceSubtle)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = name },
         contentAlignment = Alignment.Center,

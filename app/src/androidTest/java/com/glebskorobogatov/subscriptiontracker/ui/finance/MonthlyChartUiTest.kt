@@ -181,7 +181,7 @@ class MonthlyChartUiTest {
         compose.seekForecastMonth(YearMonth.of(2027, 1)).assertContentDescriptionEquals("январь 2027. Ожидаемые платежи: 1 098 ₽")
     }
 
-    @Test fun arrowsShareOneCenteredCapsuleAndClampSelectionAtEitherEdge() {
+    @Test fun separateArrowsAlignWithChartEdgesAndClampSelectionAtEitherEdge() {
         var ui by mutableStateOf(FinancePreviewData.chartState())
         content({ ui }, { ui = it })
         chart()
@@ -192,8 +192,12 @@ class MonthlyChartUiTest {
         next.assertIsEnabled().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
         val controls = compose.onNodeWithTag("finance_chart_controls").performScrollTo().fetchSemanticsNode().boundsInRoot
         val plot = compose.onNodeWithTag("finance_month_chart").fetchSemanticsNode().boundsInRoot
-        assertEquals(plot.center.x, controls.center.x, 1f)
-        assertEquals(previous.fetchSemanticsNode().boundsInRoot.center.y, next.fetchSemanticsNode().boundsInRoot.center.y, 1f)
+        val back = previous.fetchSemanticsNode().boundsInRoot
+        val forward = next.fetchSemanticsNode().boundsInRoot
+        assertEquals(plot.left, back.left, 1f)
+        assertEquals(plot.right, forward.right, 1f)
+        assertEquals(back.center.y, forward.center.y, 1f)
+        assertTrue(back.right < plot.center.x && forward.left > plot.center.x)
         assertEquals(controls.bottom, plot.bottom, 1f)
         next.performTouchInput { click() }
         assertEquals(months.drop(1).take(6), compose.visibleForecastMonths())
@@ -259,7 +263,7 @@ class MonthlyChartUiTest {
     private fun captureChart(window: String) {
         val output = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
         val node = compose.onNodeWithTag("finance_month_chart").performScrollTo()
-        val target = File(output, "round2/finance-chart-$window.png")
+        val target = File(output, "round3/finance-chart-$window.png")
         target.parentFile?.mkdirs()
         target.outputStream().use { node.captureToImage().asAndroidBitmap().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     }
