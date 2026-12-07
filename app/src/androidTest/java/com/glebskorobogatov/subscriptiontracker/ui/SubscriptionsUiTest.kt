@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.*
@@ -158,11 +159,13 @@ class SubscriptionsUiTest {
             compose.onNodeWithTag("field_$field").performScrollTo().assertIsDisplayed().assertHasClickAction()
         }
         compose.onNodeWithTag("field_date").performScrollTo().assertIsDisplayed().assertTextEquals("31.01.27")
-        for (part in listOf("day", "month")) {
-            compose.onNodeWithTag("field_date_$part").performScrollTo().assertIsDisplayed()
-                .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
+        for ((part, value) in listOf("day" to "31", "year" to "2027")) {
+            compose.onNodeWithTag("field_date_$part").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.ScrollBy))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value))
         }
-        compose.onNodeWithTag("field_date_year").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithTag("field_date_month").performScrollTo().assertIsDisplayed().assertIsEnabled()
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
         compose.onNodeWithTag("date_picker_date").performScrollTo().assertIsDisplayed().assertHasClickAction()
         compose.onNodeWithTag("field_count").assertDoesNotExist()
         compose.onNodeWithTag("field_currency").assertDoesNotExist()

@@ -18,10 +18,13 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -198,21 +201,24 @@ class CalendarDateWheelUiTest {
                 }
             }
         }
-        fun calendarDay(number: Int) = compose.onNode(SemanticsMatcher("January calendar day $number") { node ->
-            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == number.toString() } ||
-                node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any {
-                    Regex("\\b$number\\s+январ", RegexOption.IGNORE_CASE).containsMatchIn(it)
-                }
-        })
+        fun calendarDay(number: Int) = compose.onNode(
+            hasAnyAncestor(hasTestTag("editor_date_sheet")) and SemanticsMatcher("calendar day $number") { node ->
+                // Material exposes a localized full date on the day cell. Its month can be abbreviated.
+                val dayNumber = Regex("(?<!\\d)$number(?!\\d)")
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == number.toString() } ||
+                    node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any(dayNumber::containsMatchIn)
+            },
+        )
         compose.onNodeWithTag("test_calendar").performClick()
-        calendarDay(14).assertIsNotEnabled()
-        calendarDay(23).assertIsNotEnabled()
-        calendarDay(22).assertIsEnabled().performClick()
+        compose.onNodeWithTag("editor_date_confirm").assertIsDisplayed()
+        calendarDay(14).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        calendarDay(23).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        calendarDay(22).performScrollTo().assertIsEnabled().performClick()
         UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
         compose.onNodeWithTag("editor_date_sheet").assertDoesNotExist()
         assertDate(2027, 1, 15)
         compose.onNodeWithTag("test_calendar").performClick()
-        calendarDay(22).assertIsEnabled().performClick()
+        calendarDay(22).performScrollTo().assertIsEnabled().performClick()
         compose.onNodeWithTag("editor_date_confirm").performClick()
         assertDate(2027, 1, 22)
         assertCentered("day", "22")

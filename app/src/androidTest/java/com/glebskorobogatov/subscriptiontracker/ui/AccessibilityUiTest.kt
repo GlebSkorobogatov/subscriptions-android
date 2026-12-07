@@ -188,7 +188,11 @@ class AccessibilityUiTest {
             }
             compose.onNodeWithTag("field_date").performScrollTo().assertIsDisplayed()
                 .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetText))
-            compose.onNodeWithTag("field_date_day").assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
+            compose.onNodeWithTag("field_date_day").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.ScrollBy))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "31"))
+            compose.onNodeWithTag("field_date_month").performScrollTo().assertIsDisplayed().assertIsEnabled()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
             editorActions.forEach { tag ->
                 compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertIsEnabled().assertHasClickAction()
             }
