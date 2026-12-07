@@ -5,7 +5,7 @@ apk=$1
 signing=$2
 source_sha=$3
 build_tools="${ANDROID_HOME:?Android SDK is required}/build-tools/35.0.0"
-expected_package="package: name='com.glebskorobogatov.subscriptiontracker.f04test' versionCode='6' versionName='0.6-f04-test'"
+expected_package="package: name='com.glebskorobogatov.subscriptiontracker.f04test' versionCode='7' versionName='0.7-f04-test'"
 verification_args=()
 
 [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
@@ -15,11 +15,15 @@ package_line=$(sed -n '/^package: /p' <<< "$package_metadata")
 
 case "$signing" in
   temporary) purpose='Temporary CI debug certificate. Disposable acceptance only. Do not enter real data.' ;;
-  permanent)
+  temporary-owner|permanent)
     manifest=$("$build_tools/aapt" dump xmltree "$apk" AndroidManifest.xml)
     [[ "$package_metadata" != *$'\napplication-debuggable'* ]]
     [[ "$manifest" != *ReminderSystemProbeReceiver* && "$manifest" != *IsolatedMainActivity* ]]
-    purpose='Owner-managed permanent F-04 test key. Non-debuggable. Manual acceptance is required before real data.'
+    if [[ "$signing" == temporary-owner ]]; then
+      purpose='Temporary CI certificate. Non-debuggable optimized APK for synthetic verification only.'
+    else
+      purpose='Owner-managed permanent F-04 test key. Non-debuggable. Manual acceptance is required before real data.'
+    fi
     verification_args=(--min-sdk-version 24)
     ;;
   *) exit 2 ;;

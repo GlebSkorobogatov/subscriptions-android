@@ -10,6 +10,7 @@ on:
       - '.github/scripts/g03-api33-dispatch.sh'
       - '.github/scripts/reminders-system-regression.py'
       - '.github/scripts/f04_upgrade_data.py'
+      - '.github/scripts/f04_apk_inventory.py'
       - '.github/scripts/f04-apk-metadata.sh'
       - '.github/scripts/sign-f04-apks.sh'
       - '.github/scripts/redesign-api31-navigation.sh'
@@ -172,7 +173,7 @@ jobs:
             ~/.gradle/caches/modules-2/metadata-*
             ~/.gradle/wrapper
           key: ${{ steps.full_gradle_cache.outputs.cache-primary-key }}
-      - name: Build temporary isolated R4 APK
+      - name: Build temporary isolated Debug APK
         id: build_isolated
         if: ${{ !cancelled() && env.REDESIGN_CI == 'true' && steps.build_debug.outcome == 'success' }}
         env:
@@ -181,15 +182,15 @@ jobs:
           ./gradlew :app:assembleDebug -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
           mkdir -p app/build/manual-acceptance
           test "$(git rev-parse HEAD)" = "$PR_HEAD_SHA"
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/manual-acceptance/subscriptions-r4-temporary-build-only.apk
-          bash .github/scripts/f04-apk-metadata.sh app/build/manual-acceptance/subscriptions-r4-temporary-build-only.apk temporary "$PR_HEAD_SHA"
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/manual-acceptance/subscriptions-r5-temporary-debug-build-only.apk
+          bash .github/scripts/f04-apk-metadata.sh app/build/manual-acceptance/subscriptions-r5-temporary-debug-build-only.apk temporary "$PR_HEAD_SHA"
           printf 'Compatible update: not tested for this artifact.\n' >> app/build/manual-acceptance/apk-metadata.txt
       - name: Preserve temporary APK for disposable checks
         id: preserve_isolated
         if: ${{ !cancelled() && steps.build_isolated.outcome == 'success' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: subscriptions-r4-temporary-build-only
+          name: subscriptions-r5-temporary-debug-build-only
           retention-days: 7
           if-no-files-found: error
           path: app/build/manual-acceptance/
@@ -343,7 +344,7 @@ jobs:
     env:
       GRADLE_OPTS: -Dorg.gradle.daemon=false
       F04_UPGRADE_BASELINE_APK: ${{ github.event.pull_request.number == 18 && github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository && 'ci-f04-upgrade-baseline/app/build/outputs/apk/debug/app-debug.apk' || '' }}
-      F04_BASELINE_COMMIT: 54b29b8177fff3613e46c0fc2545951f4df13919
+      F04_BASELINE_COMMIT: dbad242bd0b7e2b9c761d5664ce8d4256090600e
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -397,13 +398,10 @@ jobs:
           ref: ${{ env.F04_BASELINE_COMMIT }}
           path: ci-f04-upgrade-baseline
           persist-credentials: false
-      - name: Rebuild R3 for upgrade with the runner's debug key
+      - name: Rebuild R4 for upgrade with the runner's debug key
         if: env.F04_UPGRADE_BASELINE_APK != ''
         working-directory: ci-f04-upgrade-baseline
         run: ./gradlew :app:assembleDebug -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
-      - name: Build unsigned non-debuggable F-04 owner APK
-        if: env.F04_UPGRADE_BASELINE_APK != '' && vars.F04_SIGNING_ENABLED == 'true'
-        run: ./gradlew :app:assembleF04Owner -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
       - name: Free unused toolchains after API 35 APK build
         shell: bash
         run: |
@@ -446,33 +444,17 @@ jobs:
         run: |
           mkdir -p app/build/manual-acceptance-api35
           test "$(git rev-parse HEAD)" = "$PR_HEAD_SHA"
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/manual-acceptance-api35/subscriptions-r4-temporary-api35.apk
-          bash .github/scripts/f04-apk-metadata.sh app/build/manual-acceptance-api35/subscriptions-r4-temporary-api35.apk temporary "$PR_HEAD_SHA"
-          printf 'Compatible update on API 35: PASS from 0.5 rebuilt with this runner certificate (%s).\n' "$F04_BASELINE_COMMIT" >> app/build/manual-acceptance-api35/apk-metadata.txt
+          cp app/build/outputs/apk/debug/app-debug.apk app/build/manual-acceptance-api35/subscriptions-r5-temporary-debug-api35.apk
+          bash .github/scripts/f04-apk-metadata.sh app/build/manual-acceptance-api35/subscriptions-r5-temporary-debug-api35.apk temporary "$PR_HEAD_SHA"
+          printf 'Compatible Debug update on API 35: PASS from 0.6 rebuilt with this runner certificate (%s).\n' "$F04_BASELINE_COMMIT" >> app/build/manual-acceptance-api35/apk-metadata.txt
       - name: Preserve the API 35 tested temporary APK
         if: success() && steps.api35_apk_metadata.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: subscriptions-r4-temporary-api35-tested
+          name: subscriptions-r5-temporary-debug-api35-tested
           retention-days: 7
           if-no-files-found: error
           path: app/build/manual-acceptance-api35/
-      - name: Stage APK inputs for protected signing
-        if: success() && steps.api35_apk_metadata.outcome == 'success' && vars.F04_SIGNING_ENABLED == 'true'
-        run: |
-          mkdir -p "$RUNNER_TEMP/f04-signing-inputs"
-          cp "$F04_UPGRADE_BASELINE_APK" "$RUNNER_TEMP/f04-signing-inputs/baseline.apk"
-          cp app/build/outputs/apk/f04Owner/app-f04Owner-unsigned.apk "$RUNNER_TEMP/f04-signing-inputs/candidate.apk"
-          cp "$RUNNER_TEMP/subscriptions-primary-debug.apk" "$RUNNER_TEMP/f04-signing-inputs/primary-debug.apk"
-          git rev-parse HEAD > "$RUNNER_TEMP/f04-signing-inputs/source-sha.txt"
-      - name: Preserve temporary signing inputs for this run
-        if: success() && steps.api35_apk_metadata.outcome == 'success' && vars.F04_SIGNING_ENABLED == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: subscriptions-r4-temporary-signing-inputs-do-not-install
-          retention-days: 1
-          if-no-files-found: error
-          path: ${{ runner.temp }}/f04-signing-inputs/
       - name: Preserve test reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -560,8 +542,152 @@ jobs:
             app/build/outputs/androidTest-results/
             app/build/outputs/connected_android_test_additional_output/
 
+  f04test-optimized-api35:
+    if: github.event.pull_request.number == 18 && github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+      F04_BASELINE_COMMIT: dbad242bd0b7e2b9c761d5664ce8d4256090600e
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.F04_BASELINE_COMMIT }}
+          path: ci-f04-unoptimized
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            app/build.gradle.kts
+            build.gradle.kts
+            gradle.properties
+            gradle/libs.versions.toml
+            gradle/wrapper/gradle-wrapper.properties
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - name: Install compile SDK and Build Tools
+        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
+      - name: Resolve Gradle plugins with bounded KSP retry
+        run: bash .github/scripts/retry-gradle-resolution.sh plugins
+      - name: Build primary-id Debug APK for coexistence
+        run: ./gradlew :app:assembleDebug --no-daemon --max-workers=2 --console=plain
+      - name: Build unoptimized APK and synthetic fixture from R4
+        working-directory: ci-f04-unoptimized
+        run: ./gradlew :app:assembleF04Owner :app:assembleDebug -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
+      - name: Build the optimized owner APK and capture R8 output
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$PR_HEAD_SHA"
+          test "$(git -C ci-f04-unoptimized rev-parse HEAD)" = "$F04_BASELINE_COMMIT"
+          ./gradlew :app:assembleF04Owner -Pf04DeviceTest=true --no-daemon --max-workers=2 --console=plain
+          mkdir -p "$RUNNER_TEMP/f04-signing-inputs" "$RUNNER_TEMP/f04-optimized-unsigned"
+          cp ci-f04-unoptimized/app/build/outputs/apk/f04Owner/app-f04Owner-unsigned.apk "$RUNNER_TEMP/f04-signing-inputs/baseline.apk"
+          cp ci-f04-unoptimized/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/f04-signing-inputs/seed.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/f04-signing-inputs/primary-debug.apk"
+          cp app/build/outputs/apk/f04Owner/app-f04Owner-unsigned.apk "$RUNNER_TEMP/f04-signing-inputs/candidate.apk"
+          printf '%s\n' "$PR_HEAD_SHA" > "$RUNNER_TEMP/f04-signing-inputs/source-sha.txt"
+          cp "$RUNNER_TEMP/f04-signing-inputs/candidate.apk" "$RUNNER_TEMP/f04-optimized-unsigned/subscriptions-0.7-f04-test-unsigned.apk"
+          cp "$RUNNER_TEMP/f04-signing-inputs/source-sha.txt" "$RUNNER_TEMP/f04-optimized-unsigned/"
+          (cd "$RUNNER_TEMP/f04-optimized-unsigned" && sha256sum -- *.apk > SHA256SUMS)
+          test -s app/build/outputs/mapping/f04Owner/mapping.txt
+          test -s app/build/outputs/mapping/f04Owner/resources.txt
+          worker=com.glebskorobogatov.subscriptiontracker.background.ReminderWorker
+          grep -Fxq "$worker -> $worker:" app/build/outputs/mapping/f04Owner/mapping.txt
+          cp -R app/build/outputs/mapping/f04Owner/ "$RUNNER_TEMP/f04-optimized-unsigned/r8"
+          python3 .github/scripts/f04_apk_inventory.py "$RUNNER_TEMP/f04-signing-inputs/baseline.apk" \
+            "$RUNNER_TEMP/f04-signing-inputs/candidate.apk" > "$RUNNER_TEMP/f04-optimized-unsigned/apk-inventory.json"
+      - name: Preserve unsigned owner APK, measurements and R8 diagnostics
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: subscriptions-r5-optimized-unsigned-and-r8
+          retention-days: 30
+          if-no-files-found: error
+          path: ${{ runner.temp }}/f04-optimized-unsigned/
+      - name: Sign the synthetic test APKs with one disposable certificate
+        run: |
+          umask 077
+          key_dir=$(mktemp -d "$RUNNER_TEMP/f04-test-key.XXXXXXXX")
+          trap 'rm -rf -- "$key_dir"' EXIT
+          export F04_KEY_ALIAS=f04-r5-synthetic
+          F04_KEYSTORE_PASSWORD=$(openssl rand -hex 24)
+          export F04_KEYSTORE_PASSWORD
+          export F04_KEY_PASSWORD="$F04_KEYSTORE_PASSWORD"
+          keytool -genkeypair -storetype PKCS12 -keystore "$key_dir/key.p12" \
+            -storepass:env F04_KEYSTORE_PASSWORD -alias "$F04_KEY_ALIAS" -keyalg RSA \
+            -keysize 2048 -validity 30 -dname 'CN=Subscriptions R5 Synthetic CI'
+          F04_CERT_SHA256=$(keytool -exportcert -storetype PKCS12 -keystore "$key_dir/key.p12" \
+            -storepass:env F04_KEYSTORE_PASSWORD -alias "$F04_KEY_ALIAS" | sha256sum | cut -d ' ' -f1)
+          export F04_CERT_SHA256
+          F04_KEYSTORE_B64=$(base64 -w0 -- "$key_dir/key.p12")
+          export F04_KEYSTORE_B64
+          bash .github/scripts/sign-f04-apks.sh "$RUNNER_TEMP/f04-signing-inputs/baseline.apk" \
+            "$RUNNER_TEMP/f04-signing-inputs/candidate.apk" "$RUNNER_TEMP/f04-temporary" "$RUNNER_TEMP/f04-signing-inputs/seed.apk"
+      - name: Prepare emulator disk and KVM
+        run: |
+          if [ -d /usr/share/dotnet ]; then sudo rm -rf -- /usr/share/dotnet; fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify the exact optimized APK and compatible update on API 35
+        env:
+          F04_OWNER_UPGRADE: 'true'
+          F04_UPGRADE_SEED_APK: ${{ runner.temp }}/f04-temporary/seed.apk
+          F04_UPGRADE_BASELINE_APK: ${{ runner.temp }}/f04-temporary/baseline.apk
+          F04_CANDIDATE_APK: ${{ runner.temp }}/f04-temporary/candidate.apk
+          F04_MAIN_DEBUG_APK: ${{ runner.temp }}/f04-signing-inputs/primary-debug.apk
+          F04_SYSTEM_REPORT: app/build/reports/f04test-optimized-api35
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2 (Node 24)
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          cores: 2
+          ram-size: 2048M
+          disk-size: 2048M
+          emulator-boot-timeout: 360
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: python3 .github/scripts/reminders-system-regression.py
+      - name: Collect verified temporarily signed APK and metadata
+        run: |
+          output="$RUNNER_TEMP/f04-optimized-tested"
+          mkdir -p "$output"
+          cp "$RUNNER_TEMP/f04-temporary/candidate.apk" "$output/subscriptions-0.7-f04-test-temporary.apk"
+          bash .github/scripts/f04-apk-metadata.sh "$output/subscriptions-0.7-f04-test-temporary.apk" temporary-owner "$(git rev-parse HEAD)"
+          printf 'Compatible update on API 35: PASS from unsigned-source R4 owner APK signed with the same temporary certificate (%s).\n' "$F04_BASELINE_COMMIT" >> "$output/apk-metadata.txt"
+      - name: Preserve the optimized APK verified on API 35
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: subscriptions-r5-optimized-temporary-tested
+          retention-days: 7
+          if-no-files-found: error
+          path: ${{ runner.temp }}/f04-optimized-tested/
+      - name: Preserve optimized upgrade and system evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-api35-f04test-optimized-reports
+          retention-days: 30
+          if-no-files-found: warn
+          path: app/build/reports/f04test-optimized-api35/
+      - name: Preserve source APK inputs for optional protected signing
+        if: success() && vars.F04_SIGNING_ENABLED == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: subscriptions-r5-signing-inputs-do-not-install
+          retention-days: 1
+          if-no-files-found: error
+          path: ${{ runner.temp }}/f04-signing-inputs/
+
   f04test-permanent-signing:
-    needs: [integration, redesign-targeted-api31, notifications-api33, reminders-system-api35]
+    needs: [integration, redesign-targeted-api31, notifications-api33, reminders-system-api35, f04test-optimized-api35]
     if: >-
       vars.F04_SIGNING_ENABLED == 'true' && github.event.pull_request.number == 18 &&
       github.head_ref == 'codex/ui-redesign-r01-r07' && github.base_ref == 'codex/post-regression-baseline' &&
@@ -583,7 +709,7 @@ jobs:
         run: sdkmanager 'build-tools;35.0.0' 'platform-tools'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: subscriptions-r4-temporary-signing-inputs-do-not-install
+          name: subscriptions-r5-signing-inputs-do-not-install
           path: ${{ runner.temp }}/f04-signing-inputs/
       - name: Verify the signing inputs came from this run's exact source revision
         env:
@@ -591,7 +717,7 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$PR_HEAD_SHA"
           test "$(cat "$RUNNER_TEMP/f04-signing-inputs/source-sha.txt")" = "$PR_HEAD_SHA"
-      - name: Re-sign the isolated pair with the owner-managed key
+      - name: Sign both owner builds and the synthetic fixture with the protected key
         env:
           F04_KEYSTORE_B64: ${{ secrets.F04_KEYSTORE_B64 }}
           F04_KEYSTORE_PASSWORD: ${{ secrets.F04_KEYSTORE_PASSWORD }}
@@ -600,7 +726,7 @@ jobs:
           F04_CERT_SHA256: ${{ vars.F04_CERT_SHA256 }}
         run: |
           bash .github/scripts/sign-f04-apks.sh "$RUNNER_TEMP/f04-signing-inputs/baseline.apk" \
-            "$RUNNER_TEMP/f04-signing-inputs/candidate.apk" "$RUNNER_TEMP/f04-permanent"
+            "$RUNNER_TEMP/f04-signing-inputs/candidate.apk" "$RUNNER_TEMP/f04-permanent" "$RUNNER_TEMP/f04-signing-inputs/seed.apk"
       - name: Prepare emulator disk and KVM
         run: |
           if [ -d /usr/share/dotnet ]; then sudo rm -rf -- /usr/share/dotnet; fi
@@ -610,6 +736,7 @@ jobs:
       - name: Verify the exact non-debuggable owner APK upgrade on API 35
         env:
           F04_OWNER_UPGRADE: 'true'
+          F04_UPGRADE_SEED_APK: ${{ runner.temp }}/f04-permanent/seed.apk
           F04_UPGRADE_BASELINE_APK: ${{ runner.temp }}/f04-permanent/baseline.apk
           F04_CANDIDATE_APK: ${{ runner.temp }}/f04-permanent/candidate.apk
           F04_MAIN_DEBUG_APK: ${{ runner.temp }}/f04-signing-inputs/primary-debug.apk
@@ -633,13 +760,13 @@ jobs:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           mkdir -p app/build/manual-acceptance-permanent
-          cp "$RUNNER_TEMP/f04-permanent/candidate.apk" app/build/manual-acceptance-permanent/subscriptions-0.6-f04-test.apk
-          bash .github/scripts/f04-apk-metadata.sh app/build/manual-acceptance-permanent/subscriptions-0.6-f04-test.apk permanent "$PR_HEAD_SHA"
-          printf 'Compatible update on API 35: PASS from synthetic R3 baseline with the owner certificate.\n' >> app/build/manual-acceptance-permanent/apk-metadata.txt
+          cp "$RUNNER_TEMP/f04-permanent/candidate.apk" app/build/manual-acceptance-permanent/subscriptions-0.7-f04-test.apk
+          bash .github/scripts/f04-apk-metadata.sh app/build/manual-acceptance-permanent/subscriptions-0.7-f04-test.apk permanent "$PR_HEAD_SHA"
+          printf 'Compatible update on API 35: PASS from synthetic R4 owner baseline with the protected certificate.\n' >> app/build/manual-acceptance-permanent/apk-metadata.txt
       - name: Preserve APK for owner acceptance
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: subscriptions-r4-owner-acceptance-permanent
+          name: subscriptions-r5-owner-acceptance-permanent
           retention-days: 30
           if-no-files-found: error
           path: app/build/manual-acceptance-permanent/

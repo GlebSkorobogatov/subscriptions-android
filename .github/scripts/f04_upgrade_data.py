@@ -47,16 +47,14 @@ def open_app_file(path, rooted):
 
 
 @contextmanager
-def copy_database(generation, *, stop=True, rooted=False):
-    assert str(UUID(generation)) == generation
+def copy_sqlite_file(relative, *, stop=True, rooted=False):
     assert shell('getprop', 'ro.kernel.qemu').strip() == b'1'
     if rooted:
         assert shell('id', '-u').strip() == b'0', 'Owner upgrade proof requires ADB root on the isolated emulator'
     if stop:
         shell('am', 'force-stop', PACKAGE)
-    relative = f'databases/subscriptions-{generation}.db'
     with TemporaryDirectory(prefix='f04-room-') as scratch:
-        local = Path(scratch) / 'subscriptions.db'
+        local = Path(scratch) / Path(relative).name
         local.write_bytes(open_app_file(relative, rooted))
         wal = relative + '-wal'
         if rooted:
@@ -66,7 +64,22 @@ def copy_database(generation, *, stop=True, rooted=False):
             data = app_shell('cat', wal) if exists(wal) else b''
         if data:
             Path(str(local) + '-wal').write_bytes(data)
+        yield local
+
+
+@contextmanager
+def copy_database(generation, *, stop=True, rooted=False):
+    assert str(UUID(generation)) == generation
+    relative = f'databases/subscriptions-{generation}.db'
+    with copy_sqlite_file(relative, stop=stop, rooted=rooted) as local:
         yield relative, local
+
+
+def persisted_work(work_id):
+    assert str(UUID(work_id)) == work_id
+    with copy_sqlite_file('no_backup/androidx.work.workdb', rooted=True) as local:
+        with closing(sqlite3.connect(local)) as db:
+            return db.execute('SELECT worker_class_name, state FROM workspec WHERE id=?', (work_id,)).fetchone()
 
 
 def fixture_png():

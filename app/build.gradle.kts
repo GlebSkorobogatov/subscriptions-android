@@ -32,6 +32,14 @@ android {
             manifestPlaceholders["debugAppLabel"] = "@string/app_name"
         }
     }
+    buildTypes.getByName("release") {
+        isMinifyEnabled = true
+        isShrinkResources = true
+        proguardFiles(
+            getDefaultProguardFile("proguard-android-optimize.txt"),
+            "proguard-rules.pro",
+        )
+    }
     if (isolatedDeviceTest) {
         buildTypes.create("f04Owner") {
             initWith(buildTypes.getByName("release"))
@@ -68,8 +76,8 @@ androidComponents {
         onVariants(selector().all()) { variant ->
             if (variant.buildType != "debug" && variant.buildType != "f04Owner") return@onVariants
             variant.outputs.forEach { output ->
-                output.versionName.set("0.6-f04-test")
-                output.versionCode.set(6)
+                output.versionName.set("0.7-f04-test")
+                output.versionCode.set(7)
             }
         }
     }

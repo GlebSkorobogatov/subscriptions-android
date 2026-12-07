@@ -5,6 +5,7 @@ umask 077
 previous=$1
 candidate=$2
 output_dir=$3
+fixture=${4:-}
 sdk="${ANDROID_HOME:?Android SDK is required}/build-tools/35.0.0"
 package=com.glebskorobogatov.subscriptiontracker.f04test
 
@@ -24,8 +25,9 @@ check_package() {
   expected_line="package: name='$package' versionCode='$2' versionName='$3'"
   [[ "$package_line" == "$expected_line" || "$package_line" == "$expected_line "* ]]
 }
-check_package "$previous" 5 '0.5-f04-test'
-check_package "$candidate" 6 '0.6-f04-test'
+check_package "$previous" 6 '0.6-f04-test'
+check_package "$candidate" 7 '0.7-f04-test'
+if [[ -n "$fixture" ]]; then check_package "$fixture" 6 '0.6-f04-test'; fi
 owner_badging=$("$sdk/aapt" dump badging "$candidate")
 owner_manifest=$("$sdk/aapt" dump xmltree "$candidate" AndroidManifest.xml)
 if [[ "$owner_badging" == *$'\napplication-debuggable'* || "$owner_manifest" == *ReminderSystemProbeReceiver* ||
@@ -62,5 +64,7 @@ sign() {
 
 sign "$previous" "$private/baseline.apk"
 sign "$candidate" "$private/candidate.apk"
+if [[ -n "$fixture" ]]; then sign "$fixture" "$private/seed.apk"; fi
 mkdir -p -- "$output_dir"
 cp -- "$private/baseline.apk" "$private/candidate.apk" "$output_dir/"
+if [[ -n "$fixture" ]]; then cp -- "$private/seed.apk" "$output_dir/"; fi

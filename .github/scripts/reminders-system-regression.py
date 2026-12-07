@@ -17,8 +17,9 @@ import f04_upgrade_data
 
 PACKAGE = 'com.glebskorobogatov.subscriptiontracker.f04test'
 NAMESPACE = 'com.glebskorobogatov.subscriptiontracker'
-UPGRADE_FROM = (5, '0.5-f04-test')
-UPGRADE_TO = (6, '0.6-f04-test')
+UPGRADE_FROM = (6, '0.6-f04-test')
+UPGRADE_TO = (7, '0.7-f04-test')
+REMINDER_WORKER = NAMESPACE + '.background.ReminderWorker'
 REPORT = Path(os.environ.get('F04_SYSTEM_REPORT', 'app/build/reports/reminders-system-api35'))
 REPORT.mkdir(parents=True, exist_ok=True)
 RESULTS = []
@@ -179,6 +180,19 @@ def certificate_sha256(apk, tools):
     return digests[0]
 
 
+def assert_owner_apk(apk, tools):
+    aapt = str(tools / 'aapt')
+    badging = subprocess.check_output([aapt, 'dump', 'badging', str(apk)], text=True)
+    manifest = subprocess.check_output([aapt, 'dump', 'xmltree', str(apk), 'AndroidManifest.xml'], text=True)
+    assert 'application-debuggable' not in badging, f'Debuggable APK: {apk}'
+    assert 'ReminderSystemProbeReceiver' not in manifest and 'IsolatedMainActivity' not in manifest, apk
+
+
+def assert_non_debuggable_install():
+    run_as = shell('run-as', PACKAGE, 'true', check=False, include_stderr=True)
+    assert 'not debuggable' in run_as, f'Owner APK permitted run-as or returned an unrelated error: {run_as}'
+
+
 def installed_build(package_id=PACKAGE):
     info = shell('dumpsys', 'package', package_id)
     version = re.search(r'^\s*versionCode=(\d+)\b', info, re.M)
@@ -273,12 +287,18 @@ def choose_upgrade_reminder_time():
     return until('A non-default reminder time is persisted', probe, lambda state: state['time'] != '09:00')
 
 
-def package_upgrade(previous, candidate, tools, coexistence_apk, *, owner=False):
+def package_upgrade(previous, candidate, tools, coexistence_apk, *, seed_apk=None):
+    owner = seed_apk is not None
     assert apk_version(previous, tools) == UPGRADE_FROM
     assert apk_version(candidate, tools) == UPGRADE_TO
     previous_cert = certificate_sha256(previous, tools)
     candidate_cert = certificate_sha256(candidate, tools)
     assert previous_cert == candidate_cert, (previous_cert, candidate_cert)
+    if owner:
+        assert apk_version(seed_apk, tools) == UPGRADE_FROM
+        assert certificate_sha256(seed_apk, tools) == previous_cert
+        assert_owner_apk(previous, tools)
+        assert_owner_apk(candidate, tools)
     assert installed_build() is None, 'Upgrade requires a fresh emulator with no installed test package'
     previous_anrs = shell('logcat', '-b', 'events', '-d', '-s', 'am_anr').count(PACKAGE)
 
@@ -288,7 +308,7 @@ def package_upgrade(previous, candidate, tools, coexistence_apk, *, owner=False)
     main_app = installed_build(NAMESPACE)
     assert main_app and (main_app['version_code'], main_app['version_name']) == main_version, main_app
 
-    assert adb('install', '-t', str(previous)).splitlines()[-1] == 'Success'
+    assert adb('install', '-t', str(seed_apk if owner else previous)).splitlines()[-1] == 'Success'
     before_install = installed_build()
     assert before_install and (before_install['version_code'], before_install['version_name']) == UPGRADE_FROM, before_install
     configured = choose_upgrade_reminder_time()
@@ -306,25 +326,40 @@ def package_upgrade(previous, candidate, tools, coexistence_apk, *, owner=False)
     before_data = f04_upgrade_data.snapshot(generation, f04_upgrade_data.BASE_SCHEMA)
     reminder_days = sorted({row['offset'] for row in seeded['rows']})
     assert reminder_days == [1], seeded
+    due = next(row for row in seeded['rows'] if row['target'] == before['fixture']['target'])
+    pending_work = None
+    if owner:
+        # Switch from the fixture builder to the exact, unoptimized owner APK before 6 -> 7.
+        # The app is stopped while the test reads its data. ADB root is limited to this emulator.
+        assert adb('install', '-r', str(previous)).splitlines()[-1] == 'Success'
+        assert installed_build() == before_install, 'Replacing the seed APK changed the baseline installation'
+        assert_non_debuggable_install()
+        adb('root')
+        adb('wait-for-device')
+        assert shell('id', '-u') == '0', 'The disposable emulator must provide ADB root'
+        assert f04_upgrade_data.snapshot(generation, f04_upgrade_data.BASE_SCHEMA, rooted=True) == before_data
+        assert settings_sha256(generation, rooted=True) == before_settings
+        assert f04_upgrade_data.owner_delivery_state(generation, due['id']) == ('PENDING',)
+        pending_work = f04_upgrade_data.persisted_work(before['fixture']['work'])
+        assert pending_work == (REMINDER_WORKER, 0), f'Expected persisted ENQUEUED worker: {pending_work}'
     (REPORT / 'upgrade-before.json').write_text(json.dumps({
         'installed': before_install, 'fixture': before['fixture'], 'settings_sha256': before_settings,
         'certificate_sha256': previous_cert, 'reminder_time': before['time'], 'reminder_days': reminder_days,
         'room_schema': f04_upgrade_data.BASE_SCHEMA, 'room_data': before_data,
+        'non_debuggable_baseline': owner, 'persisted_work': pending_work,
     }, indent=2), encoding='utf-8')
 
     # Finish the old task so the upgraded launcher opens the list with the saved fixture.
     shell('am', 'force-stop', PACKAGE)
-    assert adb('install', '-r', '-t', str(candidate)).splitlines()[-1] == 'Success'
+    options = ('-r',) if owner else ('-r', '-t')
+    assert adb('install', *options, str(candidate)).splitlines()[-1] == 'Success'
     after_install = installed_build()
     assert after_install and (after_install['version_code'], after_install['version_name']) == UPGRADE_TO, after_install
     assert after_install['first_install_time'] == before_install['first_install_time'], (before_install, after_install)
     assert installed_build(NAMESPACE) == main_app, 'Primary package changed while upgrading the isolated app'
     if owner:
-        run_as = shell('run-as', PACKAGE, 'true', check=False, include_stderr=True)
-        assert 'not debuggable' in run_as, f'Owner APK permitted run-as or returned an unrelated error: {run_as}'
-        adb('root')
-        adb('wait-for-device')
-        assert shell('id', '-u') == '0', 'Google APIs emulator did not provide ADB root for read-only owner data checks'
+        assert_non_debuggable_install()
+        assert f04_upgrade_data.persisted_work(before['fixture']['work']) == pending_work
     shell('pm', 'grant', PACKAGE, 'android.permission.POST_NOTIFICATIONS')
     start()
     xml = until('Saved subscription is shown by the upgraded app', ui_xml, lambda value: any(
@@ -332,14 +367,20 @@ def package_upgrade(previous, candidate, tools, coexistence_apk, *, owner=False)
         for node in ET.fromstring(value).iter('node')))
     (REPORT / 'upgrade-subscription.xml').write_text(xml, encoding='utf-8')
     (REPORT / 'upgrade-subscription.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
-    due = next(row for row in seeded['rows'] if row['target'] == before['fixture']['target'])
     notification_tag = f"reminder:v1:{generation}:{before['fixture']['subscription']}"
+    cold_notification = False
     if owner:
         until('Owner APK displayed the persisted reminder', lambda: shell('cmd', 'notification', 'list'),
               lambda state: notification_tag in state, timeout=45)
         until('Owner APK acknowledged the original ledger row',
               lambda: f04_upgrade_data.owner_delivery_state(generation, due['id']),
               lambda state: state == ('DELIVERED',), timeout=45)
+        # A force-stop for the database snapshot clears live notifications. Open the real
+        # notification while it is still published, after killing the now-background process.
+        shell('input', 'keyevent', 'KEYCODE_HOME')
+        kill_cached()
+        open_notification_details()
+        cold_notification = True
     else:
         after = probe()
         assert after['fixture'] == before['fixture'], (before, after)
@@ -358,11 +399,16 @@ def package_upgrade(previous, candidate, tools, coexistence_apk, *, owner=False)
     (REPORT / 'upgrade-after.json').write_text(json.dumps({
         'installed': after_install, 'room_schema': f04_upgrade_data.TARGET_SCHEMA, 'room_data': after_data,
         'settings_sha256': before_settings, 'delivered_reminder_id': due['id'],
+        'preserved_work_before_launch': pending_work,
     }, indent=2), encoding='utf-8')
     return {'from': before_install, 'to': after_install, 'certificate_sha256': candidate_cert,
+            'baseline_apk_sha256': sha256(previous.read_bytes()).hexdigest(),
+            'candidate_apk_sha256': sha256(candidate.read_bytes()).hexdigest(),
             'fixture': before['fixture'], 'settings_sha256': before_settings, 'subscription_visible': True,
             'reminder_time': before['time'], 'reminder_days': reminder_days, 'coexisting_primary_app': main_app,
             'owner_apk_non_debuggable': owner,
+            'persisted_work_class': pending_work[0] if pending_work else None,
+            'cold_notification_details': cold_notification,
             'room_schemas': [f04_upgrade_data.BASE_SCHEMA, f04_upgrade_data.TARGET_SCHEMA],
             'preserved_subscription_ids': [row['id'] for row in after_data['subscriptions']],
             'preserved_image_sha256': after_data['assets'][0]['sha256'], 'delivered_reminder_id': due['id']}
@@ -457,6 +503,11 @@ def process_restart():
     # Actual cold process launch via a SystemUI notification click, not Activity recreation.
     until('Workers completed', probe, lambda s: not any(w['state'] == 'RUNNING' for w in s['work']))
     kill_cached()
+    open_notification_details()
+    return {'old_pid': old, 'new_pid': after['pid'], 'cold_pending_intent': 'PASS'}
+
+
+def open_notification_details():
     shell('cmd', 'statusbar', 'expand-notifications')
     xml = until('Native notification visible in SystemUI', ui_xml, lambda x: 'F04 Test Service' in x)
     (REPORT / 'cold-notification.xml').write_text(xml, encoding='utf-8')
@@ -471,11 +522,9 @@ def process_restart():
     (REPORT / 'cold-details.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
     shell('input', 'keyevent', 'KEYCODE_BACK')
     until('Back returns to subscriptions', ui_xml, lambda x: home_xml(x) and 'Редактировать' not in x)
-    return {'old_pid': old, 'new_pid': after['pid'], 'cold_pending_intent': 'PASS'}
 
 
-def reboot():
-    before = fixture()
+def reboot_device():
     boot_id = shell('cat', '/proc/sys/kernel/random/boot_id')
     adb('reboot')
     adb('wait-for-device', timeout=150)
@@ -483,9 +532,14 @@ def reboot():
     assert boot_id != shell('cat', '/proc/sys/kernel/random/boot_id'), 'No genuine reboot'
     shell('input', 'keyevent', 'KEYCODE_WAKEUP'); shell('wm', 'dismiss-keyguard')
     # sys.boot_completed alone is not proof that credential-encrypted app data is available.
-    user_state = until('User credential storage unlocked after reboot',
-                       lambda: shell('am', 'get-started-user-state', '0'),
-                       lambda x: 'RUNNING_UNLOCKED' in x, timeout=90)
+    return until('User credential storage unlocked after reboot',
+                 lambda: shell('am', 'get-started-user-state', '0'),
+                 lambda x: 'RUNNING_UNLOCKED' in x, timeout=90)
+
+
+def reboot():
+    before = fixture()
+    user_state = reboot_device()
     persisted = until('Saved fixture readable after unlock',
                       lambda: shell('run-as', PACKAGE, 'cat', 'files/f04-system-fixture.json', check=False),
                       lambda x: before['fixture']['work'] in x, timeout=30)
@@ -496,6 +550,40 @@ def reboot():
     after = recover(before)
     return {'same_work': before['fixture']['work'], 'covered': sum(r['state'] == 'DELIVERED' for r in after['rows']),
             'real_reboot': True, 'user_state': user_state, 'native_jobs_restored': True}
+
+
+def owner_reboot(upgrade):
+    user_state = reboot_device()
+    assert_non_debuggable_install()
+    assert installed_build() == upgrade['to']
+    start()
+    xml = until('Subscription remains visible after reboot', ui_xml,
+                lambda value: home_xml(value) and 'F04 Test Service' in value)
+    (REPORT / 'owner-reboot.xml').write_text(xml, encoding='utf-8')
+    adb('root')
+    adb('wait-for-device')
+    generation = upgrade['fixture']['generation']
+    assert settings_sha256(generation, rooted=True) == upgrade['settings_sha256']
+    assert f04_upgrade_data.owner_delivery_state(generation, upgrade['delivered_reminder_id']) == ('DELIVERED',)
+    return {'real_reboot': True, 'user_state': user_state, 'persisted_preferences_and_ledger': True}
+
+
+def package_failures():
+    events = shell('logcat', '-b', 'events', '-d', '-s', 'am_crash', 'am_anr')
+    return {line for line in events.splitlines() if ',' + PACKAGE + ',' in line}
+
+
+def run_owner_scenarios(upgrade, previous_failures):
+    record_scenario('owner_cold_launcher', cold_launcher)
+    before_reboot = package_failures() - previous_failures
+    record_scenario('owner_real_reboot', lambda: owner_reboot(upgrade))
+
+    def assert_no_app_failures():
+        failures = before_reboot | (package_failures() - previous_failures)
+        assert not failures, sorted(failures)
+        return {'application_crash_or_anr_events': 0}
+
+    record_scenario('owner_runtime_errors', assert_no_app_failures)
 
 
 
@@ -655,13 +743,17 @@ def main():
     upgraded = False
     owner_upgrade = os.environ.get('F04_OWNER_UPGRADE') == 'true'
     previous = os.environ.get('F04_UPGRADE_BASELINE_APK')
+    previous_failures = package_failures() if owner_upgrade else set()
+    seed_apk = Path(os.environ['F04_UPGRADE_SEED_APK']) if owner_upgrade else None
     if previous:
         primary = os.environ['F04_MAIN_DEBUG_APK']
         assert primary, 'Missing primary Debug APK for coexistence'
-        record_scenario('package_upgrade', lambda: package_upgrade(Path(previous), apk, tools, Path(primary), owner=owner_upgrade))
+        record_scenario('package_upgrade', lambda: package_upgrade(Path(previous), apk, tools, Path(primary), seed_apk=seed_apk))
         upgraded = RESULTS[-1]['status'] == 'PASS'
     if owner_upgrade:
         assert upgraded, 'Owner APK upgrade did not pass; inspect results.json'
+        run_owner_scenarios(RESULTS[-1]['evidence'], previous_failures)
+        assert all(r['status'] == 'PASS' for r in RESULTS), 'Owner APK checks failed; inspect results.json'
         return
     if not upgraded:
         adb('install', '-r', '-t', str(apk))
