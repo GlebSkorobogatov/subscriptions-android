@@ -410,6 +410,13 @@ class NotificationNavigationUiTest {
             val bound = boundExitId()
             save.performClick()
             details()
+            // A new eligible subscription can open the API 33 permission explanation.
+            compose.dismissFirstSaveNotificationExplanationIfPermissionDenied(context)
+            runBlocking(Dispatchers.IO) {
+                val db = TrackerDatabaseFactory.open(context, dataset)
+                try { assertEquals(setOf(sub.name, "Сохраняемая привязка"), db.subscriptions().all().map { it.name }.toSet()) }
+                finally { db.close() }
+            }
             compose.onNodeWithContentDescription("Назад").performClick()
             home()
             openEditor()
@@ -437,7 +444,7 @@ class NotificationNavigationUiTest {
         // A newer NotificationRoute can already have opened its own prompt.
         val back = compose.onNodeWithTag("editor_back")
         compose.waitUntil(5_000) { discard.isDisplayed() || back.isDisplayed() && editorWindowHasFocus() }
-        if (!discard.isDisplayed()) clickEditorBack()
+        if (!discard.isDisplayed()) back.performClick()
         compose.waitUntil(5_000) { discard.isDisplayed() }
         discard.performClick()
     }
