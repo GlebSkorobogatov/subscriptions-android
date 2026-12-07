@@ -294,6 +294,7 @@ def package_upgrade(previous, candidate, tools, coexistence_apk):
     seeded = prepare_fixture()
     before = choose_upgrade_reminder_time()
     assert before['fixture'] == seeded['fixture'], (seeded, before)
+    assert_fixture_delivery(before, seeded, 'PENDING')
     generation = before['fixture']['generation']
     before_settings = settings_sha256(generation)
     f04_upgrade_data.seed(generation, before['fixture']['subscription'], date.fromisoformat(before['fixture']['target']))
@@ -313,6 +314,7 @@ def package_upgrade(previous, candidate, tools, coexistence_apk):
     assert after_install and (after_install['version_code'], after_install['version_name']) == UPGRADE_TO, after_install
     assert after_install['first_install_time'] == before_install['first_install_time'], (before_install, after_install)
     assert installed_build(NAMESPACE) == main_app, 'Primary package changed while upgrading the isolated app'
+    shell('pm', 'grant', PACKAGE, 'android.permission.POST_NOTIFICATIONS')
     start()
     xml = until('Saved subscription is shown by the upgraded app', ui_xml, lambda value: any(
         node.get('package') == PACKAGE and 'F04 Test Service' in (node.get('text', '') + node.get('content-desc', ''))
@@ -326,8 +328,10 @@ def package_upgrade(previous, candidate, tools, coexistence_apk):
     assert any(row['id'] == due['id'] for row in after['rows']), 'Persisted reminder ledger row disappeared during upgrade'
     probe('kick')
     reminder_after = until('Persisted reminder remains deliverable', probe, lambda value: any(
-        row['id'] == due['id'] and row['state'] == 'DELIVERED' for row in value['rows']), timeout=45)
+        row['id'] == due['id'] and row['state'] == 'DELIVERED' for row in value['rows'])
+        and len(value['notifications']) == 1, timeout=45)
     assert_fixture_delivery(reminder_after, seeded, 'DELIVERED')
+    assert reminder_after['notifications'][0]['tag'] == f"reminder:v1:{generation}:{before['fixture']['subscription']}"
     assert settings_sha256(generation) == before_settings, 'Persisted reminder preferences changed during upgrade'
     assert shell('logcat', '-b', 'events', '-d', '-s', 'am_anr').count(PACKAGE) == previous_anrs, 'Application ANR during upgrade'
     after_data = f04_upgrade_data.snapshot(generation, f04_upgrade_data.TARGET_SCHEMA)
