@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class LifecycleConflict : IllegalStateException("Подписка изменена или удалена; обновите данные")
+class CancellationDateChanged : IllegalStateException("Изменилась расчётная дата окончания доступа")
 
 class LifecycleRepository(private val database: TrackerDatabase,
     private val domain: com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionDomain = com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionDomain()) {
@@ -25,8 +26,12 @@ class LifecycleRepository(private val database: TrackerDatabase,
                 val stored = current(expected)
                 val record = stored.toDomain()
                 val result = when (command) {
-                    is LifecycleCommand.Cancel -> command.endExclusive?.let { domain.cancel(record, today, it) } ?: domain.cancel(record, today)
-                    is LifecycleCommand.EditEnd -> domain.editEnd(record, command.endExclusive)
+                    is LifecycleCommand.Cancel -> {
+                        val cancelled = domain.cancel(record, today)
+                        val end = cancelled.cancelledAccessEndExclusive
+                        if (command.reviewed != null && command.reviewed.endExclusive != end) throw CancellationDateChanged()
+                        if (end != null && end <= today) domain.archive(cancelled, today, confirmed = true) else cancelled
+                    }
                     LifecycleCommand.Archive -> domain.archive(record, today, confirmed = true)
                     is LifecycleCommand.Reactivate -> domain.reactivate(record, command.price, command.schedule, today)
                 }

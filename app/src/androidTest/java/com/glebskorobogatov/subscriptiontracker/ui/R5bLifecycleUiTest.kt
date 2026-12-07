@@ -45,11 +45,11 @@ class R5bLifecycleUiTest {
         assertTrue(price.left < root.center.x)
         compose.onNodeWithText(formatTrackerRub(15000)).assertExists()
         compose.openDetailsManagement()
-        compose.onNodeWithText("Отметить отмену").assertHasClickAction()
+        compose.onNodeWithText("Отменить подписку").assertHasClickAction()
         compose.onNodeWithText("Архивировать").assertHasClickAction()
         compose.onNodeWithText("Удалить подписку").assertHasClickAction()
         compose.onNodeWithText("Изменить окончание доступа").assertDoesNotExist()
-        compose.onNodeWithText("Отметить отмену").performClick()
+        compose.onNodeWithText("Отменить подписку").performClick()
         compose.onNodeWithTag("cancellation_back").performClick()
         compose.onNodeWithText("Активна").assertIsDisplayed()
         compose.openDetailsManagement()
@@ -62,38 +62,29 @@ class R5bLifecycleUiTest {
         compose.onNodeWithText("Матрица R5b").assertExists()
     }
 
-    @Test fun cancelUsesTheNextDateAndTheIndicatorStopsOnTheEndDay() {
+    @Test fun cancelUsesTheNextDateAndARecordDueTodayIsArchivedImmediately() {
         create("Отмена R5b", "200")
-        openDetails("Отмена R5b")
+        val id = openDetails("Отмена R5b")
         compose.openDetailsManagement()
-        compose.onNodeWithText("Отметить отмену").performClick()
+        compose.onNodeWithText("Отменить подписку").performClick()
         val today = LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yy"))
-        compose.onNodeWithTag("details_field_end").assertTextContains(today)
-        compose.onNodeWithTag("details_date_picker_end").performScrollTo().performClick()
-        compose.onNodeWithTag("editor_date_sheet").assertExists()
-        device.pressBack()
-        compose.onNodeWithTag("editor_date_sheet").assertDoesNotExist()
-        compose.onNodeWithTag("details_field_end").assertTextContains(today)
+        compose.onNodeWithTag("cancellation_end_date").assertTextEquals(today)
+        compose.onNodeWithTag("cancellation_remaining").assertTextEquals("Осталось 0 дн. доступа")
+        compose.onNodeWithTag("details_field_end").assertDoesNotExist()
+        compose.onNodeWithTag("details_date_picker_end").assertDoesNotExist()
         compose.onNodeWithTag("cancellation_back").performClick()
         compose.onNodeWithText("Активна").assertIsDisplayed()
         compose.openDetailsManagement()
-        compose.onNodeWithText("Отметить отмену").performClick()
-        confirm()
-        compose.waitUntil(8_000) { compose.onAllNodesWithText("Отменена").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("details_progress", useUnmergedTree = true).assertDoesNotExist()
-        compose.onNodeWithText("Отменена").assertIsDisplayed()
-        compose.onNodeWithText("Возобновить").assertHasClickAction()
-        compose.openDetailsManagement()
-        compose.onNodeWithText("Редактировать").assertHasClickAction()
-        compose.onNodeWithText("Изменить окончание доступа").performClick()
-        compose.selectWheelDate("details_field_end", LocalDate.now().plusDays(4))
-        confirm()
-        compose.waitUntil(8_000) { compose.onAllNodesWithTag("details_progress", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Отменена").assertIsDisplayed()
-        compose.onNodeWithText("Активна").assertDoesNotExist()
-        device.pressBack()
+        compose.onNodeWithText("Отменить подписку").performClick()
+        compose.onNodeWithTag("details_submit").performScrollTo().performTouchInput { doubleClick() }
+        compose.waitUntil(8_000) { compose.onAllNodesWithTag("subscriptions_screen").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Отмена R5b").assertDoesNotExist()
         compose.onNodeWithTag("tab_finance").performClick()
         compose.waitUntil(8_000) { compose.onAllNodesWithText("Активных подписок пока нет").fetchSemanticsNodes().isNotEmpty() }
+        compose.openArchive()
+        compose.onAllNodesWithTag("archive_$id").assertCountEquals(1)
+        compose.onNodeWithTag("archive_$id").assert(hasText("Отмена R5b"))
+        shot("details-auto-archived")
     }
 
     @Test fun archiveReturnsHomeAndCustomRestoreKeepsUuidAppearanceAndPeriod() {
@@ -203,33 +194,32 @@ class R5bLifecycleUiTest {
         compose.onNodeWithText(formatTrackerRub(22000)).assertExists()
     }
 
-    @Test fun recreationKeepsTheCancellationFormAndBackClosesTheCalendarFirst() {
+    @Test fun recreationKeepsTheCancellationScreenAndBackReturnsToActiveDetails() {
         create("Поворот R5b", "80")
         openDetails("Поворот R5b")
         compose.openDetailsManagement()
-        compose.onNodeWithText("Отметить отмену").performClick()
+        compose.onNodeWithText("Отменить подписку").performClick()
         val today = LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yy"))
         compose.activityRule.scenario.recreate()
-        compose.onNodeWithTag("details_field_end").assertTextContains(today)
-        compose.onNodeWithText("Отмените подписку у поставщика. Будущие платежи и напоминания будут исключены из учёта").assertExists()
-        compose.onNodeWithTag("details_date_picker_end").performScrollTo().performClick()
-        compose.onNodeWithTag("editor_date_sheet").assertExists()
+        compose.onNodeWithTag("cancellation_end_date").assertTextEquals(today)
+        compose.onNodeWithText("Отмените подписку у поставщика. Дата доступа рассчитана по вашему расписанию.").assertExists()
+        compose.onNodeWithTag("details_date_picker_end").assertDoesNotExist()
         device.pressBack()
-        compose.onNodeWithTag("details_field_end").assertTextContains(today)
-        compose.onNodeWithTag("cancellation_back").performClick()
+        compose.onNodeWithTag("cancellation_screen").assertDoesNotExist()
         compose.onNodeWithText("Активна").assertIsDisplayed()
     }
 
     @Test fun collapsedIncompatibleAnchorIsRevealedAndCanBeCorrected() = F4Evidence(
         compose, "R5bLifecycleUiTest.collapsedIncompatibleAnchorIsRevealedAndCanBeCorrected",
     ).run {
-        create("Календарная опора", "175")
+        create("Календарная опора", "175", due = LocalDate.now().plusDays(2))
         val id = openDetails("Календарная опора")
         compose.openDetailsManagement()
-        compose.onNodeWithText("Отметить отмену").performClick()
+        compose.onNodeWithText("Отменить подписку").performClick()
         confirm()
         val resume = compose.onNodeWithText("Возобновить")
-        val nextMonth = LocalDate.now().plusMonths(1).withDayOfMonth(15)
+        val today = LocalDate.now()
+        val nextMonth = today.plusMonths(1).withDayOfMonth(15).coerceIn(today,today.plusMonths(1))
         awaitSaveFeedbackGone()
         resume.assertIsDisplayed().assertIsEnabled().assertHasClickAction()
         val before = tapSnapshot("before Reactivate click", resume)
@@ -267,11 +257,11 @@ class R5bLifecycleUiTest {
         create("Экран отмены", "180")
         val id = openDetails("Экран отмены")
         compose.openDetailsManagement()
-        compose.onNodeWithText("Отметить отмену").performClick()
+        compose.onNodeWithText("Отменить подписку").performClick()
         compose.onNodeWithTag("cancellation_screen").assertIsDisplayed()
         compose.onNode(isDialog()).assertDoesNotExist()
         compose.onNodeWithTag("details_$id").assertDoesNotExist()
-        compose.selectWheelDate("details_field_end", LocalDate.now().plusDays(2))
+        compose.onNodeWithTag("details_field_end").assertDoesNotExist()
         device.pressBack()
         compose.onNodeWithTag("cancellation_screen").assertDoesNotExist()
         compose.onNodeWithTag("details_$id").assertIsDisplayed()
@@ -279,7 +269,7 @@ class R5bLifecycleUiTest {
         compose.openDetailsManagement()
         compose.onNodeWithTag("details_action_disable").performClick()
         val today = LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yy"))
-        compose.onNodeWithTag("details_field_end").assertTextContains(today)
+        compose.onNodeWithTag("cancellation_end_date").assertTextEquals(today)
         compose.onNodeWithTag("cancellation_back").performTouchInput { click() }
         compose.onNodeWithTag("details_$id").assertIsDisplayed()
     }
@@ -292,11 +282,11 @@ class R5bLifecycleUiTest {
         val primary = compose.onNodeWithTag("details_primary").assertIsDisplayed().fetchSemanticsNode()
         assertTrue(primary.boundsInRoot.height >= 48f * compose.density.density)
         compose.onNodeWithTag("details_menu").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Отметить отмену").assertIsDisplayed()
+        compose.onNodeWithText("Отменить подписку").assertIsDisplayed()
         compose.onNodeWithText("Архивировать").assertIsDisplayed()
         compose.onNodeWithText("Удалить подписку").assertIsDisplayed()
         device.pressBack()
-        compose.onNodeWithText("Отметить отмену").assertDoesNotExist()
+        compose.onNodeWithText("Отменить подписку").assertDoesNotExist()
     }
 
     @Test fun captureDetailsArchiveAndLifecycleFrames() {
@@ -304,26 +294,20 @@ class R5bLifecycleUiTest {
         compose.waitForIdle(); shot("archive-empty")
         device.pressBack()
         compose.onNodeWithTag("tab_subscriptions").performClick()
-        create("Кадр R5b", "499", catalog = true)
+        create("Кадр R5b", "499", catalog = true, due = LocalDate.now().plusDays(10))
         openDetails("Кадр R5b")
         compose.waitForIdle(); shot("details-active")
         compose.openDetailsManagement()
         compose.waitForIdle(); shot("menu-active")
-        compose.onNodeWithText("Отметить отмену").performClick()
+        compose.onNodeWithText("Отменить подписку").performClick()
         compose.waitForIdle(); shot("cancellation-screen")
-        compose.onNodeWithTag("details_date_picker_end").performScrollTo().performClick()
-        compose.onNodeWithTag("editor_date_sheet").assertExists()
-        compose.waitForIdle(); shot("end-calendar")
-        device.pressBack()
+        compose.onNodeWithTag("cancellation_access_card").assertIsDisplayed()
         confirm()
         compose.waitUntil(8_000) { compose.onAllNodesWithText("Отменена").fetchSemanticsNodes().isNotEmpty() }
-        compose.waitForIdle(); shot("details-cancelled-ended")
         compose.openDetailsManagement()
         compose.waitForIdle(); shot("menu-cancelled")
-        compose.onNodeWithText("Изменить окончание доступа").performClick()
-        compose.selectWheelDate("details_field_end", LocalDate.now().plusDays(10))
-        confirm()
-        compose.waitUntil(8_000) { compose.onAllNodesWithTag("details_progress", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Изменить окончание доступа").assertDoesNotExist()
+        device.pressBack()
         compose.waitForIdle(); shot("details-cancelled")
         compose.onNodeWithText("Возобновить").performClick()
         compose.waitForIdle(); shot("resume-form")
@@ -376,7 +360,7 @@ class R5bLifecycleUiTest {
         compose.onNodeWithText("Редактировать").assertIsDisplayed()
         compose.waitForIdle(); shot("details-system-font-2")
         compose.openDetailsManagement()
-        compose.onNodeWithText("Отметить отмену").assertIsDisplayed()
+        compose.onNodeWithText("Отменить подписку").assertIsDisplayed()
         compose.onNodeWithText("Архивировать").assertIsDisplayed()
         compose.onNodeWithText("Удалить подписку").assertIsDisplayed()
         compose.waitForIdle(); shot("menu-system-font-2")
@@ -408,7 +392,8 @@ class R5bLifecycleUiTest {
         month.performClick().assertIsSelected()
     }
 
-    private fun create(name: String, amount: String, catalog: Boolean = false, diagnosticName: String? = null) {
+    private fun create(name: String, amount: String, catalog: Boolean = false, diagnosticName: String? = null,
+        due: LocalDate? = null) {
         compose.waitUntil(8_000) { compose.onAllNodesWithContentDescription("Добавить подписку").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Добавить подписку").performClick()
         compose.waitUntil(8_000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
@@ -418,7 +403,8 @@ class R5bLifecycleUiTest {
         }
         compose.onNodeWithTag("field_name").performTextInput(name)
         compose.onNodeWithTag("field_amount").performTextInput(amount)
-        val save = compose.onNodeWithTag("editor_save")
+        due?.let { compose.selectWheelDate("field_date",it) }
+        val save = compose.onNodeWithTag("editor_save").performScrollTo().assertIsDisplayed()
         if (diagnosticName == null) {
             save.performClick()
             compose.waitUntil(8_000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
@@ -437,8 +423,8 @@ class R5bLifecycleUiTest {
     }
 
     private fun confirm() {
-        compose.onNodeWithText("Подтвердить").performClick()
-        compose.waitUntil(8_000) { compose.onAllNodesWithText("Подтвердить").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("details_submit").performScrollToIfScrollable().performClick()
+        compose.waitUntil(8_000) { compose.onAllNodesWithTag("details_submit").fetchSemanticsNodes().isEmpty() }
     }
 
     private fun orient(request: Int, expected: Int) {
@@ -552,8 +538,7 @@ class R5bFontScaleUiTest {
             if (dialog.value) com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme {
                 com.glebskorobogatov.subscriptiontracker.ui.details.DetailsActionDialog(
                     com.glebskorobogatov.subscriptiontracker.ui.preview.DetailsEditorPreviewData.details.copy(
-                        action = com.glebskorobogatov.subscriptiontracker.ui.details.DetailsAction.Disable,
-                        fields = mapOf("end" to "2027-03-31")),
+                        action = com.glebskorobogatov.subscriptiontracker.ui.details.DetailsAction.Disable),
                     { _, _ -> }, {}, {}, {})
             } else com.glebskorobogatov.subscriptiontracker.ui.preview.DetailsDemo()
         }
@@ -562,17 +547,17 @@ class R5bFontScaleUiTest {
         assertTrue(primary.boundsInRoot.height >= 48f * compose.density.density)
         compose.waitForIdle(); shot("details-font-2")
         compose.onNodeWithTag("details_menu").performClick()
-        compose.onNodeWithText("Отметить отмену").assertIsDisplayed()
+        compose.onNodeWithText("Отменить подписку").assertIsDisplayed()
         compose.onNodeWithText("Архивировать").assertIsDisplayed()
         compose.onNodeWithText("Удалить подписку").assertIsDisplayed()
         val item = compose.onNodeWithText("Удалить подписку").fetchSemanticsNode()
         assertTrue(item.boundsInRoot.height >= 48f * compose.density.density)
         compose.waitForIdle(); shot("menu-font-2")
         compose.runOnIdle { dialog.value = true }
-        compose.onNodeWithText("Подтвердить").assertIsDisplayed()
+        compose.onNodeWithText("Подтвердить отмену").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("cancellation_back").assertIsDisplayed()
-        compose.onNodeWithTag("details_field_end").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("details_date_picker_end").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("cancellation_end_date").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("details_date_picker_end").assertDoesNotExist()
         compose.waitForIdle(); shot("cancel-font-2")
     }
 
@@ -587,18 +572,17 @@ class R5bFontScaleUiTest {
             com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme {
                 com.glebskorobogatov.subscriptiontracker.ui.details.DetailsActionDialog(
                     com.glebskorobogatov.subscriptiontracker.ui.preview.DetailsEditorPreviewData.details.copy(
-                        action = com.glebskorobogatov.subscriptiontracker.ui.details.DetailsAction.Disable,
-                        fields = mapOf("end" to "2027-03-31")),
+                        action = com.glebskorobogatov.subscriptiontracker.ui.details.DetailsAction.Disable),
                     { _, _ -> }, {}, {}, {})
             }
         }
-        compose.onNodeWithText("Подтвердить").assertIsDisplayed()
+        compose.onNodeWithText("Подтвердить отмену").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("cancellation_back").assertIsDisplayed()
-        compose.onNodeWithTag("details_date_picker_end").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("details_date_picker_end").assertDoesNotExist()
         compose.waitForIdle(); shot("cancel-landscape-font-2")
     }
 
-    @Test fun landscapeFontTwoCanAdjustDateAndReachBothActionsWithoutOpeningIme() {
+    @Test fun landscapeFontTwoShowsTheCalculatedDateAndBothActionsWithoutOpeningIme() {
         compose.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         compose.waitUntil(10_000) {
             var landscape = false
@@ -610,18 +594,17 @@ class R5bFontScaleUiTest {
         }
         var cancelled = false
         compose.setContent {
-            val end = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("2027-03-31") }
             com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme {
                 com.glebskorobogatov.subscriptiontracker.ui.details.CancellationScreen(
                     com.glebskorobogatov.subscriptiontracker.ui.preview.DetailsEditorPreviewData.details.copy(
-                        action = com.glebskorobogatov.subscriptiontracker.ui.details.DetailsAction.Disable,
-                        fields = mapOf("end" to end.value)),
-                    { _, value -> end.value = value }, {}, { cancelled = true }, {})
+                        action = com.glebskorobogatov.subscriptiontracker.ui.details.DetailsAction.Disable),
+                    {}, { cancelled = true }, {})
             }
         }
-        compose.selectWheelDate("details_field_end", LocalDate.of(2027, 4, 30))
-        compose.onNodeWithTag("details_date_picker_end").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("details_submit").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithTag("cancellation_end_date").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("details_field_end").assertDoesNotExist()
+        compose.onNodeWithTag("details_date_picker_end").assertDoesNotExist()
+        compose.onNodeWithTag("details_submit").performScrollTo().assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag("cancellation_back").assertIsDisplayed().assertIsEnabled()
         compose.runOnIdle {
             assertFalse(ViewCompat.getRootWindowInsets(compose.activity.window.decorView)

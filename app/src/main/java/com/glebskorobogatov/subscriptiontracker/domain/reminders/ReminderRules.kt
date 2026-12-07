@@ -122,11 +122,17 @@ class ReminderRules(private val calendar: DefaultRenewalCalendar = DefaultRenewa
             input.validate()
             if (!input.subscription.participatesInCalculations || input.renewalOffsets.isEmpty()) return@flatMap emptyList()
             try {
-                // Verify representability, even when the bounded range contains no event.
-                if (calendar.firstOnOrAfter(input.subscription.schedule,today) == null)
-                    throw CalendarCalculationException("No representable next renewal date")
                 val dueUntil = until.plusDays(input.renewalOffsets.max().toLong())
-                calendar.upcomingEvents(input.subscription.schedule,today,dueUntil).flatMap { due ->
+                val dueDates = when (val schedule = input.subscription.schedule) {
+                    is ManualPaymentSchedule -> sequenceOf(schedule.date).filter { it >= today && it < dueUntil }
+                    is RecurringSchedule -> {
+                        // Verify representability even when the bounded range contains no event.
+                        if (calendar.firstOnOrAfter(schedule, today) == null)
+                            throw CalendarCalculationException("No representable next renewal date")
+                        calendar.upcomingEvents(schedule, today, dueUntil).asSequence()
+                    }
+                }
+                dueDates.flatMap { due ->
                     input.renewalOffsets.asSequence().map { offset ->
                         PlannedReminder(input.subscription.id,ReminderEventType.RENEWAL,due,offset,
                             due.minusDays(offset.toLong()).atTime(time))
@@ -146,7 +152,10 @@ class ReminderRules(private val calendar: DefaultRenewalCalendar = DefaultRenewa
     /** Permission context is independent of whether an occurrence falls in this week's horizon. */
     fun eligibleForPermission(input: ReminderSubscription, today: LocalDate): Boolean =
         input.subscription.participatesInCalculations && input.renewalOffsets.isNotEmpty() &&
-            calendar.firstOnOrAfter(input.subscription.schedule,today) != null
+            when (val schedule = input.subscription.schedule) {
+                is ManualPaymentSchedule -> schedule.date >= today
+                is RecurringSchedule -> calendar.firstOnOrAfter(schedule, today) != null
+            }
 
     private inline fun <T> calculation(block: () -> T): T = try { block() }
         catch(error: DateTimeException) { throw ReminderCalculationException("Reminder date/time outside supported range",error) }

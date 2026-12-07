@@ -12,6 +12,7 @@ import com.glebskorobogatov.subscriptiontracker.domain.subscription.Subscription
 import java.time.*
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.*
 
@@ -85,10 +86,15 @@ class SubscriptionUseCases(
     private val lifecycle: LifecycleRepository = LifecycleRepository(database),
     private val reminderChanges: com.glebskorobogatov.subscriptiontracker.data.reminders.ReminderChanges = com.glebskorobogatov.subscriptiontracker.data.reminders.ReminderChanges(),
     private val assetStore: com.glebskorobogatov.subscriptiontracker.data.assets.AssetStore? = null,
+    private val todayForMutation: () -> LocalDate = { date.today.value },
+    private val backgroundArchives: Flow<Long> = flowOf(0L),
 ) {
     private val editor = SubscriptionEditor(database)
     private val source = RoomLocalDataSource(database, settingsRepository)
-    val subscriptions = source.subscriptions.distinctUntilChanged()
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun <T> observeRoom(query: () -> Flow<T>): Flow<T> =
+        backgroundArchives.flatMapLatest { query() }.distinctUntilChanged()
+    val subscriptions = observeRoom { source.subscriptions }
     val settings = source.settings
     private val domainSubscriptions = subscriptions.map { rows -> rows.map { it.toDomain() } }.distinctUntilChanged()
     val groups = combine(domainSubscriptions, date.today, ::groupSubscriptions).distinctUntilChanged().flowOn(Dispatchers.Default)
@@ -97,7 +103,7 @@ class SubscriptionUseCases(
     val archive = groups.map { it.archived }.distinctUntilChanged()
     val forecasts: Flow<SubscriptionForecastSnapshot> = forecastSnapshots(subscriptions, date.today)
 
-    fun details(id: UUID): Flow<SubscriptionDetails?> = combine(database.subscriptions().observeDetails(id), date.today) { row, today ->
+    fun details(id: UUID): Flow<SubscriptionDetails?> = combine(observeRoom { database.subscriptions().observeDetails(id) }, date.today) { row, today ->
         row?.let { detailsSnapshot(it,today) }
     }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
@@ -112,7 +118,7 @@ class SubscriptionUseCases(
     suspend fun createSubscription(draft: SubscriptionDraft, recordedAt: Instant) = reminderChanges.write {
         val image = draft.logoAssetId?.let { assetStore?.prepared(it) }
         try {
-            editor.create(draft, recordedAt, date.today.value, image).also { image?.let { assetStore?.finish(it.id) } }
+            editor.create(draft, recordedAt, todayForMutation(), image).also { image?.let { assetStore?.finish(it.id) } }
         } catch (error: Exception) {
             image?.let { if (database.assets().find(it.id) == null) assetStore?.removeFile(it) }
             throw error
@@ -121,7 +127,7 @@ class SubscriptionUseCases(
     suspend fun editSubscription(expected: SubscriptionEntity, edit: SubscriptionEdit, changedAt: Instant) = reminderChanges.write {
         val prepared = (edit.image as? ImageEdit.Set)?.let { requireNotNull(assetStore).prepared(it.assetId) }
         try {
-            editor.edit(expected, edit, changedAt, date.today.value, prepared).also {
+            editor.edit(expected, edit, changedAt, todayForMutation(), prepared).also {
                 prepared?.let { assetStore?.finish(it.id) }
                 if (expected.logoAssetId != it.logoAssetId) expected.logoAssetId?.let { id -> runCatching { cleanupAsset(id) } }
             }
@@ -137,16 +143,21 @@ class SubscriptionUseCases(
         orphan?.let { assetStore?.removeFile(it) }
     }
     /** Target lifecycle operations, serialized with reminder reconciliation. */
-    suspend fun changeLifecycle(expected: SubscriptionEntity, command: LifecycleCommand, changedAt: Instant) = reminderChanges.write { lifecycle.execute(expected, command, changedAt, date.today.value) }
+    suspend fun changeLifecycle(expected: SubscriptionEntity, command: LifecycleCommand, changedAt: Instant) = reminderChanges.write {
+        lifecycle.execute(expected, command, changedAt, todayForMutation())
+    }
     suspend fun deleteSubscription(expected: SubscriptionEntity, confirmed: Boolean) = reminderChanges.write {
         lifecycle.delete(expected, confirmed)
         expected.logoAssetId?.let { runCatching { cleanupAsset(it) } }
     }
     suspend fun updateSettings(transform: (Settings) -> Settings) =
         updateStoredSettings(settingsRepository, reminderChanges, transform)
-    /** Calendar refresh never changes subscription status or writes to Room. */
+    /** Reconcile expired cancellations before the new local day reaches the read models. */
     suspend fun refreshToday(today: LocalDate, changedAt: Instant) {
-        reminderChanges.write { date.update(today) }
+        reminderChanges.write {
+            withContext(Dispatchers.IO) { database.subscriptions().archiveExpiredCancellations(today, changedAt) }
+            date.update(today)
+        }
     }
 }
 

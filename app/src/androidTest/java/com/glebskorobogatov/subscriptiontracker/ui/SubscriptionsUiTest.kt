@@ -189,9 +189,9 @@ class SubscriptionsUiTest {
         compose.onNodeWithTag("forecast_summary").assertDoesNotExist()
     }
     @Test fun cancelledRowsAreBelowActiveWithoutDuplicatesOrProblemStates() {
-        val cancelled=create("Отменённая")
         val end=day.plusDays(4)
-        runBlocking { use.changeLifecycle(cancelled,LifecycleCommand.Cancel(end),now) }
+        val cancelled=create("Отменённая",end)
+        runBlocking { use.changeLifecycle(cancelled,LifecycleCommand.Cancel(),now) }
         val active=create("Обычная")
         start(); awaitContent(2)
         val state=vm.state.value as SubscriptionsUiState.Content

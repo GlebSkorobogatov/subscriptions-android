@@ -15,11 +15,6 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -31,8 +26,8 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.glebskorobogatov.subscriptiontracker.R
-import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerCalendarSheet
-import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerDateField
+import com.glebskorobogatov.subscriptiontracker.domain.lifecycle.CancellationReview
+import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerDesign
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerDimensions
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerIconButton
@@ -41,12 +36,12 @@ import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerSecondaryButton
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerSurface
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerSurfaceRole
 import com.glebskorobogatov.subscriptiontracker.ui.design.trackerPageHorizontalPadding
+import java.time.temporal.ChronoUnit.DAYS
 
 @Composable
 internal fun CancellationScreen(
     state: DetailsUiState,
-    onChange: (String, String) -> Unit,
-    onSubmit: () -> Unit,
+    onSubmit: (CancellationReview) -> Unit,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
 ) {
@@ -54,9 +49,8 @@ internal fun CancellationScreen(
     val busy = state.phase == DetailsPhase.OperationInProgress
     val locked = busy || state.frozen
     val enabled = state.phase == DetailsPhase.Content && !state.conflicted
-    val end = state.fields["end"]?.let { runCatching { parseCancellationDate(it) }.getOrNull() }
-    var calendarOpen by rememberSaveable { mutableStateOf(false) }
-    var dateMoving by remember { mutableStateOf(false) }
+    val review = state.cancellationReview
+    val end = review?.endExclusive
     val horizontal = trackerPageHorizontalPadding()
 
     Column(
@@ -80,9 +74,24 @@ internal fun CancellationScreen(
                 .testTag("details_action_form"),
             verticalArrangement = Arrangement.spacedBy(TrackerDimensions.contentSpacing),
         ) {
-            TrackerSurface(Modifier.fillMaxWidth(), TrackerSurfaceRole.SUBTLE) {
-                Text(stringResource(R.string.details_cancellation_message), Modifier.padding(12.dp),
-                    style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.details_cancellation_message), style = MaterialTheme.typography.bodyMedium)
+            TrackerSurface(Modifier.fillMaxWidth().testTag("cancellation_access_card"), TrackerSurfaceRole.SUBTLE) {
+                Column(Modifier.padding(TrackerDimensions.contentSpacing), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.editor_end), style = MaterialTheme.typography.labelLarge)
+                    Text(end?.formatCalendarDate() ?: stringResource(R.string.access_unknown),
+                        style = MaterialTheme.typography.titleLarge, modifier = Modifier.testTag("cancellation_end_date"))
+                    if (end != null) {
+                        val remaining = DAYS.between(state.today, end).coerceAtLeast(0L)
+                        Text(stringResource(R.string.cancellation_days_remaining, remaining), Modifier.testTag("cancellation_remaining"),
+                            style = MaterialTheme.typography.bodyMedium, color = TrackerDesign.colors.textSecondary)
+                    }
+                }
+            }
+            if (review != null && end == null) {
+                Text(stringResource(R.string.cancellation_unknown_end), style = MaterialTheme.typography.bodyMedium)
+            }
+            if (state.data?.calendarError == true) {
+                Text(stringResource(R.string.projection_calendar_error), color = TrackerDesign.colors.error)
             }
             state.error?.let {
                 Text(stringResource(it), color = TrackerDesign.colors.error,
@@ -94,25 +103,14 @@ internal fun CancellationScreen(
             } else {
                 DetailsReload(state, onRefresh)
             }
-            TrackerDateField(
-                end, state.today, R.string.editor_end, "details_field_end", "details_date_picker_end",
-                enabled && !locked,
-                onChange = { onChange("end", requireNotNull(it).toString()) },
-                onOpenCalendar = { calendarOpen = true },
-                onMotion = { dateMoving = it },
+            TrackerPrimaryButton(
+                stringResource(if (state.frozen && !busy) R.string.details_retry else R.string.cancellation_confirm),
+                { review?.let(onSubmit) },
+                Modifier.align(Alignment.CenterHorizontally).testTag("details_submit"),
+                enabled = enabled && review != null,
+                loading = busy,
+                compact = true,
             )
         }
-        TrackerPrimaryButton(
-            stringResource(if (state.frozen && !busy) R.string.details_retry else R.string.details_confirm),
-            onSubmit,
-            Modifier.align(Alignment.CenterHorizontally)
-                .padding(horizontal = horizontal, vertical = 8.dp).testTag("details_submit"),
-            enabled = enabled && !dateMoving && end != null,
-            loading = busy,
-            compact = true,
-        )
-    }
-    if (calendarOpen && !locked) {
-        TrackerCalendarSheet(end, state.today, { calendarOpen = false }) { date -> onChange("end", date.toString()) }
     }
 }

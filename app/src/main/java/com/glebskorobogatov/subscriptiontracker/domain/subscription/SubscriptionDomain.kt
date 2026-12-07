@@ -66,16 +66,11 @@ class SubscriptionDomain(private val calendar: DefaultRenewalCalendar = DefaultR
         return SubscriptionPeriod(due, due?.let { DAYS.between(today, it) }, fraction)
     }
 
-    fun cancel(s: SubscriptionRecord, today: LocalDate, endExclusive: LocalDate = nextDue(s.schedule, today)): SubscriptionRecord {
+    fun cancel(s: SubscriptionRecord, today: LocalDate): SubscriptionRecord {
         require(s.state == SubscriptionState.ACTIVE)
         val due = nextDue(s.schedule, today)
-        return s.copy(state = SubscriptionState.CANCELLED, cancelledAccessEndExclusive = endExclusive,
-            frozenCancelledPeriodStart = start(s, due), periodStart = null)
-    }
-
-    fun editEnd(s: SubscriptionRecord, endExclusive: LocalDate): SubscriptionRecord {
-        require(s.state == SubscriptionState.CANCELLED)
-        return s.copy(cancelledAccessEndExclusive = endExclusive)
+        return s.copy(state = SubscriptionState.CANCELLED, cancelledAccessEndExclusive = due,
+            frozenCancelledPeriodStart = due?.let { start(s, it) }, periodStart = null)
     }
 
     fun archive(s: SubscriptionRecord, today: LocalDate, confirmed: Boolean): SubscriptionRecord {

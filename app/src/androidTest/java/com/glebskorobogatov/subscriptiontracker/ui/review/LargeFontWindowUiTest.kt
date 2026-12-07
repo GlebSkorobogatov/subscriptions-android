@@ -12,6 +12,7 @@ import com.glebskorobogatov.subscriptiontracker.app.LargeFontReviewActivity
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
 import com.glebskorobogatov.subscriptiontracker.ui.design.formatTrackerRub
 import com.glebskorobogatov.subscriptiontracker.ui.openSettingsOffsets
+import com.glebskorobogatov.subscriptiontracker.ui.performScrollToIfScrollable
 import com.glebskorobogatov.subscriptiontracker.ui.editor.CatalogPickerDialog
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme
 import org.junit.*
@@ -43,20 +44,18 @@ class LargeFontWindowUiTest {
             for((s,action,cancel) in listOf(
 
                 Triple(ReviewScene.DeleteDialog,"Удалить","Отмена"),
-                Triple(ReviewScene.EditEndDialog,"Подтвердить","Отмена"),
-                Triple(ReviewScene.DisableDialog,"Подтвердить","Назад"),Triple(ReviewScene.ReactivateDialog,"Сохранить","Отмена"),
+                Triple(ReviewScene.DisableDialog,"Подтвердить отмену","Назад"),Triple(ReviewScene.ReactivateDialog,"Сохранить","Отмена"),
                 Triple(ReviewScene.ArchiveDialog,"Подтвердить","Отмена"),
 
                 Triple(ReviewScene.UnsavedDialog,text(R.string.editor_discard),text(R.string.editor_continue)))) {
                 compose.runOnIdle { scene.value = s }
-                compose.onNodeWithText(action).assertIsDisplayed().assertHasClickAction()
+                compose.onNodeWithText(action).performScrollToIfScrollable().assertIsDisplayed().assertHasClickAction()
                 val back = if (s == ReviewScene.DisableDialog) compose.onNodeWithContentDescription(cancel)
                     else compose.onNodeWithText(cancel)
                 back.assertIsDisplayed().assertHasClickAction()
                 val field = when(s) {
                     ReviewScene.ReactivateDialog -> "details_field_amount"
-                    ReviewScene.EditEndDialog -> "details_date_picker_end"
-                    ReviewScene.DisableDialog -> "details_date_picker_end"
+                    ReviewScene.DisableDialog -> "details_submit"
                     else -> null
                 }
                 field?.let {

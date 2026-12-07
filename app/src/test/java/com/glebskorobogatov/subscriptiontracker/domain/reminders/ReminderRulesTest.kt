@@ -50,17 +50,32 @@ class ReminderRulesTest {
         val atTen = plan(s,time = LocalTime.of(10,0))
         assertEquals(before.map { it.key },atTen.map { it.key })
         assertFalse(rules.matchesCurrentSchedule(before.first(),listOf(s),LocalTime.of(10,0),start,utc))
-        val moved = s.copy(subscription = s.subscription.copy(schedule = RecurringSchedule.starting(d("2027-01-30"),s.subscription.schedule.frequency)))
+        val schedule = s.subscription.schedule as RecurringSchedule
+        val moved = s.copy(subscription = s.subscription.copy(schedule = RecurringSchedule.starting(d("2027-01-30"),schedule.frequency)))
         assertNotEquals(before.map { it.key }.toSet(),plan(moved).map { it.key }.toSet())
         assertFalse(rules.matchesCurrentSchedule(before.first(),listOf(moved),nine,start,utc))
     }
     @Test fun zoneChangePreservesNineCalendarDueAnchorAndKeysButChangesInstant() {
         val s = input(); val a = ZoneId.of("Europe/Amsterdam"); val b = ZoneId.of("Asia/Yekaterinburg")
         val x = plan(s,zone = a); val y = plan(s,zone = b)
-        assertEquals(x,y); assertEquals(s.subscription.schedule.anchor,RenewalAnchor.from(d("2027-01-31")))
+        assertEquals(x,y); assertEquals((s.subscription.schedule as RecurringSchedule).anchor,RenewalAnchor.from(d("2027-01-31")))
         assertEquals(nine,rules.resolveLocal(x.first().plannedLocalDateTime,b).toLocalTime())
         assertNotEquals(rules.resolveLocal(x.first().plannedLocalDateTime,a).toInstant(),rules.resolveLocal(x.first().plannedLocalDateTime,b).toInstant())
         assertEquals(Duration.ofHours(4),Duration.between(rules.resolveLocal(x.first().plannedLocalDateTime,b).toInstant(),rules.resolveLocal(x.first().plannedLocalDateTime,a).toInstant()))
+    }
+
+    @Test fun manuallyDatedPaymentSchedulesOnlyTheKnownDateAndNoSubsequentWarnings() {
+        val due = d("2027-01-31")
+        val input = input().let { it.copy(subscription = it.subscription.copy(schedule = ManualPaymentSchedule(due))) }
+        val planned = plan(input)
+        assertEquals(listOf(due, due), planned.map { it.targetDate })
+        assertTrue(rules.eligibleForPermission(input,due))
+        val nextDay = Instant.parse("2027-02-01T00:00:00Z")
+        assertFalse(rules.eligibleForPermission(input,due.plusDays(1)))
+        assertTrue(plan(input,nextDay).isEmpty())
+        assertTrue(rules.dueMessages(listOf(input),nine,planned,nextDay,utc).isEmpty())
+        val cancelled = input.copy(subscription = SubscriptionDomain().cancel(input.subscription,due.minusDays(1)))
+        assertTrue(plan(cancelled).isEmpty())
     }
     @Test fun amsterdamSpringGapUsesFirstValidTimeWithoutChangingLogicalDateOrTime() {
         val local = LocalDateTime.parse("2027-03-28T02:30"); val zone = ZoneId.of("Europe/Amsterdam")

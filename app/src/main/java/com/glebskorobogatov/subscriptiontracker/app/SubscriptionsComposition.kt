@@ -58,7 +58,9 @@ class SubscriptionsComposition(context: Context,
     private fun requireCurrent(id: java.util.UUID) {
         if (ActiveDataset.guarded(id, activeDataset) { true } != true) throw StorageUnavailable(StorageFailure.STALE_GENERATION)
     }
-    override fun today(): LocalDate = current?.date?.today?.value ?: LocalDate.now()
+    private val currentDate = CurrentDate(LocalDate.now())
+    override fun today(): LocalDate = currentDate.today.value
+    override fun todayChanges() = currentDate.today
     private val context = context.applicationContext
 
     override fun observe(refreshes: Flow<Unit>): Flow<SubscriptionsUiState> = flow {
@@ -81,8 +83,10 @@ class SubscriptionsComposition(context: Context,
                     assets.sweep(known)
                 } ?: throw StorageUnavailable(StorageFailure.STALE_GENERATION)
             }
-            val useCases = SubscriptionUseCases(db, settings.repository, CurrentDate(LocalDate.now()), reminderChanges = changes,
-                assetStore = assets)
+            val useCases = SubscriptionUseCases(db, settings.repository, currentDate, reminderChanges = changes,
+                assetStore = assets, todayForMutation = { LocalDate.now() },
+                backgroundArchives = com.glebskorobogatov.subscriptiontracker.data.reminders.BackgroundArchiveChanges.observe(
+                    context.getDatabasePath("subscriptions-$id.db").canonicalPath))
             gate.withLock { requireCurrent(id); current = useCases; datasetId = id }
             emitAll(observeSession(useCases, refreshes))
         } catch (error: Exception) { throw storageFailure(error)

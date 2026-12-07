@@ -40,7 +40,8 @@ class ReminderRuntime(
     private val acquireSettings: suspend (Context, UUID) -> DatasetSettingsFactory.Lease = DatasetSettingsFactory::acquire,
 ) {
     private val context = context.applicationContext
-    private fun gate(id: UUID) = ReminderChanges.gate(context.getDatabasePath("subscriptions-$id.db").canonicalPath)
+    private fun datasetPath(id: UUID) = context.getDatabasePath("subscriptions-$id.db").canonicalPath
+    private fun gate(id: UUID) = ReminderChanges.gate(datasetPath(id))
 
     private suspend fun <T> session(id: UUID, action: suspend (TrackerDatabase, DatasetSettingsFactory.Lease) -> T): T? {
         if (generation.current() != id) return null
@@ -66,11 +67,15 @@ class ReminderRuntime(
             return@withContext
         }
         session(id) { db, lease ->
-            ReminderReconciliation.run(context.getDatabasePath("subscriptions-$id.db").canonicalPath,
+            val path = datasetPath(id)
+            ReminderReconciliation.run(path,
                 snapshot = { gate(id).withLock {
                     val settings = lease.repository.settings.first()
                     val instant = now(); val localZone = zone()
                     generation.ifCurrent(id) {
+                        if (db.subscriptions().archiveExpiredCancellations(instant.atZone(localZone).toLocalDate(), instant) > 0) {
+                            BackgroundArchiveChanges.committed(path)
+                        }
                         val ledger = ReminderLedger(db, id)
                         ledger.reconcile(settings, instant, localZone, publisher)
                             .filter { it.failureCount < ReminderScheduling.MAX_FAILURES }

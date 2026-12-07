@@ -10,6 +10,7 @@ import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
+import java.time.LocalDate
 import java.util.UUID
 import org.junit.*
 import org.junit.Assert.*
@@ -26,6 +27,7 @@ class DetailsViewModelTest {
         generation: UUID? = null, operation: suspend () -> Unit = { error("Unknown outcome") }): DetailsViewModel {
         val owner = SubscriptionsViewModel(object : SubscriptionsSource {
             override fun activeDatasetId() = generation
+            override fun today() = LocalDate.of(2027,2,20)
             override fun observe(refreshes: Flow<Unit>) = flowOf(SubscriptionsUiState.Empty())
             override fun details(id: UUID) = values
             override suspend fun <T> perform(block: suspend (SubscriptionUseCases) -> T): T { operation(); error("Not executed") }
@@ -167,6 +169,7 @@ class DetailsViewModelTest {
         assertEquals(com.glebskorobogatov.subscriptiontracker.R.string.details_anchor_invalid, vm.state.value.error)
         assertEquals(0, calls)
         vm.changeFrequency("MONTH", "1")
+        vm.change("date", "2027-02-28")
         vm.submit()
         runCurrent()
         assertEquals(1, calls)
@@ -193,14 +196,16 @@ class DetailsViewModelTest {
             assertNull(vm.state.value.action); assertFalse(saved.contains("snapshot"))
         }
     }
-    @Test fun compatibleDraftRetainsCompleteExpectedSnapshotAndDoesNotSubmitOnRestore() = runTest(dispatcher) {
+    @Test fun legacyCancellationDraftDiscardsItsManualEndAndDoesNotSubmitOnRestore() = runTest(dispatcher) {
         var calls = 0
         val snapshot = SubscriptionSnapshot.snapshot(detailsRow())
         val saved = SavedStateHandle(mapOf("action" to "Disable","snapshot" to snapshot,
             "fields" to hashMapOf("end" to "2027-02-28"),"sent" to false))
-        val vm = model(saved,operation = { calls++ }); runCurrent()
+        val due = java.time.LocalDate.of(2027,3,31)
+        val vm = model(saved,values = flowOf(detail.copy(period = SubscriptionPeriod(due, 4L, 0.6))),operation = { calls++ }); runCurrent()
         assertEquals(DetailsAction.Disable,vm.state.value.action)
-        assertEquals("2027-02-28",vm.state.value.fields["end"])
+        assertNull(vm.state.value.fields["end"])
+        assertEquals(due,vm.state.value.cancellationReview?.endExclusive)
         assertEquals(snapshot,saved.get<ArrayList<String>>("snapshot")); assertEquals(0,calls)
     }
     @Test fun restoredGenerationMismatchBlocksMutationBeforePerform() = runTest(dispatcher) {
@@ -210,13 +215,13 @@ class DetailsViewModelTest {
         val vm = model(saved,generation = UUID(0,2),operation = { calls++ }); runCurrent()
         vm.submit(); runCurrent(); assertTrue(vm.state.value.conflicted); assertEquals(0,calls)
     }
-    @Test fun onlyTargetStatesLoadAndCancelledEndEditingIsContextual() = runTest(dispatcher) {
+    @Test fun onlyActiveSubscriptionsOfferCancellation() = runTest(dispatcher) {
         for (status in SubscriptionState.entries) {
             val row=detailsRow().copy(state=status)
             val vm=model(values=flowOf(detail.copy(subscription=row))); runCurrent()
             assertEquals(DetailsPhase.Content,vm.state.value.phase)
-            vm.open(DetailsAction.EditEnd)
-            assertEquals(if (status==SubscriptionState.CANCELLED) DetailsAction.EditEnd else null,vm.state.value.action)
+            vm.open(DetailsAction.Disable)
+            assertEquals(if (status==SubscriptionState.ACTIVE) DetailsAction.Disable else null,vm.state.value.action)
         }
     }
     @Test fun customFrequencySurvivesRecreationAndDoesNotCollapseAPresetMatch() = runTest(dispatcher) {

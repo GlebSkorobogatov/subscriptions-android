@@ -96,7 +96,11 @@ class ForecastRecoveryIntegrationTest {
         assertTrue("Editor save must commit",state.done); assertNull(state.error)
     }
     private suspend fun command(vm: DetailsViewModel,action: DetailsAction) {
-        withContext(Dispatchers.Main) { vm.open(action); vm.submit() }
+        withContext(Dispatchers.Main) {
+            vm.open(action)
+            if (action == DetailsAction.Disable) vm.submitCancellation(requireNotNull(vm.state.value.cancellationReview))
+            else vm.submit()
+        }
         val state = withTimeout(30000) { vm.state.first { it.phase != DetailsPhase.OperationInProgress } }
         assertNull(state.action); assertNull(state.error)
     }

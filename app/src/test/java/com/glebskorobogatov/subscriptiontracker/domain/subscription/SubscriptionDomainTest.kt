@@ -49,7 +49,7 @@ class SubscriptionDomainTest {
         val s = row(first = "2027-11-15")
         assertEquals(0L, domain.period(s, d("2027-11-15")).remainingDays)
         assertEquals(d("2027-12-15"), domain.nextDue(s.schedule, d("2027-11-16")))
-        assertEquals(d("2027-11-15"), calendar.plannedCycleDate(s.schedule, 0))
+        assertEquals(d("2027-11-15"), calendar.plannedCycleDate(s.schedule as RecurringSchedule, 0))
     }
     @Test(timeout = 2000) fun directLookupAfterExtremeAbsence() {
         val series = RecurringSchedule.starting(LocalDate.MIN, Frequency(FrequencyUnit.DAY, 1))
@@ -69,11 +69,11 @@ class SubscriptionDomainTest {
         val changed = domain.edit(original, today, scheduleEdit = ScheduleEdit(d("2027-02-20"), month))
         assertEquals(d("2027-03-20"), domain.nextDue(changed.schedule, d("2027-02-21")))
         assertEquals(d("2027-04-20"), domain.nextDue(changed.schedule, d("2027-03-21")))
-        assertEquals(15, original.schedule.anchor.day)
+        assertEquals(15, (original.schedule as RecurringSchedule).anchor.day)
     }
     @Test fun frequencyEditStartsNewSeriesAndClearsPeriodOverride() {
         val original = domain.edit(row(), today, periodStart = PeriodStart(d("2027-02-01"), d("2027-02-28")))
-        val changed = domain.edit(original, today, scheduleEdit = ScheduleEdit(d("2027-02-28"), Frequency(FrequencyUnit.WEEK, 1)))
+        val changed = domain.edit(original, d("2027-02-21"), scheduleEdit = ScheduleEdit(d("2027-02-28"), Frequency(FrequencyUnit.WEEK, 1)))
         assertEquals(d("2027-03-07"), domain.nextDue(changed.schedule, d("2027-03-01")))
         assertNull(changed.periodStart)
     }
@@ -163,14 +163,18 @@ class SubscriptionDomainTest {
         assertNull(domain.period(cancelled, d("2037-02-28")).remainingFraction)
         assertEquals(SubscriptionState.CANCELLED, cancelled.state)
     }
-    @Test fun cancellationEndChangesNeverMoveFrozenStartOrSchedule() {
-        val cancelled = domain.cancel(row(), today)
-        for (end in listOf("2027-02-01", "2027-03-20", "2027-01-30")) {
-            val changed = domain.editEnd(cancelled, d(end))
-            assertEquals(cancelled.frozenCancelledPeriodStart, changed.frozenCancelledPeriodStart)
-            assertEquals(cancelled.schedule, changed.schedule)
+    @Test fun cancellationAutomaticallyFreezesTheNearestRenewalForEveryPeriod() {
+        val firstDue = today.minusYears(1)
+        for (frequency in listOf(Frequency(FrequencyUnit.WEEK, 1), month, Frequency(FrequencyUnit.MONTH, 3),
+            Frequency(FrequencyUnit.YEAR, 1), Frequency(FrequencyUnit.DAY, 30))) {
+            val active = row(first = firstDue.toString(), frequency = frequency)
+            val due = domain.nextDue(active.schedule, today)
+            val cancelled = domain.cancel(active, today)
+            assertEquals(due,cancelled.cancelledAccessEndExclusive)
+            assertEquals(active.schedule,cancelled.schedule)
+            assertEquals(due,domain.period(cancelled,today.plusYears(3)).due)
+            assertNull(domain.period(cancelled,today.plusYears(3)).remainingFraction)
         }
-        assertNull(domain.period(domain.editEnd(cancelled, d("2027-01-30")), today).remainingFraction)
     }
     @Test fun cancelledDueTodayAndLegacyUnknownEndHideProgress() {
         assertNull(domain.period(domain.cancel(row(), d("2027-02-28")), d("2027-02-28")).remainingFraction)
@@ -216,7 +220,6 @@ class SubscriptionDomainTest {
         assertThrows(IllegalArgumentException::class.java) { domain.cancel(cancelled, today) }
         assertThrows(IllegalArgumentException::class.java) { domain.cancel(archived, today) }
         assertThrows(IllegalArgumentException::class.java) { domain.archive(archived, today, true) }
-        assertThrows(IllegalArgumentException::class.java) { domain.editEnd(active, today) }
         assertThrows(IllegalArgumentException::class.java) { domain.reactivate(active, RubPrice(1), ScheduleEdit(today, month), today) }
         assertNull(domain.delete(active, false))
         assertEquals(active.id, domain.delete(active, true)!!.subscriptionId)
@@ -226,7 +229,7 @@ class SubscriptionDomainTest {
         val b = row(2)
         val c = domain.cancel(row(3), today)
         val unknown = row(4).copy(state = SubscriptionState.CANCELLED)
-        val earlier = domain.editEnd(domain.cancel(row(5), today), today)
+        val earlier = domain.cancel(row(5,first = today.toString()), today)
         val archived = domain.archive(row(6), today, true)
         assertEquals(listOf(a, b, earlier, c, unknown), domain.sortedMain(listOf(unknown, archived, b, c, earlier, a), today))
         val old = archived.copy(id = id(7), archivedAt = today.minusDays(1))
@@ -240,16 +243,17 @@ class SubscriptionDomainTest {
         val east = ClockDateProvider(Clock.fixed(instant, ZoneId.of("Europe/Berlin"))).today()
         assertEquals(d("2027-03-28"), domain.nextDue(s.schedule, west))
         assertEquals(d("2027-04-28"), domain.nextDue(s.schedule, east))
-        assertEquals(28, s.schedule.anchor.day)
+        assertEquals(28, (s.schedule as RecurringSchedule).anchor.day)
     }
-    @Test fun customStartIsFrozenOnceEvenWhenEndOrScheduleChanges() {
+    @Test fun customStartAndCalculatedEndRemainFrozenWhenTheStoredScheduleChanges() {
         val active = domain.edit(row(), today, periodStart = PeriodStart(d("2027-02-05"), d("2027-02-28")))
-        val cancelled = domain.cancel(active, today, d("2027-03-10"))
-        val edited = domain.edit(domain.editEnd(cancelled, d("2027-04-10")), today,
+        val cancelled = domain.cancel(active, today)
+        val edited = domain.edit(cancelled, d("2027-02-13"),
             scheduleEdit = ScheduleEdit(d("2027-02-20"), Frequency(FrequencyUnit.WEEK, 1)))
         assertEquals(d("2027-02-05"), edited.frozenCancelledPeriodStart)
         assertEquals(SubscriptionState.CANCELLED, edited.state)
-        assertEquals(59.0 / 64, domain.period(edited, today).remainingFraction!!, 1e-12)
+        assertEquals(d("2027-02-28"),edited.cancelledAccessEndExclusive)
+        assertEquals(18.0 / 23, domain.period(edited, today).remainingFraction!!, 1e-12)
     }
     @Test fun archiveDateTiesAndMissingDatesUseStableId() {
         val first = domain.archive(row(1), today, true)

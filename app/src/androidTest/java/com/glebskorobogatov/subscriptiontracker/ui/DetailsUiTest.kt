@@ -13,12 +13,14 @@ import org.junit.Test
 
 class DetailsUiTest {
     @get:Rule val compose = createAndroidComposeRule<IsolatedMainActivity>()
-    private fun createAndOpen(periodStart: Boolean = false, diagnosticName: String? = null, doubleTap: Boolean = false) {
+    private fun createAndOpen(periodStart: Boolean = false, diagnosticName: String? = null, doubleTap: Boolean = false,
+        due: java.time.LocalDate? = null) {
         compose.waitUntil(5000) { compose.onAllNodesWithText("Добавить подписку").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Добавить подписку").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("field_name").performTextInput("Сервис D03")
         compose.onNodeWithTag("field_amount").performTextInput("499,00")
+        due?.let { compose.selectWheelDate("field_date",it) }
         if (periodStart) {
             compose.onNodeWithText("Дополнительно").performScrollTo().performClick()
             compose.onNodeWithTag("field_start_set").performScrollTo().performClick()
@@ -124,24 +126,28 @@ class DetailsUiTest {
         compose.onNodeWithTag("details_content").assertDoesNotExist()
         compose.onNodeWithText("Сервис D03").assertIsDisplayed()
     }
-    @Test fun cancellationDefaultsToNearestExclusiveEndAndHidesProgressOnEndDay() {
+    @Test fun cancellationShowsNearestExclusiveEndAndArchivesImmediatelyOnEndDay() {
         createAndOpen()
-        compose.onNodeWithText("Отметить отмену").performClick()
+        compose.onNodeWithText("Отменить подписку").performClick()
         compose.onNodeWithText("Отмена подписки").assertIsDisplayed()
-        compose.onNodeWithText("Отмените подписку у поставщика. Будущие платежи и напоминания будут исключены из учёта").assertIsDisplayed()
-        compose.onNodeWithTag("details_field_end").assertTextContains(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yy")))
-        compose.onNodeWithTag("details_date_picker_end").performScrollTo().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
-        confirm()
-        compose.waitUntil(5000) { compose.onAllNodesWithText("Отменена").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Отмените подписку у поставщика. Дата доступа рассчитана по вашему расписанию.").assertIsDisplayed()
+        compose.onNodeWithTag("cancellation_end_date").assertTextEquals(java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yy")))
+        compose.onNodeWithTag("details_date_picker_end").assertDoesNotExist()
+        compose.onNodeWithText("Подтвердить отмену").performScrollTo().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp).performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("subscriptions_screen").fetchSemanticsNodes().isNotEmpty() }
+        compose.openArchive()
+        compose.onNodeWithText("Сервис D03").performScrollToIfScrollable().performClick()
         compose.onNodeWithTag("details_progress").assertDoesNotExist()
+        compose.onNodeWithText("Восстановить").assertHasClickAction()
         compose.openDetailsManagement()
-        compose.onNodeWithText("Изменить окончание доступа").assertHasClickAction()
+        compose.onNodeWithText("Изменить окончание доступа").assertDoesNotExist()
     }
     @Test fun knownAccessUsesDomainRemainingFraction() {
-        createAndOpen(periodStart = true)
-        compose.onNodeWithText("Отметить отмену").performClick()
-        compose.selectWheelDate("details_field_end", java.time.LocalDate.now().plusDays(3))
-        confirm()
+        val due = java.time.LocalDate.now().plusDays(3)
+        createAndOpen(periodStart = true,due = due)
+        compose.onNodeWithText("Отменить подписку").performClick()
+        compose.onNodeWithTag("cancellation_end_date").assertTextEquals(due.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yy")))
+        compose.onNodeWithText("Подтвердить отмену").performScrollTo().performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithTag("details_progress").fetchSemanticsNodes().any {
             it.config[androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo].current == 0.75f
         } }

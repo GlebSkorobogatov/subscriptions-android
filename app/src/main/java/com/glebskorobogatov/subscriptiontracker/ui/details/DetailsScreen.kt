@@ -70,7 +70,7 @@ fun DetailsScreen(vm: DetailsViewModel, id: UUID, exitRequest: Int, onBack: () -
     LaunchedEffect(state.archived) { if (state.archived) onArchived() }
     val screenState = rememberSaveableStateHolder()
     if (state.action == DetailsAction.Disable) {
-        CancellationScreen(state, vm::change, vm::submit, vm::dismiss, vm::refresh)
+        CancellationScreen(state, vm::submitCancellation, vm::dismiss, vm::refresh)
     } else {
         screenState.SaveableStateProvider("details") {
             Box(Modifier.fillMaxSize()) {
@@ -203,13 +203,12 @@ private fun detailsMenu(status: SubscriptionState, onEdit: () -> Unit, onAction:
     fun item(label: Int, icon: Int, tag: String, action: DetailsAction, destructive: Boolean = false) =
         DetailsMenuItem(label, icon, tag, destructive) { onAction(action) }
     val edit = DetailsMenuItem(R.string.details_primary_edit, R.drawable.ic_edit, "details_action_edit", false, onEdit)
-    val cancel = item(R.string.details_mark_cancelled, R.drawable.ic_event, "details_action_disable", DetailsAction.Disable)
-    val end = item(R.string.details_edit_end, R.drawable.ic_event, "details_action_edit_end", DetailsAction.EditEnd)
+    val cancel = item(R.string.details_cancel_subscription, R.drawable.ic_event, "details_action_disable", DetailsAction.Disable)
     val archive = item(R.string.details_archive, R.drawable.ic_archive, "details_action_archive", DetailsAction.Archive)
     val delete = item(R.string.details_delete, R.drawable.ic_delete, "details_action_delete", DetailsAction.Delete, destructive = true)
     return when (status) {
         SubscriptionState.ACTIVE -> listOf(cancel, archive, delete)
-        SubscriptionState.CANCELLED -> listOf(edit, end, archive, delete)
+        SubscriptionState.CANCELLED -> listOf(edit, archive, delete)
         SubscriptionState.ARCHIVED -> listOf(edit, delete)
     }
 }
@@ -417,7 +416,6 @@ internal fun DetailsActionDialog(state: DetailsUiState, onChange: (String, Strin
     val action = requireNotNull(state.action)
     val busy = state.phase == DetailsPhase.OperationInProgress
     val title = stringResource(when (action) {
-        DetailsAction.EditEnd -> R.string.details_edit_end
         DetailsAction.Disable -> R.string.details_cancellation_title
         DetailsAction.Archive -> R.string.details_archive
         DetailsAction.Reactivate -> if (state.data?.subscription?.state == SubscriptionState.ARCHIVED) R.string.details_primary_restore else R.string.details_primary_resume
@@ -457,8 +455,8 @@ internal fun DetailsActionDialog(state: DetailsUiState, onChange: (String, Strin
                     Text(stringResource(R.string.details_cancel))
                 } })
         }
-        DetailsAction.Disable -> CancellationScreen(state, onChange, onSubmit, onDismiss, onRefresh)
-        else -> DetailsForm(state, title, busy, onChange, onSubmit, onDismiss, onRefresh, onFrequency, onFrequencyMode)
+        DetailsAction.Disable -> CancellationScreen(state, { onSubmit() }, onDismiss, onRefresh)
+        DetailsAction.Reactivate -> DetailsForm(state, title, busy, onChange, onSubmit, onDismiss, onRefresh, onFrequency, onFrequencyMode)
     }
 }
 
@@ -476,7 +474,6 @@ internal fun DetailsReload(state: DetailsUiState, onRefresh: () -> Unit) {
 private fun DetailsForm(state: DetailsUiState, title: String, busy: Boolean, onChange: (String, String) -> Unit,
     onSubmit: () -> Unit, onDismiss: () -> Unit, onRefresh: () -> Unit,
     onFrequency: (String, String) -> Unit, onFrequencyMode: (Boolean) -> Unit) {
-    val action = requireNotNull(state.action)
     var picker by rememberSaveable { mutableStateOf<String?>(null) }
     var dateMoving by remember { mutableStateOf(false) }
     val locked = busy || state.frozen
@@ -504,29 +501,23 @@ private fun DetailsForm(state: DetailsUiState, title: String, busy: Boolean, onC
                             Column(form.fillMaxWidth().padding(TrackerDimensions.modalPadding).testTag("details_action_form"),
                                 verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
                                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-                                state.error?.takeUnless { it == R.string.details_anchor_invalid }?.let {
+                                state.error?.takeUnless { it == R.string.details_anchor_invalid || it == R.string.billing_date_adjusted }?.let {
                                     Text(stringResource(it), color = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                                 }
                                 if (state.frozen && state.error != R.string.details_retry_same) Text(stringResource(R.string.details_retry_same))
                                 DetailsReload(state, onRefresh)
-                                when (action) {
-                                    DetailsAction.EditEnd -> DateField("end", R.string.editor_end, state, locked, onChange, openPicker, onMotion)
-                                    DetailsAction.Reactivate -> ReactivateFields(state, locked, onChange, onFrequency, onFrequencyMode, openPicker, onMotion)
-                                    else -> Unit
-                                }
+                                ReactivateFields(state, locked, onChange, onFrequency, onFrequencyMode, openPicker, onMotion)
+                                if (state.error == R.string.billing_date_adjusted) Text(stringResource(R.string.billing_date_adjusted),
+                                    color = TrackerDesign.colors.textSecondary, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                                 if (busy) CircularProgressIndicator()
                             }
                             Column(Modifier.fillMaxWidth().padding(horizontal = TrackerDimensions.modalPadding)
                                 .padding(top = TrackerDimensions.itemSpacing, bottom = TrackerDimensions.modalPadding),
                                 verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
-                                val confirm = when {
-                                    state.frozen -> R.string.details_retry
-                                    action == DetailsAction.Reactivate -> R.string.editor_save
-                                    else -> R.string.details_confirm
-                                }
+                                val confirm = if (state.frozen) R.string.details_retry else R.string.editor_save
                                 TrackerPrimaryButton(stringResource(confirm), onSubmit, Modifier.fillMaxWidth().testTag("details_submit"),
-                                    enabled = !busy && !state.conflicted && !dateMoving)
+                                    enabled = !busy && !state.conflicted && !dateMoving && state.reactivationDateRange != null)
                                 TrackerSecondaryButton(stringResource(R.string.details_cancel), onDismiss, Modifier.fillMaxWidth(),
                                     enabled = !locked)
                             }
@@ -536,8 +527,10 @@ private fun DetailsForm(state: DetailsUiState, title: String, busy: Boolean, onC
             }
         }
         picker?.let { key ->
-            TrackerCalendarSheet(readDraftDate(state.fields[key]), state.today, { picker = null }) { date ->
-                onChange(key, date.toString())
+            state.reactivationDateRange?.let { allowed ->
+                TrackerCalendarSheet(readDraftDate(state.fields[key]), state.today, { picker = null }, allowedDates = allowed) { date ->
+                    onChange(key, date.toString())
+                }
             }
         }
     }
@@ -548,10 +541,12 @@ private fun DateField(key: String, label: Int, state: DetailsUiState, locked: Bo
     onChange: (String, String) -> Unit, onPick: (String) -> Unit, onMotion: (Boolean) -> Unit) {
     TrackerDateField(
         readDraftDate(state.fields[key]), state.today, label, "details_field_$key", "details_date_picker_$key",
-        enabled = !locked,
+        enabled = !locked && state.reactivationDateRange != null,
         onChange = { onChange(key, requireNotNull(it).toString()) },
         onOpenCalendar = { onPick(key) },
         onMotion = onMotion,
+        allowedDates = state.reactivationDateRange,
+        animateCorrection = state.error == R.string.billing_date_adjusted,
     )
 }
 
@@ -564,7 +559,7 @@ private fun ReactivateFields(state: DetailsUiState, locked: Boolean, onChange: (
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
         suffix = { Text(stringResource(R.string.editor_ruble_suffix)) })
     Text(stringResource(R.string.editor_frequency), style = MaterialTheme.typography.labelLarge)
-    val preset = editorFrequencySelection(state.fields["unit"], state.fields["count"], state.customFrequency)
+    val preset = editorFrequencySelection(state.fields["unit"], state.fields["count"], state.customFrequency, state.manualReactivation)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
         verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
         EditorPeriodPreset.entries.forEach { choice ->
@@ -599,6 +594,7 @@ private fun ReactivateFields(state: DetailsUiState, locked: Boolean, onChange: (
         }
     }
     DateField("date", R.string.details_next_renewal, state, locked, onChange, onPick, onMotion)
+    if (state.manualReactivation) return
     Text(stringResource(R.string.editor_series), color = TrackerDesign.colors.textSecondary)
     var expanded by rememberSaveable { mutableStateOf(false) }
     val anchorError = state.error == R.string.details_anchor_invalid

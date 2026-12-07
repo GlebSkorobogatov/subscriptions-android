@@ -97,21 +97,22 @@ class DetailsEditorRedesignUiTest {
         compose.setContent { DetailsDemo(onAction = { actions += it }) }
         compose.onNodeWithText("Удалить подписку").assertDoesNotExist()
         compose.onNodeWithText("Редактировать").assertHasClickAction()
-        for ((label,action) in listOf("Отметить отмену" to DetailsAction.Disable,
+        for ((label,action) in listOf("Отменить подписку" to DetailsAction.Disable,
             "Архивировать" to DetailsAction.Archive,"Удалить подписку" to DetailsAction.Delete)) {
             compose.openDetailsManagement()
             compose.onNodeWithText(label).assertHasClickAction().performClick()
             compose.runOnIdle { assertEquals(action,actions.last()) }
         }
     }
-    @Test fun cancelledDetailsOfferEndEditAndResumeWithoutLegacyRecovery() {
+    @Test fun cancelledDetailsOfferResumeWithoutEditingTheFrozenEndOrLegacyRecovery() {
         val state = data.details.copy(data=data.details.data!!.copy(subscription=data.row.copy(state=SubscriptionState.CANCELLED)))
         val actions=mutableListOf<DetailsAction>()
         compose.setContent { DetailsDemo(state,onAction={ actions+=it }) }
         compose.onNodeWithText("Возобновить").assertHasClickAction()
         compose.openDetailsManagement()
-        compose.onNodeWithText("Изменить окончание доступа").performClick()
-        compose.runOnIdle { assertEquals(listOf(DetailsAction.EditEnd),actions) }
+        compose.onNodeWithText("Изменить окончание доступа").assertDoesNotExist()
+        compose.onNodeWithText("Архивировать").performClick()
+        compose.runOnIdle { assertEquals(listOf(DetailsAction.Archive),actions) }
         compose.onNodeWithText("Проблема с оплатой").assertDoesNotExist()
         compose.onNodeWithText("Подтвердить оплату").assertDoesNotExist()
     }

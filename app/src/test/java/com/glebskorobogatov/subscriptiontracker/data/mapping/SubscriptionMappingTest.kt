@@ -16,7 +16,7 @@ class SubscriptionMappingTest {
         ScheduleEdit(day,Frequency(FrequencyUnit.MONTH,1),31),day.minusDays(5),"Аккаунт",
         SubscriptionAppearance(logoAssetId=UUID(0,2).toString()),PeriodStart(day.minusDays(10),day))
     @Test fun everyTargetStateAndScopedPeriodMapsLosslesslyWithStorageTimestamps() {
-        val active=record(); val cancelled=domain.cancel(active,day.minusDays(5),day.plusDays(3))
+        val active=record(); val cancelled=domain.cancel(active,day.minusDays(5))
         for (record in listOf(active,cancelled,domain.archive(cancelled,day,true))) {
             val row=record.toEntity(instant,instant.plusNanos(1))
             assertEquals(record,row.toDomain()); assertEquals(instant,row.createdAt); assertEquals(instant.plusNanos(1),row.updatedAt)

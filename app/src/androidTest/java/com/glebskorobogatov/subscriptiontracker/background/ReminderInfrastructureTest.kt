@@ -4,16 +4,21 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.glebskorobogatov.subscriptiontracker.data.reminders.*
+import com.glebskorobogatov.subscriptiontracker.data.integration.SubscriptionUseCases
 import com.glebskorobogatov.subscriptiontracker.data.room.*
 import com.glebskorobogatov.subscriptiontracker.data.settings.*
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.*
 import com.glebskorobogatov.subscriptiontracker.domain.lifecycle.*
 import com.glebskorobogatov.subscriptiontracker.domain.model.*
+import com.glebskorobogatov.subscriptiontracker.domain.integration.CurrentDate
+import com.glebskorobogatov.subscriptiontracker.ui.archive.archiveRows
 import java.time.*
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.channels.Channel
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -92,6 +97,44 @@ class ReminderInfrastructureTest {
         instant = Instant.parse("2027-01-04T10:00:00Z")
         run.process(dataset,sub.id,old.fingerprint)
         assertEquals(0,publications.get()); assertTrue(db.deliveries().all().none { it.state == DeliveryState.DELIVERED })
+    }
+
+    @Test fun aZoneChangeArchivesThroughTheWorkerAndRefreshesBothForegroundReaders(): Unit = runBlocking {
+        val end = LocalDate.of(2027,1,5)
+        val today = end.minusDays(1)
+        val path = context.getDatabasePath("subscriptions-$dataset.db").canonicalPath
+        val use = SubscriptionUseCases(db,lease.repository,CurrentDate(today),
+            reminderChanges = ReminderChanges(ReminderChanges.gate(path)),
+            backgroundArchives = BackgroundArchiveChanges.observe(path))
+        val run = runtime()
+        run.reconcile()
+        val scheduled = task()
+        val cancelled = use.changeLifecycle(sub,LifecycleCommand.Cancel(),instant)
+        assertEquals(end,cancelled.cancelledAccessEndExclusive)
+        instant = Instant.parse("2027-01-04T23:30:00Z")
+        run.process(dataset,sub.id,scheduled.fingerprint)
+        assertEquals(0,publications.get()); assertTrue(scheduler.tasks.isEmpty())
+        assertEquals(SubscriptionState.CANCELLED,db.subscriptions().find(sub.id)?.state)
+
+        val details = Channel<SubscriptionState?>(Channel.UNLIMITED)
+        val archive = Channel<List<SubscriptionEntity>>(Channel.UNLIMITED)
+        val detailReader = launch { use.details(sub.id).take(2).collect { details.send(it?.subscription?.state) } }
+        val archiveReader = launch { archiveRows(use).take(2).collect { archive.send(it) } }
+        try {
+            assertEquals(SubscriptionState.CANCELLED,withTimeout(5000) { details.receive() })
+            assertEquals(emptyList<SubscriptionEntity>(),withTimeout(5000) { archive.receive() })
+            localZone = ZoneId.of("Europe/Berlin")
+            run.reconcile()
+            assertEquals(SubscriptionState.ARCHIVED,withTimeout(5000) { details.receive() })
+            val archived = withTimeout(5000) { archive.receive() }.single()
+            assertEquals(cancelled.copy(state = SubscriptionState.ARCHIVED, archivedAt = end, updatedAt = instant),archived)
+            localZone = ZoneOffset.UTC
+            run.reconcile()
+            assertEquals(archived,db.subscriptions().find(sub.id))
+        } finally {
+            detailReader.cancelAndJoin(); archiveReader.cancelAndJoin()
+            details.close(); archive.close()
+        }
     }
     @Test fun archiveInvalidatesClaimImmediatelyBeforePublication(): Unit = runBlocking {
         late(runtime(hook = { db.subscriptions().update(sub.copy(state = SubscriptionState.ARCHIVED)) }))

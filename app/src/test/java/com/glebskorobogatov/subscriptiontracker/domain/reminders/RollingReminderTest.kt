@@ -144,7 +144,7 @@ class RollingReminderTest {
             val s = input(FrequencyUnit.MONTH,count,LocalDate.of(2027,1,31),setOf(0))
             val result = plan(s,target.minusDays(6).atStartOfDay().toInstant(zone))
             assertEquals(target,result.single().targetDate)
-            assertEquals(31,s.subscription.schedule.anchor.day)
+            assertEquals(31,(s.subscription.schedule as RecurringSchedule).anchor.day)
         }
         val leap = input(FrequencyUnit.YEAR,1,LocalDate.of(2024,2,29),setOf(0))
         for (target in listOf(LocalDate.of(2027,2,28),LocalDate.of(2028,2,29))) {

@@ -85,18 +85,25 @@ class SubscriptionUseCasesTest {
         use.date.update(feb.plusDays(1)); assertEquals(LocalDate.of(2027,3,31),details(s.id).period.due)
         assertEquals(31,s.anchorDay)
     }
-    @Test fun cancelledExclusiveEndCanChangeWithoutChangingFrozenStartAndNeverAutoArchives() = runBlocking {
-        val s=create(); val end=day.plusDays(3)
-        val cancelled=use.changeLifecycle(s,LifecycleCommand.Cancel(end),now)
-        val start=cancelled.frozenCancelledPeriodStart
-        val edited=use.changeLifecycle(cancelled,LifecycleCommand.EditEnd(end.plusDays(4)),now.plusSeconds(1))
-        assertEquals(start,edited.frozenCancelledPeriodStart)
-        assertTrue(use.forecasts.first().forecast!!.next30Days.charges.isEmpty())
-        use.refreshToday(end.plusYears(5),now.plusSeconds(2))
-        assertEquals(SubscriptionState.CANCELLED,details(s.id).subscription.state); assertNull(details(s.id).period.remainingFraction)
+    @Test fun cancelledExclusiveEndStaysFrozenAndLongAbsenceArchivesOnlyExpiredCancellations() = runBlocking {
+        val end=day.plusDays(3); val s=create(end); val other=create()
+        val cancelled=use.changeLifecycle(s,LifecycleCommand.Cancel(),now)
+        assertEquals(end,cancelled.cancelledAccessEndExclusive)
+        assertEquals(end.minusMonths(1),cancelled.frozenCancelledPeriodStart)
+        assertFalse(use.forecasts.first().forecast!!.next30Days.charges.any { it.subscriptionId.value == s.id })
+        use.refreshToday(end.minusDays(1),now.plusSeconds(1))
+        assertEquals(cancelled,details(s.id).subscription)
+        val muchLater = end.plusYears(5)
+        use.refreshToday(muchLater,now.plusSeconds(2))
+        assertEquals(cancelled.copy(state = SubscriptionState.ARCHIVED, archivedAt = muchLater, updatedAt = now.plusSeconds(2)), details(s.id).subscription)
+        assertNull(details(s.id).period.remainingFraction)
+        assertEquals(other,details(other.id).subscription)
+        val restored = use.changeLifecycle(details(s.id).subscription,LifecycleCommand.Reactivate(RubPrice(222),ScheduleEdit(muchLater,Frequency(FrequencyUnit.MONTH,1))),now.plusSeconds(3))
+        use.refreshToday(muchLater,now.plusSeconds(4))
+        assertEquals(restored,details(s.id).subscription)
     }
     @Test fun manualArchiveAndRestoreKeepIdentityAndAppearance() = runBlocking {
-        val s=create(); val cancelled=use.changeLifecycle(s,LifecycleCommand.Cancel(),now)
+        val s=create(day.plusDays(2)); val cancelled=use.changeLifecycle(s,LifecycleCommand.Cancel(),now)
         val archived=use.changeLifecycle(cancelled,LifecycleCommand.Archive,now.plusSeconds(1))
         assertEquals(day,archived.archivedAt)
         val restored=use.changeLifecycle(archived,LifecycleCommand.Reactivate(RubPrice(123),ScheduleEdit(day.plusDays(1),Frequency(FrequencyUnit.WEEK,2))),now.plusSeconds(2))
@@ -140,7 +147,7 @@ class SubscriptionUseCasesTest {
         use=SubscriptionUseCases(db,lease.repository,CurrentDate(day))
         assertEquals(s,details(s.id).subscription); assertEquals(Theme.DARK,use.settings.first().theme); assertTrue(use.settings.first().renewalOffsets.isEmpty())
     }
-    @Test fun startupAndResumeDateRefreshKeepMutationGuardAndReconciliationWithoutRoomWrites() = runBlocking {
+    @Test fun startupAndResumeDateRefreshKeepMutationGuardAndLeaveActiveRowsIntact() = runBlocking {
         val s=create(); var guarded=0; var reconciled=0
         val changes=com.glebskorobogatov.subscriptiontracker.data.reminders.ReminderChanges(
             validate={ guarded++ },request={ reconciled++ })
