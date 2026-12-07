@@ -1,8 +1,12 @@
 # Передача работы Codex
 
-## R4 · интеграция решений №87–89
+## R4 · готовность к ручной приёмке
 
-Ветка `codex/ui-redesign-r01-r07` продолжает `54b29b8177fff3613e46c0fc2545951f4df13919` в Draft PR №18. Реестр решений зафиксирован в `fb123b2`. Три профильных субагента подготовили изменения, независимый аудит проверяет жесты, данные, диалог, тесты и защищённую подпись. Обычная и защищённая проверки ведутся отдельно. Сборка владельца требует действующей защиты GitHub Environment и ключа владельца. [Реестр R4](UI_REDESIGN_ROUND4_ACCEPTANCE_CHANGES.md) · [Отчёт](UI_REDESIGN_ROUND4_FINAL_REPORT.md) · [Настройка подписи](APK_SIGNING.md)
+В Draft PR №18 завершены решения №87–89 и независимый аудит. Агенты Gesture & Wheel Picker, Billing & Data, UI & Dialog и четыре независимых проверяющих закончили работу. Ревизия приложения и тестов `2ee65a85b64b3dbf0a3dbc4c090f8db1e6ec4839`. Последующий коммит фиксирует документацию и доказательства. Открытых P0, P1 и существенных P2 по R4 — 0. [Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18) · [Реестр R4](UI_REDESIGN_ROUND4_ACCEPTANCE_CHANGES.md) · [Итоговый отчёт](UI_REDESIGN_ROUND4_FINAL_REPORT.md)
+
+Обычный CI №47858860360 завершился успешно. JVM 461, полный API 31 551, расширенный API 31 127, API 33 62, системный API 35 9. Всего 1210 PASS с пересечением наборов, 0 FAIL, 0 SKIP, 0 NOT RUN. Lint в CI — 0 ошибок и 33 предупреждения. Debug и AndroidTest собраны. Фактическая временная APK сверена по байтам и сертификату, системное обновление `0.5 → 0.6` сохранило пять записей Room 6, DataStore, изображение и напоминание. Сохранены реальные PNG, локальная видеозапись прервалась на системных ANR. [Итоговый CI](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47858860360) · [Проверенная временная APK](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47858860360/artifacts/16079125508) · [Кадры](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/47858860360/artifacts/16078857214)
+
+`f04test-permanent-signing` имеет статус SKIP. Защищённое обновление с постоянным сертификатом ожидает настройки владельца. Следующий шаг владельца — принять интерфейс с синтетическими данными, настроить и резервировать собственный ключ, пройти защищённую проверку и принять неотладочную APK до ввода реальных данных. [Чек-лист](UI_REDESIGN_ROUND4_MANUAL_ACCEPTANCE.md) · [Инструкция для компьютера и GitHub](APK_SIGNING.md)
 
 ## R3 · последняя интеграция
 
