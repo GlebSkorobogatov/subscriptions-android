@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -18,8 +19,6 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -201,14 +200,12 @@ class CalendarDateWheelUiTest {
                 }
             }
         }
-        fun calendarDay(number: Int) = compose.onNode(
-            hasAnyAncestor(hasTestTag("editor_date_sheet")) and SemanticsMatcher("calendar day $number") { node ->
-                // Material exposes a localized full date on the day cell. Its month can be abbreviated.
-                val dayNumber = Regex("(?<!\\d)$number(?!\\d)")
-                node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == number.toString() } ||
-                    node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any(dayNumber::containsMatchIn)
-            },
-        )
+        fun calendarDay(number: Int) = compose.onNode(SemanticsMatcher("calendar day $number") { node ->
+            // Material3 Day exposes Role.Button and the formatted full date via SemanticsProperties.Text.
+            val dayNumber = Regex("(?<!\\d)$number(?!\\d)")
+            node.config.getOrNull(SemanticsProperties.Role) == Role.Button &&
+                node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { dayNumber.containsMatchIn(it.text) }
+        })
         compose.onNodeWithTag("test_calendar").performClick()
         compose.onNodeWithTag("editor_date_confirm").assertIsDisplayed()
         calendarDay(14).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
