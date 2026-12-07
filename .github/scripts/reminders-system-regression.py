@@ -291,8 +291,13 @@ def package_upgrade(previous, candidate, tools, coexistence_apk, *, owner=False)
     assert adb('install', '-t', str(previous)).splitlines()[-1] == 'Success'
     before_install = installed_build()
     assert before_install and (before_install['version_code'], before_install['version_name']) == UPGRADE_FROM, before_install
+    configured = choose_upgrade_reminder_time()
+    # Persist the selected time before authoring the missed reminder. Changing it afterwards
+    # intentionally invalidates the previously planned occurrence instead of inventing a past one.
+    shell('am', 'force-stop', PACKAGE)
     seeded = prepare_fixture()
-    before = choose_upgrade_reminder_time()
+    before = probe()
+    assert before['time'] == configured['time'], (configured, before)
     assert before['fixture'] == seeded['fixture'], (seeded, before)
     assert_fixture_delivery(before, seeded, 'PENDING')
     generation = before['fixture']['generation']
@@ -396,7 +401,15 @@ def recover(before, kick=True):
 def kill_cached():
     old = shell('pidof', PACKAGE, check=False)
     assert old, 'No process to terminate'
-    shell('am', 'kill', PACKAGE)
+    packages = shell('pm', 'list', 'packages', '-U', '--user', '0', PACKAGE)
+    uid = re.search(rf'^package:{re.escape(PACKAGE)} uid:(\d+)$', packages, re.M)
+    assert uid, packages
+    # The ordered debug broadcast may have returned before AMS has made the UID cached.
+    # A kill issued during Receiver/Service priority leaves the process running.
+    until('Android reports the test UID cached', lambda: shell('am', 'get-uid-state', uid[1]),
+          lambda state: re.fullmatch(r'\d+ \(CACHED_[A-Z_]+\)', state) is not None)
+    assert shell('pidof', PACKAGE, check=False) == old
+    shell('am', 'kill', '--user', '0', PACKAGE)
     until('Cached process actually terminated', lambda: shell('pidof', PACKAGE, check=False), lambda x: not x)
     assert 'stopped=true' not in shell('dumpsys', 'package', PACKAGE)
     return old
