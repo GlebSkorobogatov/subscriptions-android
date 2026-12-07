@@ -100,8 +100,7 @@ internal fun ReviewViewport(scene: ReviewScene,theme: Theme = Theme.SYSTEM,fontS
         ReviewScene.DisableDialog -> LifecycleReviewDialog(DetailsAction.Disable,theme)
         ReviewScene.ReactivateDialog -> LifecycleReviewDialog(DetailsAction.Reactivate,theme)
         ReviewScene.ArchiveDialog -> LifecycleReviewDialog(DetailsAction.Archive,theme)
-        ReviewScene.UnsavedDialog -> TrackerTheme(theme) { TrackerConfirmationDialog(stringResource(R.string.editor_unsaved),stringResource(R.string.editor_unsaved_explanation),
-            stringResource(R.string.editor_discard),stringResource(R.string.editor_continue),{},{}) }
+        ReviewScene.UnsavedDialog -> TrackerTheme(theme) { EditorUnsavedDialog(onDiscard = {}, onContinue = {}) }
     }
 }
 

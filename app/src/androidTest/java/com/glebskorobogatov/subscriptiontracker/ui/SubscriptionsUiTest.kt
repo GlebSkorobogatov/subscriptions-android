@@ -120,7 +120,7 @@ class SubscriptionsUiTest {
         compose.onNodeWithTag("field_name").performTextInput("Учебное сохранение R7")
         compose.onNodeWithTag("field_amount").performTextInput("123,45")
         try {
-            compose.onNodeWithTag("editor_save").performClick()
+            compose.onNodeWithTag("editor_save").performScrollTo().assertIsDisplayed().performClick()
             compose.waitUntil(5000) { entered.isCompleted }
             compose.onNodeWithTag("editor_save_feedback").assertDoesNotExist()
             assertTrue(runBlocking(Dispatchers.IO) { db.subscriptions().all().isEmpty() })
@@ -307,5 +307,32 @@ class SubscriptionsUiTest {
         val saved = runBlocking { withContext(Dispatchers.IO) { db.subscriptions().find(row.id) } }!!
         assertEquals(123L,saved.priceMinor)
         assertEquals(row.id,saved.id); assertEquals(row.anchorDay,saved.anchorDay)
+    }
+
+    @Test fun manualPaymentTodayShowsNoProgressAndRequiresDateAfterPassing() {
+        val row = runBlocking {
+            use.createSubscription(
+                SubscriptionDraft(UUID.randomUUID(), "Ручной платёж", "Учебный аккаунт", RubPrice(49900),
+                    ScheduleEdit(day, null)),
+                now,
+            )
+        }
+        val updateDate = context.getString(com.glebskorobogatov.subscriptiontracker.R.string.manual_payment_update_due)
+        start()
+        awaitContent(1)
+        show(row.id)
+        compose.onNodeWithTag("subscription_date_${row.id}", useUnmergedTree = true).assertTextEquals("Сегодня")
+        compose.onNodeWithTag("subscription_progress_${row.id}", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("subscription_${row.id}").performClick()
+        compose.onNodeWithTag("details_event_date").assertTextEquals("31.01.27")
+        compose.onNodeWithTag("details_progress").assertDoesNotExist()
+        compose.runOnIdle { use.date.update(day.plusDays(1)) }
+        compose.waitUntil(5000) { compose.onAllNodesWithText(updateDate).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("details_event_date").assertTextEquals(updateDate)
+        compose.onNodeWithTag("details_progress").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Назад").performClick()
+        show(row.id)
+        compose.onNodeWithTag("subscription_date_${row.id}", useUnmergedTree = true).assertTextEquals(updateDate)
+        assertEquals(row, runBlocking { use.subscriptions.first().single() })
     }
 }

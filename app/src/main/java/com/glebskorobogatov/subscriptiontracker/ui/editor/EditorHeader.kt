@@ -26,7 +26,7 @@ import com.glebskorobogatov.subscriptiontracker.ui.design.trackerMotionDuration
 
 internal val EditorPageMaxWidth = 640.dp
 
-/** Keep the status insets while the editor moves its Back action beside Save. */
+/** Preserve the status insets when the title collapses while editing a field. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditorHeader(title: String, onBack: () -> Unit) {

@@ -77,6 +77,7 @@ internal fun TrackerDateField(
     onMotion: (Boolean) -> Unit,
     optional: Boolean = false,
     error: String? = null,
+    errorModifier: Modifier = Modifier,
 ) {
     val heading = stringResource(label)
     val focus = LocalFocusManager.current
@@ -135,7 +136,7 @@ internal fun TrackerDateField(
                 Modifier.testTag("${tag}_clear"), enabled = !wheelsMoving)
         }
         error?.let {
-            Text(it, color = TrackerDesign.colors.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            Text(it, color = TrackerDesign.colors.error, modifier = errorModifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
     }
 }

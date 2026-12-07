@@ -78,11 +78,9 @@ fun EditorScreen(vm: EditorViewModel, exitRequest: Int, userBackRequest: Int = 0
         }
     }
     LaunchedEffect(state.done) { if (state.done) { onSaved(vm.savedSubscriptionId); onExitAbandoned(); onBack() } }
-    if (confirm) TrackerConfirmationDialog(
-        title = stringResource(R.string.editor_unsaved), message = stringResource(R.string.editor_unsaved_explanation),
-        confirmText = stringResource(R.string.editor_discard), dismissText = stringResource(R.string.editor_continue),
-        onConfirm = { vm.discardImageDraft(); onExitAbandoned(); onBack() },
-        onDismiss = { confirm = false; onExitCancelled() },
+    if (confirm) EditorUnsavedDialog(
+        onDiscard = { vm.discardImageDraft(); onExitAbandoned(); onBack() },
+        onContinue = { confirm = false; onExitCancelled() },
         tag = "editor_exit_${boundExitSequence?.toString() ?: "unbound"}_live_${liveNotificationSequence?.toString() ?: "none"}")
     EditorForm(state, vm::change, vm::save, { vm.reload(false) }, { vm.reload() }, { applyBack(backEffects(external = false)) }, { picker = it },
         onRemoveImage = vm::removeImage, onPickCatalog = { catalogOpen = true }, onChangeFrequency = vm::changeFrequency,
@@ -112,6 +110,18 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
     val horizontal = trackerPageHorizontalPadding()
     val imeVisible = WindowInsets.isImeVisible
     val movingDates = remember { mutableStateMapOf<String, Boolean>() }
+    val errorRequester = remember { BringIntoViewRequester() }
+    val firstFieldError = state.errors.keys.firstOrNull()
+    var saveAttempts by remember { mutableIntStateOf(0) }
+    fun errorTarget(key: String) = if (state.error == null && firstFieldError == key) {
+        Modifier.bringIntoViewRequester(errorRequester)
+    } else Modifier
+    LaunchedEffect(state.error, firstFieldError, saveAttempts) {
+        if (state.error != null || firstFieldError != null) {
+            withFrameNanos { }
+            errorRequester.bringIntoView()
+        }
+    }
     val blocked = state.saving || state.importingImage || state.loading || state.conflict ||
         state.loadFailure || state.notFound || state.done
     ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(
@@ -130,7 +140,8 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
                     .padding(top = TrackerDimensions.contentSpacing, bottom = TrackerDimensions.sectionSpacing),
                     verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
                     state.error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                        modifier = Modifier.bringIntoViewRequester(errorRequester)
+                            .semantics { liveRegion = LiveRegionMode.Polite }) }
                     if (state.loadFailure) TrackerPrimaryButton(stringResource(R.string.retry_loading), onRetry, Modifier.fillMaxWidth())
                     if (state.notFound) {
                         Text(stringResource(R.string.subscription_not_found))
@@ -142,6 +153,7 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
                         fun editable(key: String) = enabled && (state.scheduleEditable || key !in setOf("count", "date", "anchorDay", "start"))
                         @Composable fun field(key: String, label: Int) {
                             TrackerTextField(value(key), { onChange(key, it) }, stringResource(label),
+                                modifier = errorTarget(key),
                                 enabled = editable(key), errorMessage = state.errors[key]?.let { stringResource(it) },
                                 inputModifier = EditorFieldVisibility(imeVisible).testTag("field_$key"),
                                 keyboardOptions = KeyboardOptions(keyboardType = when (key) {
@@ -157,6 +169,7 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
                                 onOpenCalendar = { onPickDate(key) },
                                 onMotion = { movingDates[key] = it },
                                 optional = key == "start", error = state.errors[key]?.let { stringResource(it) },
+                                errorModifier = errorTarget(key),
                             )
                         }
                         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
@@ -199,6 +212,7 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
                                 onFrequencyMode(true)
                                 onChange("count", it)
                             }, stringResource(R.string.editor_custom_count), enabled = editable("count"),
+                                modifier = errorTarget("count"),
                                 errorMessage = state.errors["count"]?.let { stringResource(it) },
                                 inputModifier = EditorFieldVisibility(imeVisible).testTag("field_count"),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
@@ -227,16 +241,20 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
                             field("anchorDay", R.string.editor_anchor_day)
                             date("start", R.string.editor_start)
                         }
-                    }
-                }
-                if (!state.notFound) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = horizontal).padding(bottom = TrackerDimensions.itemSpacing),
-                        horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing), verticalAlignment = Alignment.CenterVertically) {
-                        if (imeVisible) EditorBackControl(onExit, Modifier.testTag("editor_ime_back"))
-                        TrackerPrimaryButton(
-                            stringResource(if (state.saving) R.string.editor_saving else R.string.editor_save), onSave,
-                            Modifier.weight(1f).testTag("editor_save"), enabled = !blocked && movingDates.values.none { it }, loading = state.saving,
-                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (imeVisible) EditorBackControl(onExit, Modifier.testTag("editor_ime_back"))
+                            TrackerPrimaryButton(
+                                stringResource(if (state.saving) R.string.editor_saving else R.string.editor_save),
+                                onClick = { saveAttempts++; onSave() },
+                                modifier = Modifier.weight(1f).testTag("editor_save"),
+                                enabled = !blocked && movingDates.values.none { it },
+                                loading = state.saving,
+                            )
+                        }
                     }
                 }
             }

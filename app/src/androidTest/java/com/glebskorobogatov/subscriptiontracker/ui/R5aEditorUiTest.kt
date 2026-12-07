@@ -335,33 +335,49 @@ class R5aEditorUiTest {
         compose.onNodeWithTag("bottom_navigation").assertExists()
     }
 
-    @Test fun pinnedSaveStaysAvailableWithImeScrollFontAndLandscape() {
+    @Test fun saveFollowsContentWithImeFontAndLandscape() {
         open()
+        val save = compose.onNodeWithTag("editor_save")
         compose.onNodeWithTag("editor_title").assertIsDisplayed()
+        compose.onAllNodesWithTag("editor_save").assertCountEquals(1)
+        save.assertIsNotDisplayed()
+        shot("r3-editor-ime-off")
         compose.onNodeWithTag("field_name").performClick().performTextInput("Клавиатура")
         showIme()
         compose.onNodeWithTag("editor_title").assertDoesNotExist()
-        compose.onNodeWithTag("editor_ime_back").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
-        compose.onNodeWithTag("editor_save").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        save.assertIsNotDisplayed()
+        compose.onNodeWithTag("editor_ime_back").assertIsNotDisplayed()
         compose.onNodeWithTag("field_name").assertIsDisplayed().assertIsFocused().assertTextContains("Клавиатура")
         editorAboveIme()
-        shot("ime")
+        shot("r3-editor-ime-on")
+        val account = compose.onNodeWithTag("field_label")
+        account.performScrollTo().performTouchInput { click() }
+        showIme()
+        account.assertIsFocused().performTextInput("Семейный")
+        account.assertIsDisplayed().assertTextContains("Семейный")
+        val amount = compose.onNodeWithTag("field_amount")
+        amount.performScrollTo().performTouchInput { click() }
+        showIme()
+        amount.assertIsFocused().performTextInput("350")
+        amount.assertIsDisplayed().assertTextContains("350")
+        save.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("editor_ime_back").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        editorAboveIme()
         back()
         compose.waitUntil(5_000) { !imeVisible() }
         compose.onNodeWithTag("editor_title").assertIsDisplayed()
         compose.onNodeWithTag("editor_ime_back").assertDoesNotExist()
         compose.onNodeWithTag("editor_extra").performScrollTo().performClick()
-        compose.onNodeWithTag("field_start").performScrollTo()
-        val field = compose.onNodeWithTag("field_start").fetchSemanticsNode().boundsInRoot
-        val save = compose.onNodeWithTag("editor_save").fetchSemanticsNode().boundsInRoot
-        assertTrue("Last field stays above the pinned save button", field.bottom <= save.top + 1f)
-        compose.onNodeWithTag("editor_save").assertIsDisplayed()
+        val lastField = compose.onNodeWithTag("field_start")
+        lastField.performScrollTo().assertIsDisplayed()
+        save.performScrollTo().assertIsDisplayed()
+        assertTrue("Save follows the last field", lastField.fetchSemanticsNode().positionInRoot.y < save.fetchSemanticsNode().positionInRoot.y)
         orient(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
         try {
-            compose.onNodeWithTag("editor_save").assertIsDisplayed()
             compose.onNodeWithTag("frequency_year").performScrollTo().assertIsDisplayed()
             compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
-            shot("landscape")
+            save.performScrollTo().assertIsDisplayed()
+            shot("r3-editor-landscape-save")
         } finally { orient(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT) }
         shell("settings put system font_scale 2")
         // The system recreates the activity for the new font scale. Wait until that instance is
@@ -380,9 +396,24 @@ class R5aEditorUiTest {
         try {
             compose.waitUntil(8_000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("field_name").assertTextContains("Клавиатура")
+            account.assertTextContains("Семейный")
             compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithTag("editor_save").assertIsDisplayed()
-            shot("font-2")
+            save.performScrollTo().assertIsDisplayed()
+            shot("r3-editor-font-2-save")
+            orient(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
+            try {
+                back()
+                val title = compose.onNodeWithText("Есть несохранённые изменения")
+                val proceed = compose.onNodeWithText("Продолжить редактирование")
+                val discard = compose.onNodeWithText("Выйти без сохранения")
+                title.performScrollTo().assertIsDisplayed()
+                proceed.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+                discard.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+                shot("r3-editor-unsaved-landscape-font-2")
+                proceed.performScrollTo().performTouchInput { click() }
+                title.assertDoesNotExist()
+                account.assertTextContains("Семейный")
+            } finally { orient(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT) }
         } finally { shell("settings put system font_scale 1") }
     }
 
@@ -427,7 +458,7 @@ class R5aEditorUiTest {
             compose.onNodeWithTag("field_date_day").assert(SemanticsMatcher.expectValue(
                 SemanticsProperties.StateDescription, draftDate.dayOfMonth.toString()))
             steps.record("draft restored")
-            compose.onNodeWithTag("editor_save").performTouchInput { doubleClick() }
+            saveAction().performTouchInput { doubleClick() }
             compose.onNodeWithTag("subscription_editor").assertExists()
             compose.onNodeWithTag("field_amount").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
         }
@@ -437,12 +468,13 @@ class R5aEditorUiTest {
         open()
         compose.onNodeWithTag("field_name").performTextInput("Отменённая R5a")
         compose.onNodeWithTag("field_amount").performTextInput("100")
+        compose.selectWheelDate("field_date", LocalDate.now().plusDays(1))
         save()
         compose.waitUntil(8_000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithText("Отменённая R5a").performClick()
         compose.openDetailsManagement()
-        compose.onNodeWithText("Отметить отмену").performClick()
-        compose.onNodeWithText("Подтвердить").performClick()
+        compose.onNodeWithText("Отменить подписку").performClick()
+        compose.onNodeWithText("Подтвердить отмену").performScrollToIfScrollable().assertIsDisplayed().performClick()
         compose.waitUntil(8_000) { compose.onAllNodesWithText("Отменена").fetchSemanticsNodes().isNotEmpty() }
         compose.openDetailsManagement()
         compose.onNodeWithTag("details_action_edit").performClick()
@@ -463,7 +495,7 @@ class R5aEditorUiTest {
         open()
         compose.onNodeWithTag("field_name").performTextInput("Одна R5a")
         compose.onNodeWithTag("field_amount").performTextInput("100")
-        compose.onNodeWithTag("editor_save").performTouchInput { doubleClick() }
+        saveAction().performTouchInput { doubleClick() }
         compose.waitUntil(8_000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
         compose.onAllNodesWithText("Одна R5a").assertCountEquals(1)
     }
@@ -670,7 +702,9 @@ class R5aEditorUiTest {
         compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
     }
 
-    private fun save() { compose.onNodeWithTag("editor_save").performClick() }
+    private fun saveAction() = compose.onNodeWithTag("editor_save").performScrollTo().assertIsDisplayed()
+
+    private fun save() { saveAction().performClick() }
 
     private fun back() { instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK); compose.waitForIdle() }
 
@@ -698,8 +732,8 @@ class R5aEditorUiTest {
         }
         val editor = compose.onNodeWithTag("subscription_editor").fetchSemanticsNode().boundsInWindow
         assertTrue("Editor must end above the IME: $editor vs $imeTop", editor.bottom <= imeTop + 1)
-        val save = compose.onNodeWithTag("editor_save").fetchSemanticsNode().boundsInWindow
-        assertTrue("Save stays above the IME", save.bottom <= imeTop + 1)
+        val save = compose.onNodeWithTag("editor_save")
+        if (save.isDisplayed()) assertTrue("Visible save is above the IME", save.fetchSemanticsNode().boundsInWindow.bottom <= imeTop + 1)
     }
 
     private fun orient(request: Int, expected: Int) {
@@ -764,7 +798,7 @@ class R5aEditorStateUiTest {
             }
         }
         compose.onNodeWithTag("field_anchorDay").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
-        compose.onNodeWithTag("editor_save").assertIsDisplayed()
+        compose.onNodeWithTag("editor_save").performScrollTo().assertIsDisplayed()
     }
 
     @Test fun disabledAnimationsStillShowTheSheet() {

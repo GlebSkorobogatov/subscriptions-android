@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -20,8 +19,9 @@ import androidx.core.view.WindowInsetsCompat
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.data.catalog.OfflineIconCatalog
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
-import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerConfirmationDialog
+import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme
 import com.glebskorobogatov.subscriptiontracker.ui.editor.EditorState
+import com.glebskorobogatov.subscriptiontracker.ui.editor.EditorUnsavedDialog
 import com.glebskorobogatov.subscriptiontracker.ui.preview.DetailsEditorPreviewData
 import com.glebskorobogatov.subscriptiontracker.ui.preview.EditorDemo
 import kotlin.math.min
@@ -61,6 +61,7 @@ class R5aGalleryUiTest {
             Frame("catalog", Theme.DARK, 390, 844, 1f, true, true, filled, action = "catalog"),
             Frame("validation", Theme.LIGHT, 390, 844, 1f, false, true, invalid),
             Frame("unsaved", Theme.LIGHT, 390, 844, 1f, false, true, filled, action = "unsaved"),
+            Frame("unsaved-dark-font-2", Theme.DARK, 320, 720, 2f, true, true, filled, action = "unsaved"),
             Frame("font-2", Theme.LIGHT, 320, 720, 2f, false, true, filled),
             Frame("landscape", Theme.DARK, 844, 390, 1f, true, true, custom),
             Frame("narrow", Theme.LIGHT, 320, 720, 1.5f, false, true, filled),
@@ -87,12 +88,9 @@ class R5aGalleryUiTest {
                             val editor = remember { mutableStateOf(frame.state) }
                             EditorDemo(editor.value, frame.theme, editing = frame.editing,
                                 onChange = { key, value -> editor.value = editor.value.copy(fields = editor.value.fields + (key to value)) })
-                            if (frame.action == "unsaved") TrackerConfirmationDialog(
-                                title = stringResource(R.string.editor_unsaved),
-                                message = stringResource(R.string.editor_unsaved_explanation),
-                                confirmText = stringResource(R.string.editor_discard),
-                                dismissText = stringResource(R.string.editor_continue),
-                                onConfirm = {}, onDismiss = {})
+                            if (frame.action == "unsaved") TrackerTheme(frame.theme) {
+                                EditorUnsavedDialog(onDiscard = {}, onContinue = {})
+                            }
                         }
                     }
                 }
@@ -134,8 +132,13 @@ class R5aGalleryUiTest {
                     compose.onNodeWithTag("catalog_pick_image").assertIsDisplayed()
                 }
                 "validation" -> compose.onNodeWithTag("field_amount").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
-                "unsaved" -> compose.onNodeWithText("Выйти без сохранения").assertIsDisplayed()
-                "font-2" -> compose.onNodeWithTag("editor_save").assertIsDisplayed()
+                "unsaved", "unsaved-dark-font-2" -> {
+                    compose.onNodeWithText("Есть несохранённые изменения").assertIsDisplayed()
+                    compose.onNodeWithText("Введённые изменения ещё не сохранены").assertIsDisplayed()
+                    compose.onNodeWithText("Продолжить редактирование").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+                    compose.onNodeWithText("Выйти без сохранения").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+                }
+                "font-2" -> compose.onNodeWithTag("editor_save").performScrollTo().assertIsDisplayed()
             }
             if (frame.action != "calendar" && frame.action != "catalog" && frame.action != "unsaved")
                 compose.onNodeWithTag("editor_icon").assertExists()

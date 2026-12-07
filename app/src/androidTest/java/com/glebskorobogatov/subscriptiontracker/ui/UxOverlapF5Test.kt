@@ -16,6 +16,7 @@ import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
 import com.glebskorobogatov.subscriptiontracker.notifications.dismissFirstSaveNotificationExplanationIfPermissionDenied
 import com.glebskorobogatov.subscriptiontracker.ui.finance.revealForecastTouchTarget
 import java.io.File
+import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.roundToInt
 import org.junit.Assert.*
@@ -36,12 +37,12 @@ class UxOverlapF5Test {
 
     @Test fun coordinateTapOnResumeDuringAndAfterSaveFeedback() = audit("resume") {
         val name = "F5 — отмена подписки"
-        createSubscription(name, "175")
+        createSubscription(name, "175", LocalDate.now().plusDays(1))
         compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText(name))
         compose.onNodeWithText(name).performClick()
         compose.openDetailsManagement()
-        compose.onNodeWithText("Отметить отмену").performClick()
-        compose.onNodeWithText("Подтвердить").performClick()
+        compose.onNodeWithText("Отменить подписку").performClick()
+        compose.onNodeWithText("Подтвердить отмену").performScrollToIfScrollable().assertIsDisplayed().performClick()
         compose.waitUntil(5_000) {
             compose.onNodeWithText("Возобновить").isDisplayed() && !exists("cancellation_screen")
         }
@@ -110,13 +111,14 @@ class UxOverlapF5Test {
         exists("finance_screen") && compose.onAllNodesWithText("Загружаем прогноз…").fetchSemanticsNodes().isEmpty()
     }
 
-    private fun createSubscription(name: String, amount: String) {
+    private fun createSubscription(name: String, amount: String, date: LocalDate? = null) {
         compose.waitUntil(5_000) { compose.onNodeWithContentDescription("Добавить подписку").isDisplayed() }
         compose.onNodeWithContentDescription("Добавить подписку").performClick()
         compose.waitUntil(5_000) { exists("field_name") }
         compose.onNodeWithTag("field_name").performTextInput(name)
         compose.onNodeWithTag("field_amount").performTextInput(amount)
-        compose.onNodeWithTag("editor_save").performClick()
+        if (date != null) compose.selectWheelDate("field_date", date)
+        compose.onNodeWithTag("editor_save").performScrollTo().assertIsDisplayed().performClick()
         compose.waitUntil(8_000) { !exists("subscription_editor") }
     }
 

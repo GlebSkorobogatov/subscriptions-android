@@ -242,7 +242,7 @@ class NotificationNavigationUiTest {
             openEditor()
             compose.onNodeWithTag("field_name").performTextInput("Сохранённая учебная")
             compose.onNodeWithTag("field_amount").performTextInput("150")
-            val save = compose.onNodeWithTag("editor_save", useUnmergedTree = true)
+            val save = compose.onNodeWithTag("editor_save", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             val pause = DetailsOperationPause(dataset)
             DetailsOperationPause.current = pause
             try {
@@ -412,9 +412,10 @@ class NotificationNavigationUiTest {
             openEditor()
             compose.onNodeWithTag("field_name").performTextInput("Сохраняемая привязка")
             compose.onNodeWithTag("field_amount").performTextInput("150")
+            val save = compose.onNodeWithTag("editor_save", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             deliver(scenario)
             val bound = boundExitId()
-            compose.onNodeWithTag("editor_save", useUnmergedTree = true).performClick()
+            save.performClick()
             details()
             compose.onNodeWithContentDescription("Назад").performClick()
             home()

@@ -142,7 +142,7 @@
     <string name="icon_sport">Спорт</string>
     <string name="icon_shopping">Покупки</string>
     <string name="icon_other">Другое</string>
-    <string name="editor_unsaved_explanation">Введённые изменения ещё не сохранены.</string>
+    <string name="editor_unsaved_explanation">Введённые изменения ещё не сохранены</string>
     <string name="ui_expanded">Развёрнуто</string>
     <string name="ui_collapsed">Свёрнуто</string>
     <string name="settings_notification_time">Время уведомлений</string>
