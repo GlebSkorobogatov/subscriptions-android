@@ -199,7 +199,7 @@ class AccessibilityUiTest {
         }
         compose.onNodeWithContentDescription("Назад").performClick()
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("Продолжить редактирование").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Продолжить").assertIsDisplayed().performClick()
         awaitStep("editor_restored_fields") { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
         name.assertTextContains(newName)
         diagnostics.runWithFailureCapture("touch-save-with-ime") {

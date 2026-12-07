@@ -43,7 +43,6 @@
     <string name="editor_week">Неделя</string>
     <string name="editor_month">Месяц</string>
     <string name="editor_quarter">Квартал</string>
-    <string name="editor_custom">Другая</string>
     <string name="editor_custom_count">Количество</string>
     <string name="editor_unit_day">День</string>
     <string name="editor_unit_week">Неделя</string>
@@ -59,9 +58,9 @@
     <string name="editor_series">Изменение даты или периодичности обновит всю будущую серию.</string>
     <string name="editor_save">Сохранить</string>
     <string name="editor_saving">Сохраняем…</string>
-    <string name="editor_unsaved">Есть несохранённые изменения</string>
-    <string name="editor_discard">Выйти без сохранения</string>
-    <string name="editor_continue">Продолжить редактирование</string>
+    <string name="editor_unsaved">Выйти без сохранения?</string>
+    <string name="editor_discard">Выйти</string>
+    <string name="editor_continue">Продолжить</string>
     <string name="editor_invalid">Проверьте значение, точность суммы и согласованность дат.</string>
     <string name="editor_conflict">Данные изменились. Перезагрузите актуальную запись перед сохранением.</string>
     <string name="editor_load_error">Не удалось загрузить подписку.</string>
@@ -141,7 +140,7 @@
     <string name="icon_sport">Спорт</string>
     <string name="icon_shopping">Покупки</string>
     <string name="icon_other">Другое</string>
-    <string name="editor_unsaved_explanation">Введённые изменения ещё не сохранены</string>
+    <string name="editor_unsaved_explanation">Внесённые изменения будут потеряны.</string>
     <string name="ui_expanded">Развёрнуто</string>
     <string name="ui_collapsed">Свёрнуто</string>
     <string name="settings_notification_time">Время уведомлений</string>

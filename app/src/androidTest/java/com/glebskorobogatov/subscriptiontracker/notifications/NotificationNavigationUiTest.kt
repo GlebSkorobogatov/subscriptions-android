@@ -122,7 +122,7 @@ class NotificationNavigationUiTest {
         compose.onNodeWithTag("field_name").performTextInput("Несохранённый учебный черновик")
         scenario.onActivity { it.startActivity(intent().addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
         scenario.followActivityIntent()
-        compose.waitUntil(5000) { compose.onAllNodesWithText("Продолжить редактирование").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Продолжить").fetchSemanticsNodes().isNotEmpty() }
     }
     @Test fun cancellingAnOlderExitDoesNotDropANewerNotification() {
         val date = LocalDate.now().plusDays(4)
@@ -140,7 +140,7 @@ class NotificationNavigationUiTest {
             }
             scenario.followActivityIntent()
             compose.waitForIdle()
-            compose.onNodeWithText("Продолжить редактирование").performClick()
+            compose.onNodeWithText("Продолжить").performClick()
             leaveDirtyEditor()
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("details_${other.id}").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("details_${sub.id}").assertDoesNotExist()
@@ -168,7 +168,7 @@ class NotificationNavigationUiTest {
                 val tag = exitRequestTags().singleOrNull() ?: return@waitUntil false
                 tag.startsWith("editor_exit_${bound}_live_") && !tag.endsWith("_live_$bound") && !tag.endsWith("_live_none")
             }
-            compose.onNodeWithText("Продолжить редактирование").performClick()
+            compose.onNodeWithText("Продолжить").performClick()
             leaveDirtyEditor()
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("details_${other.id}").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("details_${sub.id}").assertDoesNotExist()
@@ -184,7 +184,7 @@ class NotificationNavigationUiTest {
     @Test fun notificationDuringEditorRequiresDiscardAndKeepCancelsPendingNavigation() {
         ActivityScenario.launch<IsolatedMainActivity>(intent().setAction(Intent.ACTION_MAIN).setData(null)).whileAlive { scenario ->
             draft(scenario)
-            compose.onNodeWithText("Продолжить редактирование").performClick()
+            compose.onNodeWithText("Продолжить").performClick()
             compose.onNodeWithTag("field_name").assertTextContains("Несохранённый учебный черновик")
             compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
             recreateForegroundActivity()
@@ -197,7 +197,7 @@ class NotificationNavigationUiTest {
     @Test fun confirmedDiscardContinuesNotificationToCorrectDetailsWithoutSavingDraft() {
         ActivityScenario.launch<IsolatedMainActivity>(intent().setAction(Intent.ACTION_MAIN).setData(null)).whileAlive { scenario ->
             draft(scenario)
-            compose.onNodeWithText("Выйти без сохранения").performClick()
+            compose.onNodeWithText("Выйти").performClick()
             details(); compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
             runBlocking(Dispatchers.IO) {
                 val db = TrackerDatabaseFactory.open(context,dataset)
@@ -212,7 +212,7 @@ class NotificationNavigationUiTest {
                 val db = TrackerDatabaseFactory.open(context,dataset)
                 try { db.subscriptions().delete(sub.id) } finally { db.close() }
             }
-            compose.onNodeWithText("Выйти без сохранения").performClick()
+            compose.onNodeWithText("Выйти").performClick()
             home(); compose.onNodeWithTag("details_${sub.id}").assertDoesNotExist()
         }
     }
@@ -220,9 +220,9 @@ class NotificationNavigationUiTest {
         ActivityScenario.launch<IsolatedMainActivity>(intent().setAction(Intent.ACTION_MAIN).setData(null)).whileAlive { scenario ->
             draft(scenario)
             recreateForegroundActivity()
-            compose.waitUntil(5_000) { compose.onAllNodesWithText("Выйти без сохранения").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Выйти").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("field_name").assertTextContains("Несохранённый учебный черновик")
-            compose.onNodeWithText("Выйти без сохранения").performClick()
+            compose.onNodeWithText("Выйти").performClick()
             details()
             runBlocking(Dispatchers.IO) {
                 val db = TrackerDatabaseFactory.open(context,dataset)
@@ -280,9 +280,9 @@ class NotificationNavigationUiTest {
             }
             openCalendar()
             deliver(scenario)
-            compose.waitUntil(5_000) { compose.onAllNodesWithText("Продолжить редактирование").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Продолжить").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("editor_date_sheet").assertDoesNotExist()
-            compose.onNodeWithText("Продолжить редактирование").performClick()
+            compose.onNodeWithText("Продолжить").performClick()
             compose.onNodeWithTag("field_name").assertTextContains("Черновик над календарём")
             compose.onNodeWithTag("details_${sub.id}").assertDoesNotExist()
             compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
@@ -296,9 +296,9 @@ class NotificationNavigationUiTest {
             compose.onNodeWithTag("editor_choose_catalog").performClick()
             compose.onNodeWithTag("catalog_sheet").assertIsDisplayed()
             deliver(scenario)
-            compose.waitUntil(5_000) { compose.onAllNodesWithText("Выйти без сохранения").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Выйти").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("catalog_sheet").assertDoesNotExist()
-            compose.onNodeWithText("Выйти без сохранения").performClick()
+            compose.onNodeWithText("Выйти").performClick()
             details()
             runBlocking(Dispatchers.IO) {
                 val db = TrackerDatabaseFactory.open(context, dataset)
@@ -313,7 +313,7 @@ class NotificationNavigationUiTest {
             openCalendar()
             deliver(scenario)
             details()
-            compose.onNodeWithText("Выйти без сохранения").assertDoesNotExist()
+            compose.onNodeWithText("Выйти").assertDoesNotExist()
         }
     }
 
@@ -324,15 +324,15 @@ class NotificationNavigationUiTest {
             compose.onNodeWithTag("editor_choose_catalog").performClick()
             compose.onNodeWithTag("catalog_sheet").assertIsDisplayed()
             deliver(scenario)
-            compose.waitUntil(5_000) { compose.onAllNodesWithText("Выйти без сохранения").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Выйти").fetchSemanticsNodes().isNotEmpty() }
             recreateForegroundActivity()
-            compose.waitUntil(5_000) { compose.onAllNodesWithText("Выйти без сохранения").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("Выйти").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("field_name").assertTextContains("Черновик перед удалением")
             runBlocking(Dispatchers.IO) {
                 val db = TrackerDatabaseFactory.open(context, dataset)
                 try { db.subscriptions().delete(sub.id) } finally { db.close() }
             }
-            compose.onNodeWithText("Выйти без сохранения").performClick()
+            compose.onNodeWithText("Выйти").performClick()
             home()
             compose.onNodeWithTag("details_${sub.id}").assertDoesNotExist()
         }
@@ -361,7 +361,7 @@ class NotificationNavigationUiTest {
             recreateForegroundActivity()
             compose.waitUntil(5_000) { exitRequestTags().singleOrNull()?.startsWith("editor_exit_${bound}_") == true }
             assertTrue(exitTag().startsWith("editor_exit_${bound}_"))
-            compose.onNodeWithText("Продолжить редактирование").performClick()
+            compose.onNodeWithText("Продолжить").performClick()
             leaveDirtyEditor()
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("details_${other.id}").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("details_${sub.id}").assertDoesNotExist()
@@ -381,7 +381,7 @@ class NotificationNavigationUiTest {
                 val tag = exitRequestTags().singleOrNull() ?: return@waitUntil false
                 tag.startsWith("editor_exit_unbound_live_") && !tag.endsWith("_live_none")
             }
-            compose.onNodeWithText("Продолжить редактирование").performClick()
+            compose.onNodeWithText("Продолжить").performClick()
             leaveDirtyEditor()
             details()
         }
@@ -393,7 +393,7 @@ class NotificationNavigationUiTest {
             val bound = boundExitId()
             recreateForegroundActivity()
             compose.waitUntil(5_000) { exitRequestTags().singleOrNull()?.startsWith("editor_exit_${bound}_") == true }
-            compose.onNodeWithText("Продолжить редактирование").performClick()
+            compose.onNodeWithText("Продолжить").performClick()
             leaveDirtyEditor()
             home()
             compose.onNodeWithTag("details_${sub.id}").assertDoesNotExist()
@@ -440,7 +440,7 @@ class NotificationNavigationUiTest {
     private fun exitTag(): String = exitRequestTags().single()
 
     private fun leaveDirtyEditor() {
-        val discard = compose.onNodeWithText("Выйти без сохранения")
+        val discard = compose.onNodeWithText("Выйти")
         // A newer NotificationRoute can already have opened its own prompt.
         val back = compose.onNodeWithTag("editor_back")
         compose.waitUntil(5_000) { discard.isDisplayed() || back.isDisplayed() && editorWindowHasFocus() }
