@@ -4,6 +4,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.util.Log
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -14,6 +15,7 @@ import androidx.test.uiautomator.UiDevice
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionState
 import com.glebskorobogatov.subscriptiontracker.notifications.dismissFirstSaveNotificationExplanationIfPermissionDenied
+import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
 import com.glebskorobogatov.subscriptiontracker.ui.design.formatTrackerRub
 import java.io.File
 import java.time.LocalDate
@@ -87,8 +89,8 @@ class R5bLifecycleUiTest {
         shot("details-auto-archived")
     }
 
-    @Test fun archiveReturnsHomeAndCustomRestoreKeepsUuidAppearanceAndPeriod() {
-        create("Архив R5b", "320", catalog = true, diagnosticName = "R5bLifecycleUiTest.archiveReturnsHomeAndCustomRestoreKeepsUuidAppearanceAndPeriod")
+    @Test fun archiveReturnsHomeAndManualRestoreKeepsUuidAppearanceAndDate() {
+        create("Архив R5b", "320", catalog = true, diagnosticName = "R5bLifecycleUiTest.archiveReturnsHomeAndManualRestoreKeepsUuidAppearanceAndDate")
         compose.dismissFirstSaveNotificationExplanationIfPermissionDenied(compose.activity)
         val id = openDetails("Архив R5b")
         compose.openDetailsManagement()
@@ -103,37 +105,39 @@ class R5bLifecycleUiTest {
         compose.onNodeWithTag("archive_$id").performClick()
         compose.onNodeWithTag("details_$id").assertExists()
         compose.onNodeWithText("Восстановить").performClick()
-        compose.onNodeWithTag("frequency_custom").performScrollTo().performClick()
-        compose.onNodeWithTag("details_field_count").performScrollTo().performTextReplacement("1")
-        val restoreDiagnostics = NavigationDiagnostics(compose, "restore-custom-period",
-            setOf("details_dialog", "details_action_form", "frequency_custom", "frequency_month",
-                "frequency_unit_MONTH", "details_field_count", "field_count", "details_$id", "catalog_generic-ai"),
+        compose.onNodeWithTag("details_field_amount").performScrollTo().performClick()
+        val restoreDiagnostics = NavigationDiagnostics(compose, "restore-manual-date",
+            setOf("details_dialog", "details_action_form", "frequency_manual", "frequency_month",
+                "details_field_date", "details_$id", "catalog_generic-ai"),
             setOf("Восстановить", "Сохранить", "Активна"), "i02")
-        restoreDiagnostics.runWithFailureCapture("select-month-unit") {
-            selectRestoreMonth()
+        restoreDiagnostics.runWithFailureCapture("select-manual-period") {
+            selectRestoreManual()
             compose.onNodeWithTag("details_dialog").assertIsDisplayed()
-            compose.onNodeWithTag("frequency_unit_MONTH").assertIsSelected()
-            compose.onNodeWithTag("frequency_custom").assertIsSelected()
+            compose.onNodeWithTag("frequency_manual").assertIsSelected()
+            compose.onNodeWithTag("details_field_count").assertDoesNotExist()
         }
         compose.onNodeWithTag("frequency_month").assertIsNotSelected()
-        restoreDiagnostics.capture("custom-month-selected")
+        val next = LocalDate.now().plusDays(3)
+        compose.selectWheelDate("details_field_date", next)
+        restoreDiagnostics.capture("manual-date-selected")
         compose.activityRule.scenario.recreate()
-        compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("frequency_manual").performScrollTo().assertIsSelected()
         compose.onNodeWithTag("frequency_month").assertIsNotSelected()
-        compose.onNodeWithTag("details_field_count").assertTextContains("1")
+        compose.onNodeWithTag("details_field_date").performScrollTo()
+            .assertTextContains(next.formatCalendarDate())
         compose.onNodeWithText("Отмена").performClick()
         compose.onNodeWithText("В архиве").assertIsDisplayed()
         compose.onNodeWithText("Восстановить").performClick()
         compose.onNodeWithTag("details_field_amount").performScrollTo().performTextReplacement("640")
-        compose.onNodeWithTag("frequency_custom").performScrollTo().performClick()
-        compose.onNodeWithTag("details_field_count").performScrollTo().performTextReplacement("6")
-        restoreDiagnostics.runWithFailureCapture("select-month-for-save") { selectRestoreMonth() }
+        restoreDiagnostics.runWithFailureCapture("select-manual-for-save") { selectRestoreManual() }
         compose.onNodeWithTag("frequency_month").assertIsNotSelected()
-        compose.selectWheelDate("details_field_date", LocalDate.now().plusDays(3))
+        compose.selectWheelDate("details_field_date", next)
         compose.onNodeWithText("Сохранить").performClick()
         compose.waitUntil(8_000) { compose.onAllNodesWithText("Активна").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("details_$id").assertExists()
         compose.onNodeWithText(formatTrackerRub(64000)).assertExists()
+        compose.onNodeWithTag("details_event_date").assertTextEquals(next.formatCalendarDate())
+        compose.onNodeWithTag("details_progress").assertDoesNotExist()
         restoreDiagnostics.capture("restored-details")
         compose.onNodeWithText("Редактировать").performClick()
         compose.waitUntil(8_000) { compose.onAllNodesWithTag("editor_choose_catalog").fetchSemanticsNodes().isNotEmpty() }
@@ -142,8 +146,8 @@ class R5bLifecycleUiTest {
         device.pressBack()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("catalog_sheet").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("subscription_editor").assertExists()
-        NavigationDiagnostics(compose, "restore-custom-period", setOf("subscription_editor", "catalog_sheet", "details_$id"),
-            setOf("Напоминания о подписках", "Не сейчас", "Есть несохранённые изменения"), "i02").runWithFailureCapture("back-to-details") {
+        NavigationDiagnostics(compose, "restore-manual-date", setOf("subscription_editor", "catalog_sheet", "details_$id"),
+            setOf("Напоминания о подписках", "Не сейчас", "Выйти без сохранения?"), "i02").runWithFailureCapture("back-to-details") {
             device.pressBack()
             compose.waitUntil(5_000) { compose.onNodeWithTag("details_$id").isDisplayed() }
             compose.onNodeWithTag("details_$id").assertExists()
@@ -165,10 +169,10 @@ class R5bLifecycleUiTest {
         compose.onNodeWithText("Активна").assertIsDisplayed()
         compose.onNodeWithText(formatTrackerRub(64000)).assertExists()
         compose.onNodeWithText("Редактировать").performClick()
-        compose.waitUntil(8_000) { compose.onAllNodesWithTag("frequency_custom").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsSelected()
-        compose.onNodeWithTag("field_count").performScrollTo().assertTextEquals("6")
-        compose.onNodeWithTag("frequency_unit_MONTH").performScrollTo().assertIsSelected()
+        compose.waitUntil(8_000) { compose.onAllNodesWithTag("frequency_manual").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("frequency_manual").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("field_count").assertDoesNotExist()
+        compose.onNodeWithTag("field_date").performScrollTo().assertTextContains(next.formatCalendarDate())
         compose.onNodeWithTag("frequency_month").assertIsNotSelected()
         restoreDiagnostics.capture("saved-period-after-recreation")
         compose.onNodeWithTag("editor_choose_catalog").performScrollTo().assertIsDisplayed().performClick()
@@ -369,27 +373,28 @@ class R5bLifecycleUiTest {
         compose.waitForIdle(); shot("details-system-font-2-landscape")
     }
 
-    private fun selectRestoreMonth() {
+    private fun selectRestoreManual() {
         val host = compose.activity.window.decorView
         val ime = WindowInsetsCompat.Type.ime()
-        val month = compose.onNodeWithTag("frequency_unit_MONTH")
+        val manual = compose.onNodeWithTag("frequency_manual")
         val form = compose.onNodeWithTag("details_action_form")
         compose.waitUntil(5_000) {
             compose.runOnIdle { ViewCompat.getRootWindowInsets(host)?.isVisible(ime) == true }
         }
-        // The focused count can be at the bottom of the form when the IME shortens it.
-        if (!month.isDisplayed()) {
-            Log.i("A55Restore", "Reveal custom MONTH with an upward swipe while IME is open")
+        // The date mode can be below the form viewport when the IME shortens it.
+        if (!manual.isDisplayed()) {
+            Log.i("A55Restore", "Reveal the manual date option with an upward swipe while IME is open")
             form.performTouchInput {
-                swipeUp(startY = height * 0.8f, endY = height * 0.3f, durationMillis = 600)
+                val side = width * 0.03f
+                swipe(Offset(side, height * 0.8f), Offset(side, height * 0.3f), durationMillis = 600)
             }
         }
-        month.performScrollTo().assertIsDisplayed().assertIsEnabled().assertHasClickAction()
+        manual.performScrollTo().assertIsDisplayed().assertIsEnabled().assertHasClickAction()
         compose.runOnIdle {
-            assertTrue("The real IME must still be visible before the MONTH tap",
+            assertTrue("The real IME must still be visible before the manual date tap",
                 ViewCompat.getRootWindowInsets(host)?.isVisible(ime) == true)
         }
-        month.performClick().assertIsSelected()
+        manual.performClick().assertIsSelected()
     }
 
     private fun create(name: String, amount: String, catalog: Boolean = false, diagnosticName: String? = null,

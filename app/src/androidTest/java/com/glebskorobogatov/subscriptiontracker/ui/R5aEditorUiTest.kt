@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
@@ -141,27 +142,25 @@ class R5aEditorUiTest {
         compose.onNodeWithTag("catalog_generic-other").performScrollTo().assertIsNotSelected()
     }
 
-    @Test fun presetsCustomCalendarAndValidation() {
+    @Test fun presetsManualCalendarAndValidation() {
         open()
         compose.onNodeWithTag("frequency_month").assertIsSelected()
         compose.onNodeWithTag("field_count").assertDoesNotExist()
         compose.onNodeWithTag("frequency_quarter").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
         compose.onNodeWithTag("field_count").assertDoesNotExist()
-        compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
-        compose.onNodeWithTag("field_count").performScrollTo().assertTextContains("1")
-        compose.onNodeWithTag("frequency_unit_DAY").assertIsSelected()
-        compose.onNodeWithTag("field_count").performTextReplacement("6")
-        compose.onNodeWithTag("frequency_unit_MONTH").performScrollTo().performClick().assertIsSelected()
-        compose.onNodeWithTag("frequency_custom").assertIsSelected()
         compose.onNodeWithTag("frequency_week").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
         compose.onNodeWithTag("field_count").assertDoesNotExist()
-        compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithTag("field_count").assertTextContains("1")
-        compose.onNodeWithTag("field_count").performTextReplacement("2")
-        compose.onNodeWithTag("frequency_unit_MONTH").performScrollTo().performClick().assertIsSelected()
         val pickerStart = LocalDate.now().plusDays(3)
         compose.selectWheelDate("field_date", pickerStart)
-        val next = pickerStart.plusMonths(1).withDayOfMonth(1)
+        compose.onNodeWithTag("frequency_manual").performScrollTo().assertIsDisplayed().performClick()
+            .assertIsSelected().assertTextEquals("Другая")
+        compose.onNodeWithTag("field_count").assertDoesNotExist()
+        compose.onNodeWithTag("frequency_unit_DAY").assertDoesNotExist()
+        compose.onNodeWithTag("editor_extra").assertDoesNotExist()
+        compose.onNodeWithText("Следующая дата платежа устанавливается вручную.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("field_date").assertTextContains(pickerStart.formatCalendarDate())
+        shot("r4-manual-date")
+        val next = pickerStart.plusMonths(3).withDayOfMonth(1)
         val russian = Locale.forLanguageTag("ru")
         val monthNames = listOf(TextStyle.FULL, TextStyle.FULL_STANDALONE).map { next.month.getDisplayName(it, russian) }
         fun openCalendar() {
@@ -171,8 +170,10 @@ class R5aEditorUiTest {
             compose.onNode(hasText(pickerStart.formatCalendarDate()) and hasAnyAncestor(hasTestTag("editor_date_sheet")))
                 .assertIsDisplayed()
         }
-        fun pickNextMonth() {
-            compose.onNode(hasContentDescription("Перейти к следующему месяцу", substring = true)).assertExists().performClick()
+        fun pickMonthThreeMonthsAhead() {
+            repeat(3) {
+                compose.onNode(hasContentDescription("Перейти к следующему месяцу", substring = true)).assertExists().performClick()
+            }
             compose.onAllNodes(hasContentDescription("Change to next month", substring = true)).assertCountEquals(0)
             val dayMatcher = calendarDay(next.dayOfMonth, monthNames)
             val days = compose.onAllNodes(dayMatcher)
@@ -180,13 +181,13 @@ class R5aEditorUiTest {
             visible.onFirst().performClick()
         }
         openCalendar()
-        shot("calendar")
-        pickNextMonth()
+        pickMonthThreeMonthsAhead()
+        shot("r4-manual-calendar")
         back()
         compose.onNodeWithTag("editor_date_sheet").assertDoesNotExist()
         compose.onNodeWithTag("field_date").assertTextContains(pickerStart.formatCalendarDate())
         openCalendar()
-        pickNextMonth()
+        pickMonthThreeMonthsAhead()
         compose.onNodeWithTag("editor_date_confirm").performClick()
         compose.onNodeWithTag("editor_date_sheet").assertDoesNotExist()
         compose.onNodeWithTag("field_date").assertTextContains(next.formatCalendarDate())
@@ -203,6 +204,8 @@ class R5aEditorUiTest {
         compose.onNodeWithTag("field_amount").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
         shot("validation")
         compose.onNodeWithTag("field_amount").performTextReplacement("299,50")
+        compose.onNodeWithTag("frequency_year").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("field_date").assertTextContains(next.formatCalendarDate())
         compose.onNodeWithTag("editor_extra").performScrollTo().performClick()
         compose.onNodeWithTag("field_anchorDay").performScrollTo().performTextInput("32")
         compose.onNodeWithTag("editor_extra").performScrollTo().performClick()
@@ -211,43 +214,43 @@ class R5aEditorUiTest {
         compose.onNodeWithTag("field_anchorDay").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
     }
 
-    @Test fun customModeKeepsPresetValuesUntilAnExplicitCapsuleAndSurvivesRotation() {
+    @Test fun manualDraftSurvivesRotationAndChangesToARegularPeriod() {
         open()
-        compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
-        compose.onNodeWithTag("field_count").performScrollTo().assertTextContains("1")
-        compose.onNodeWithTag("frequency_unit_DAY").assertIsSelected()
-        compose.onNodeWithTag("frequency_unit_MONTH").performScrollTo().performClick().assertIsSelected()
-        compose.onNodeWithTag("frequency_custom").assertIsSelected()
-        compose.onNodeWithTag("frequency_month").assertIsNotSelected()
-        compose.onNodeWithTag("field_count").assertIsDisplayed().performTextReplacement("6")
-        compose.onNodeWithTag("frequency_custom").assertIsSelected()
-        compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsDisplayed().performClick()
-        compose.onNodeWithTag("field_count").assertTextContains("6")
-        compose.onNodeWithTag("frequency_unit_MONTH").assertIsSelected()
-        compose.onNodeWithTag("field_count").performTextReplacement("1")
-        compose.onNodeWithTag("frequency_unit_WEEK").performScrollTo().performClick()
-        compose.onNodeWithTag("frequency_custom").assertIsSelected()
-        compose.onNodeWithTag("frequency_week").assertIsNotSelected()
-        compose.onNodeWithTag("field_count").performTextReplacement("3")
-        compose.onNodeWithTag("frequency_unit_MONTH").performClick()
-        compose.onNodeWithTag("frequency_custom").assertIsSelected()
-        compose.onNodeWithTag("frequency_quarter").assertIsNotSelected()
-        compose.onNodeWithTag("field_count").performTextReplacement("1")
-        compose.onNodeWithTag("frequency_unit_YEAR").performScrollTo().performClick()
-        compose.onNodeWithTag("frequency_custom").assertIsSelected()
-        compose.onNodeWithTag("frequency_year").assertIsNotSelected()
+        val today = LocalDate.now()
+        val selected = today.plusMonths(4)
+        compose.onNodeWithTag("field_name").performTextInput("Учебный ручной платёж")
+        compose.onNodeWithTag("field_amount").performTextInput("199,50")
+        compose.onNodeWithTag("frequency_manual").performScrollTo().performClick().assertIsSelected()
+        compose.selectWheelDate("field_date", selected)
         orient(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
-        compose.waitUntil(8_000) { compose.onAllNodesWithTag("field_count").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsSelected()
-        compose.onNodeWithTag("frequency_unit_YEAR").performScrollTo().assertIsSelected()
-        compose.onNodeWithTag("field_count").assertTextContains("1")
+        compose.waitUntil(8_000) { compose.onAllNodesWithTag("frequency_manual").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("frequency_manual").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("field_date").performScrollTo().assertTextContains(selected.formatCalendarDate())
+        compose.onNodeWithTag("field_count").assertDoesNotExist()
         orient(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
         compose.activityRule.scenario.recreate()
-        compose.waitUntil(8_000) { compose.onAllNodesWithTag("field_count").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsSelected()
-        compose.onNodeWithTag("field_count").assertTextContains("1")
-        compose.onNodeWithTag("frequency_month").performScrollTo().performClick().assertIsSelected()
+        compose.waitUntil(8_000) { compose.onAllNodesWithTag("frequency_manual").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("frequency_manual").performScrollTo().assertIsSelected()
+        compose.onNodeWithTag("field_name").assertTextContains("Учебный ручной платёж")
+        compose.onNodeWithTag("field_amount").assertTextContains("199,50")
+        compose.onNodeWithTag("field_date").performScrollTo().assertTextContains(selected.formatCalendarDate())
         compose.onNodeWithTag("field_count").assertDoesNotExist()
+        compose.onNodeWithTag("frequency_week").performScrollTo().performClick().assertIsSelected()
+        val corrected = today.plusWeeks(1)
+        compose.onNodeWithTag("field_date").performScrollTo().assertTextContains(corrected.formatCalendarDate())
+        compose.onNodeWithTag("frequency_manual").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithTag("field_date").performScrollTo().assertTextContains(corrected.formatCalendarDate())
+        compose.selectWheelDate("field_date", selected)
+        save()
+        compose.waitUntil(8_000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText("Учебный ручной платёж"))
+        compose.onNodeWithText("Учебный ручной платёж").performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasTestTag("details_event_date") and hasText(selected.formatCalendarDate()))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("details_event_date").assertTextEquals(selected.formatCalendarDate())
+        compose.onNodeWithTag("details_progress").assertDoesNotExist()
     }
 
     @Test fun calendarStaysRussianWhenAnimatorScaleIsZero() {
@@ -330,10 +333,10 @@ class R5aEditorUiTest {
         compose.onNodeWithTag("catalog_sheet").assertIsDisplayed()
         back()
         compose.onNodeWithTag("catalog_sheet").assertDoesNotExist()
-        compose.onNodeWithText("Есть несохранённые изменения").assertDoesNotExist()
+        compose.onNodeWithText("Выйти без сохранения?").assertDoesNotExist()
         compose.onNodeWithTag("field_name").assertTextContains("Черновик листа")
         compose.onNodeWithContentDescription("Назад").performClick()
-        compose.onNodeWithText("Выйти без сохранения").performClick()
+        compose.onNodeWithText("Выйти").performClick()
         compose.onNodeWithTag("bottom_navigation").assertExists()
     }
 
@@ -355,6 +358,19 @@ class R5aEditorUiTest {
         compose.onNodeWithTag("field_name").assertIsDisplayed().assertIsFocused().assertTextContains("Клавиатура")
         editorAboveIme()
         shot("r3-editor-ime-on")
+        assertTrue("The keyboard is open before the toolbar Back tap", imeVisible())
+        editorBack.performTouchInput { click() }
+        val warning = compose.onNodeWithText("Выйти без сохранения?")
+        val proceed = compose.onNodeWithText("Продолжить")
+        val discard = compose.onNodeWithText("Выйти")
+        compose.waitUntil(5_000) { warning.isDisplayed() }
+        assertDialogAction(discard)
+        assertDialogAction(proceed)
+        shot("r4-unsaved-with-ime")
+        assertTrue("The keyboard remains open behind the dialog", imeVisible())
+        proceed.performTouchInput { click() }
+        warning.assertDoesNotExist()
+        compose.onNodeWithTag("field_name").assertTextContains("Клавиатура")
         val account = compose.onNodeWithTag("field_label")
         account.performScrollTo().performTouchInput { click() }
         showIme()
@@ -401,25 +417,34 @@ class R5aEditorUiTest {
             compose.waitUntil(8_000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithTag("field_name").assertTextContains("Клавиатура")
             account.assertTextContains("Семейный")
-            compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("frequency_manual").performScrollTo().assertIsDisplayed()
             save.performScrollTo().assertIsDisplayed()
             shot("r3-editor-font-2-save")
+            compose.waitUntil(5_000) { !imeVisible() && editorBack.isDisplayed() }
+            editorBack.performTouchInput { click() }
+            compose.waitUntil(5_000) { warning.isDisplayed() }
+            assertLargeDialogFont(warning)
+            assertDialogAction(discard.performScrollTo())
+            assertDialogAction(proceed.performScrollTo())
+            shot("r4-unsaved-portrait-font-2")
+            back()
+            warning.assertDoesNotExist()
+            account.assertTextContains("Семейный")
             orient(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
             try {
                 compose.waitUntil(5_000) { !imeVisible() && editorBack.isDisplayed() }
                 back()
-                val title = compose.onNodeWithText("Есть несохранённые изменения")
-                val message = compose.onNodeWithText("Введённые изменения ещё не сохранены")
-                val proceed = compose.onNodeWithText("Продолжить редактирование")
-                val discard = compose.onNodeWithText("Выйти без сохранения")
+                val title = compose.onNodeWithText("Выйти без сохранения?")
+                val message = compose.onNodeWithText("Внесённые изменения будут потеряны.")
                 compose.waitUntil(5_000) { title.isDisplayed() }
                 assertFullyVisible(title.performScrollTo(), "Dialog heading")
+                assertLargeDialogFont(title)
                 assertFullyVisible(message, "Dialog explanation")
-                shot("r3-editor-unsaved-landscape-font-2-top")
+                shot("r4-unsaved-landscape-font-2-top")
                 discard.performScrollTo()
-                assertFullyVisible(proceed.assertHeightIsAtLeast(48.dp), "Continue editing button")
-                assertFullyVisible(discard.assertHeightIsAtLeast(48.dp), "Discard changes button")
-                shot("r3-editor-unsaved-landscape-font-2")
+                assertDialogAction(proceed)
+                assertDialogAction(discard)
+                shot("r4-unsaved-landscape-font-2")
                 proceed.performTouchInput { click() }
                 title.assertDoesNotExist()
                 account.assertTextContains("Семейный")
@@ -440,16 +465,16 @@ class R5aEditorUiTest {
             compose.onNodeWithContentDescription("Назад").performClick()
             steps.await("catalog toolbar Back.after") { !steps.hasTag("catalog_sheet") }
             compose.onNodeWithTag("catalog_sheet").assertDoesNotExist()
-            compose.onNodeWithText("Есть несохранённые изменения").assertDoesNotExist()
+            compose.onNodeWithText("Выйти без сохранения?").assertDoesNotExist()
             compose.onNodeWithTag("date_picker_date").performScrollTo().performClick()
             steps.dismissCalendar()
             compose.onNodeWithTag("editor_date_sheet").assertDoesNotExist()
-            compose.onNodeWithText("Есть несохранённые изменения").assertDoesNotExist()
+            compose.onNodeWithText("Выйти без сохранения?").assertDoesNotExist()
             compose.onNodeWithContentDescription("Назад").performClick()
             steps.await("editor toolbar Back.after", steps::hasWarning)
-            compose.onNodeWithText("Есть несохранённые изменения").assertIsDisplayed()
+            compose.onNodeWithText("Выйти без сохранения?").assertIsDisplayed()
             shot("unsaved")
-            compose.onNodeWithText("Продолжить редактирование").performClick()
+            compose.onNodeWithText("Продолжить").performClick()
             steps.await("continue editing.after") { !steps.hasWarning() }
             compose.onNodeWithTag("field_name").assertTextContains("Черновик R5a")
             val draftDate = LocalDate.now().plusDays(4)
@@ -490,7 +515,7 @@ class R5aEditorUiTest {
         compose.onNodeWithTag("details_action_edit").performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("frequency_month").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("frequency_month").assertIsNotEnabled()
-        compose.onNodeWithTag("frequency_custom").assertIsNotEnabled()
+        compose.onNodeWithTag("frequency_manual").assertIsNotEnabled()
         compose.onNodeWithTag("field_date").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithTag("field_name").assertIsEnabled().performTextReplacement("Отменённая R5a имя")
         compose.onNodeWithTag("field_amount").assertIsEnabled()
@@ -766,6 +791,19 @@ class R5aEditorUiTest {
         val visible = node.boundsInRoot
         assertTrue("$label is clipped: $visible, layout ${node.size}",
             visible.width >= node.size.width - 1 && visible.height >= node.size.height - 1)
+    }
+
+    private fun assertDialogAction(action: SemanticsNodeInteraction) {
+        assertFullyVisible(action.assertHasClickAction(), "Dialog action")
+        val touch = action.fetchSemanticsNode().touchBoundsInRoot
+        val minTarget = 48 * compose.activity.resources.displayMetrics.density - 1
+        assertTrue("Dialog action must have a 48 dp touch target: $touch", touch.width >= minTarget && touch.height >= minTarget)
+    }
+
+    private fun assertLargeDialogFont(title: SemanticsNodeInteraction) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals("The native dialog uses the system font scale", 2f, layouts.single().layoutInput.density.fontScale, 0.05f)
     }
 
     private fun shot(name: String) {

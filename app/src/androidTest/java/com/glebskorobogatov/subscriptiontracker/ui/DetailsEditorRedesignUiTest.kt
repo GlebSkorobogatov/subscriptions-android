@@ -203,7 +203,7 @@ class DetailsEditorRedesignUiTest {
         compose.onNodeWithTag("field_name").assertIsEnabled()
         compose.onNodeWithTag("field_amount").assertIsEnabled()
         compose.onNodeWithTag("frequency_month").assertIsNotEnabled()
-        compose.onNodeWithTag("frequency_custom").assertIsNotEnabled()
+        compose.onNodeWithTag("frequency_manual").assertIsNotEnabled()
         compose.onNodeWithTag("field_count").assertDoesNotExist()
         compose.onNodeWithTag("field_date").performScrollToIfScrollable().assertIsNotEnabled()
         compose.onNodeWithTag("date_picker_date").assertIsNotEnabled()
