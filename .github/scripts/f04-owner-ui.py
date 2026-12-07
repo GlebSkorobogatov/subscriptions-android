@@ -3,10 +3,13 @@
 import json
 import re
 import runpy
+import sqlite3
 import subprocess
 import time
 import xml.etree.ElementTree as ET
+from contextlib import closing
 from datetime import datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -18,7 +21,6 @@ PACKAGE = runtime['PACKAGE']
 REPORT = runtime['REPORT']
 adb = runtime['adb']
 shell = runtime['shell']
-start = runtime['start']
 until = runtime['until']
 ui_xml = runtime['ui_xml']
 
@@ -97,6 +99,12 @@ def tap(label, **options):
     shell('input', 'tap', str(x), str(y))
 
 
+def open_home():
+    shell('am', 'force-stop', PACKAGE)
+    runtime['start']()
+    wait('Добавить подписку', action=True)
+
+
 def evidence(label):
     (REPORT / f'owner-ui-{label}.xml').write_text(ui_xml(), encoding='utf-8')
     (REPORT / f'owner-ui-{label}.png').write_bytes(adb_bytes('exec-out', 'screencap', '-p'))
@@ -111,8 +119,10 @@ def input_text(field, text, *, replace=False):
     if replace:
         shell('input', 'keycombination', '113', '29')
     shell('input', 'text', text.replace(' ', '%s'))
-    shell('input', 'keyevent', 'KEYCODE_BACK')
     wait(text)
+    ime = shell('dumpsys', 'input_method')
+    if re.search(r'\b(?:mInputShown|mIsInputViewShown)=true\b', ime):
+        shell('input', 'keyevent', 'KEYCODE_BACK')
 
 
 def select_period(period):
@@ -144,10 +154,11 @@ def check_calendar_and_wheels():
 
 
 def attach_synthetic_photo():
+    remote = '/sdcard/Pictures/r5-optimized-picker.png'
+    shell('mkdir', '-p', '/sdcard/Pictures')
     with TemporaryDirectory() as temporary:
         image = Path(temporary) / 'r5-optimized-picker.png'
         image.write_bytes(f04_upgrade_data.fixture_png())
-        remote = '/sdcard/Pictures/r5-optimized-picker.png'
         adb('push', str(image), remote)
     shell('am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', f'file://{remote}')
     until('Synthetic Photo Picker image is indexed',
@@ -160,7 +171,9 @@ def attach_synthetic_photo():
             if node.get('package') in (PACKAGE, 'com.android.systemui', 'android'):
                 continue
             resource = node.get('resource-id', '').partition(':id/')[2]
-            if resource in ('icon_thumbnail', 'media_thumbnail', 'thumbnail', 'image_thumbnail'):
+            if image.name in (node.get('text'), node.get('content-desc')) or resource in (
+                'icon_thumbnail', 'media_thumbnail', 'thumbnail', 'image_thumbnail', 'icon_thumbnail_small'
+            ):
                 bounds = area(node)
                 if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
                     return bounds
@@ -168,13 +181,28 @@ def attach_synthetic_photo():
     xml = until('Photo Picker presents the only synthetic image', ui_xml, picker_image)
     x, y = point(picker_image(xml))
     shell('input', 'tap', str(x), str(y))
+    def returned_or_confirmed(xml):
+        if locate(xml, 'Убрать оформление'):
+            return True
+        root = ET.fromstring(xml)
+        parents = {child: parent for parent in root.iter() for child in parent}
+        for node in root.iter('node'):
+            if node.get('package') == PACKAGE or not re.fullmatch(r'(?:Добавить|Готово|Add|Done)(?:\s*\(1\))?', node.get('text', '')):
+                continue
+            while node is not None and node.get('package') != PACKAGE:
+                if node.get('clickable') == 'true' and node.get('enabled') == 'true':
+                    x, y = point(area(node))
+                    shell('input', 'tap', str(x), str(y))
+                    return True
+                node = parents.get(node)
+        return False
+    until('Photo Picker returns or displays confirmation', ui_xml, returned_or_confirmed)
     wait('Убрать оформление')
     evidence('selected-photo')
 
 
 def verify_editor():
-    start()
-    wait('Подписки')
+    open_home()
     tap('Добавить подписку')
     wait('Добавление подписки')
     input_text('Название подписки', 'R5 Optimized Smoke')
@@ -208,8 +236,7 @@ def verify_forecast():
 
 
 def verify_cancel_and_restore():
-    start()
-    tap('Подписки')
+    open_home()
     tap('R5 Optimized Edited', scroll_direction='down', contains=True)
     tap('Действия')
     tap('Отменить подписку')
@@ -231,9 +258,7 @@ def verify_cancel_and_restore():
         shell('cmd', 'alarm', 'set-time', str(int(target.timestamp() * 1000)))
         until('Guest time reaches the first day without access', lambda: int(shell('date', '+%s')),
               lambda epoch: abs(epoch - target.timestamp()) < 90)
-        shell('am', 'force-stop', PACKAGE)
-        start()
-        wait('Подписки')
+        open_home()
         tap('Настройки')
         tap('Архив', scroll_direction='down')
         tap('R5 Optimized Edited', contains=True)
@@ -253,8 +278,7 @@ def verify_cancel_and_restore():
 
 
 def verify_photo():
-    start()
-    tap('Подписки')
+    open_home()
     tap('R5 Optimized Edited', scroll_direction='down', contains=True)
     tap('Редактировать')
     attach_synthetic_photo()
@@ -264,7 +288,19 @@ def verify_photo():
     tap('Редактировать')
     wait('Убрать оформление')
     evidence('persisted-photo')
-    return {'picked': True, 'retained_after_original_removed': True}
+    generation = json.loads((REPORT / 'upgrade-before.json').read_text(encoding='utf-8'))['fixture']['generation']
+    with f04_upgrade_data.copy_database(generation, rooted=True) as (_, local):
+        with closing(sqlite3.connect(local)) as database:
+            asset = database.execute('''
+                SELECT a.relativePath, a.sizeBytes, a.sha256 FROM subscriptions s
+                JOIN assets a ON a.id = s.logoAssetId WHERE s.name = ?
+            ''', ('R5 Optimized Edited',)).fetchone()
+        assert asset, 'Image import did not link a private asset to the subscription'
+        path, size, expected_hash = asset
+        assert re.fullmatch(rf'assets/{generation}/images/[0-9a-f-]+\.png', path), path
+        data = f04_upgrade_data.open_app_file('files/' + path, rooted=True)
+        assert len(data) == size and sha256(data).hexdigest() == expected_hash
+    return {'picked': True, 'retained_after_original_removed': True, 'image_sha256': expected_hash}
 
 
 def main():
