@@ -17,6 +17,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.view.WindowCompat
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
@@ -42,13 +44,21 @@ class SettingsRedesignUiTest {
     }
     @After fun restore() {
         shell("settings put global animator_duration_scale 1")
-        shell("settings put system font_scale 1")
         compose.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        shell("settings put system font_scale 1")
+        awaitWindowConfiguration(1f, Configuration.ORIENTATION_PORTRAIT)
+    }
+    private fun awaitWindowConfiguration(fontScale: Float, orientation: Int) {
         compose.waitUntil(10_000) {
-            runCatching {
-                val configuration = compose.activity.resources.configuration
-                configuration.orientation == Configuration.ORIENTATION_PORTRAIT && configuration.fontScale == 1f
-            }.getOrDefault(false)
+            var matches = false
+            instrumentation.runOnMainSync {
+                val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<IsolatedMainActivity>().singleOrNull()
+                matches = activity?.resources?.configuration?.let {
+                    it.orientation == orientation && it.fontScale == fontScale
+                } == true
+            }
+            matches
         }
         compose.waitForIdle()
     }
@@ -58,7 +68,9 @@ class SettingsRedesignUiTest {
         }
     }
     private fun openSettings() {
-        compose.onNodeWithTag("tab_settings").performClick()
+        val settingsTab = compose.onNodeWithTag("tab_settings")
+        compose.waitUntil(5_000) { settingsTab.isDisplayed() }
+        settingsTab.performClick()
         compose.onNodeWithTag("settings_screen").assertExists()
     }
     private fun assertOneTheme(selected: String) {
@@ -205,7 +217,8 @@ class SettingsRedesignUiTest {
     }
     @Test fun largeFontAndLandscapeKeepLabelsAndTheLastSection() {
         shell("settings put system font_scale 2")
-        compose.activityRule.scenario.recreate()
+        // Android relaunches the activity for the font change. Wait for the new window.
+        awaitWindowConfiguration(2f, Configuration.ORIENTATION_PORTRAIT)
         openSettings()
         compose.onNodeWithText("Светлая").assertIsDisplayed()
         compose.onNodeWithText("Тёмная").assertIsDisplayed()
@@ -214,9 +227,7 @@ class SettingsRedesignUiTest {
         compose.onNodeWithTag("settings_animations").performScrollTo().assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("settings_version").performScrollTo().assertIsDisplayed()
         compose.activityRule.scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-        compose.waitUntil(5_000) {
-            compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        }
+        awaitWindowConfiguration(2f, Configuration.ORIENTATION_LANDSCAPE)
         compose.onNodeWithText("Светлая").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("settings_version").performScrollTo().assertIsDisplayed()
         revealSettings()
