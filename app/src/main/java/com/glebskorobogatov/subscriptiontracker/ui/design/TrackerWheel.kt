@@ -71,6 +71,9 @@ private const val neighborScale = 28f / 37f
 private const val tickIntervalMillis = 75L
 private val wheelShape = RoundedCornerShape(25.dp)
 
+/** Visual transition only. Semantics and scroll bounds are those of the new list. */
+internal data class WheelLabelTransition(val outgoing: String, val direction: Int, val fraction: Float)
+
 @Composable
 internal fun rememberWheelTick(): () -> Unit {
     val view = LocalView.current
@@ -110,6 +113,7 @@ internal fun TrackerWheel(
     onTick: () -> Unit,
     stepTarget: (Int) -> Int? = { it.takeIf { index -> index in 0 until itemCount } },
     centerRestoredOffset: Boolean = true,
+    labelTransition: () -> WheelLabelTransition? = { null },
 ) {
     val colors = TrackerDesign.colors
     val increase = stringResource(R.string.settings_time_increase)
@@ -139,7 +143,7 @@ internal fun TrackerWheel(
         modifier = Modifier.width(width).height(viewportHeight)
             .clip(wheelShape)
             .background(colors.surfaceSubtle)
-            .drawWheel(state, valueAt, rowHeight, textMeasurer, style, animateNumbers, colors)
+            .drawWheel(state, valueAt, rowHeight, textMeasurer, style, animateNumbers, colors, labelTransition)
             .testTag(tag)
             .clearAndSetSemantics {
                 contentDescription = label
@@ -188,6 +192,7 @@ private fun Modifier.drawWheel(
     style: TextStyle,
     animateNumbers: Boolean,
     colors: TrackerColors,
+    labelTransition: () -> WheelLabelTransition?,
 ) = drawWithCache {
     val capsuleInset = 6.dp.toPx()
     val capsuleRadius = CornerRadius(17.dp.toPx())
@@ -199,13 +204,28 @@ private fun Modifier.drawWheel(
     onDrawBehind {
         drawPath(mask, colors.primaryButtonBg)
         val layout = state.layoutInfo
-        val selected = if (animateNumbers) null else state.centeredIndex()
+        val transition = labelTransition()
+        val selected = if (animateNumbers && transition == null) null else state.centeredIndex()
         for (item in layout.visibleItemsInfo) {
             val glyphCenter = Offset(center.x, layout.itemCenter(item.offset, item.size))
+            val value = valueAt(item.index)
+            if (transition != null && item.index == selected && transition.outgoing != value) {
+                clipPath(mask) {
+                    fun drawLabel(label: String, offset: Float, opacity: Float) {
+                        val text = textMeasurer.measure(label, style, maxLines = 1)
+                        val topLeft = Offset(glyphCenter.x - text.size.width / 2f, glyphCenter.y + offset - text.size.height / 2f)
+                        drawText(text, color = colors.primaryButtonText.copy(alpha = opacity), topLeft = topLeft)
+                    }
+                    val distance = transition.direction * rowHeightPixels / 2f
+                    drawLabel(transition.outgoing, -distance * transition.fraction, 1f - transition.fraction)
+                    drawLabel(value, distance * (1f - transition.fraction), transition.fraction)
+                }
+                continue
+            }
             val distance = abs(glyphCenter.y - center.y) / rowHeightPixels
-            val proximity = if (selected == null) 1f - distance.coerceIn(0f, 1f) else if (selected == item.index) 1f else 0f
+            val proximity = if (animateNumbers) 1f - distance.coerceIn(0f, 1f) else if (selected == item.index) 1f else 0f
             val zoom = neighborScale + (1f - neighborScale) * proximity
-            val number = textMeasurer.measure(valueAt(item.index), style, maxLines = 1)
+            val number = textMeasurer.measure(value, style, maxLines = 1)
             val textTop = glyphCenter.y - number.size.height / 2f
             val topLeft = Offset(glyphCenter.x - number.size.width / 2f, textTop)
             val outside = lerp(colors.textSecondary, colors.textPrimary, proximity)

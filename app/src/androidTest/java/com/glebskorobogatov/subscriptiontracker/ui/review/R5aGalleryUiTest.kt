@@ -24,6 +24,7 @@ import com.glebskorobogatov.subscriptiontracker.ui.editor.EditorState
 import com.glebskorobogatov.subscriptiontracker.ui.editor.EditorUnsavedDialog
 import com.glebskorobogatov.subscriptiontracker.ui.preview.DetailsEditorPreviewData
 import com.glebskorobogatov.subscriptiontracker.ui.preview.EditorDemo
+import java.time.LocalDate
 import kotlin.math.min
 import org.junit.Assert.*
 import org.junit.Rule
@@ -42,10 +43,16 @@ class R5aGalleryUiTest {
         data class Frame(val variant: String, val theme: Theme, val width: Int, val height: Int, val font: Float,
             val night: Boolean, val editing: Boolean, val state: EditorState, val action: String = "")
         val filled = DetailsEditorPreviewData.editor
-        val empty = EditorState(loading = false, fields = mapOf(
+        val empty = EditorState(loading = false, today = filled.today, fields = mapOf(
             "name" to "", "label" to "", "amount" to "", "unit" to "MONTH", "count" to "1", "date" to "2027-04-01"))
         val custom = filled.copy(fields = filled.fields + mapOf("unit" to "MONTH", "count" to "6"))
         val invalid = filled.copy(fields = filled.fields + ("amount" to "нет"), errors = mapOf("amount" to R.string.editor_invalid))
+        val december = filled.copy(today = LocalDate.of(2026, 12, 28), fields = filled.fields +
+            mapOf("unit" to "WEEK", "count" to "1", "date" to "2026-12-29"))
+        val january = december.copy(fields = december.fields + ("date" to "2027-01-04"))
+        val month = filled.copy(today = LocalDate.of(2028, 1, 31), fields = filled.fields + ("date" to "2028-02-29"))
+        val custom30 = month.copy(fields = month.fields + mapOf("unit" to "DAY", "count" to "30", "date" to "2028-03-01"))
+        val manual = month.copy(fields = month.fields + mapOf("manual" to "true", "date" to "2029-03-09"))
         val frames = listOf(
             Frame("create-empty", Theme.LIGHT, 390, 844, 1f, false, false, empty),
             Frame("create-filled", Theme.LIGHT, 390, 844, 1f, false, false, filled),
@@ -57,6 +64,11 @@ class R5aGalleryUiTest {
             Frame("edit-date-wheels", Theme.LIGHT, 390, 844, 1f, false, true, filled, action = "wheels"),
             Frame("date-wheels-dark", Theme.DARK, 390, 844, 1f, true, true, filled, action = "wheels"),
             Frame("date-wheels-font-2", Theme.LIGHT, 320, 720, 2f, false, true, filled, action = "wheels"),
+            Frame("r3-week-december", Theme.LIGHT, 390, 844, 1f, false, true, december, action = "wheels"),
+            Frame("r3-week-january", Theme.LIGHT, 390, 844, 1f, false, true, january, action = "wheels"),
+            Frame("r3-month-leap", Theme.LIGHT, 390, 844, 1f, false, true, month, action = "wheels"),
+            Frame("r3-custom-days", Theme.LIGHT, 390, 844, 1f, false, true, custom30, action = "wheels"),
+            Frame("r3-manual-date", Theme.DARK, 390, 844, 1f, true, true, manual, action = "wheels"),
             Frame("calendar", Theme.LIGHT, 390, 844, 1f, false, true, filled, action = "calendar"),
             Frame("catalog", Theme.DARK, 390, 844, 1f, true, true, filled, action = "catalog"),
             Frame("validation", Theme.LIGHT, 390, 844, 1f, false, true, invalid),

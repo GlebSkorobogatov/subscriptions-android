@@ -10,6 +10,7 @@ import com.glebskorobogatov.subscriptiontracker.data.room.*
 import com.glebskorobogatov.subscriptiontracker.domain.calendar.*
 import com.glebskorobogatov.subscriptiontracker.domain.model.*
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.*
+import com.glebskorobogatov.subscriptiontracker.ui.design.readDraftDate
 import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.SubscriptionsViewModel
 import java.time.*
 import java.util.UUID
@@ -23,13 +24,27 @@ data class EditorState(val fields: Map<String,String> = emptyMap(), val loading:
     val logoAssetId: UUID? = null, val pendingImageId: UUID? = null, val imageRemoved: Boolean = false,
     val importingImage: Boolean = false, val catalogLogoId: String? = null, val scheduleEditable: Boolean = true,
     /** Null derives the capsule from unit/count. True keeps «Другая» even when the pair matches a preset. */
-    val customFrequency: Boolean? = null, val today: LocalDate = LocalDate.now())
+    val customFrequency: Boolean? = null, val today: LocalDate = LocalDate.now(),
+    val dateAdjusted: Boolean = false)
+
+internal fun Map<String, String>.manualPayment(): Boolean = this["manual"] == "true"
+
+/** An invalid custom count has no selectable payment window until the interval is complete. */
+internal fun editorPaymentDateRange(fields: Map<String, String>, today: LocalDate): ClosedRange<LocalDate>? {
+    if (fields.manualPayment()) return paymentDateRange(today, null)
+    val frequency = runCatching { fields.regularFrequency() }.getOrNull() ?: return null
+    return paymentDateRange(today, frequency)
+}
+
+private fun Map<String, String>.regularFrequency() =
+    Frequency(FrequencyUnit.valueOf(getValue("unit")), getValue("count").toInt())
 
 class EditorViewModel(private val saved: SavedStateHandle, private val owner: SubscriptionsViewModel,
     private val id: UUID?) : ViewModel() {
     init {
         if (saved.get<Int>("draftVersion") != 5) {
-            listOf("fields", "scheduleDraft", "expected", "pendingImage", "imageRemoved", "catalogChoice", "generation", "frequencyCustom").forEach { saved.remove<Any>(it) }
+            listOf("fields", "scheduleDraft", "expected", "pendingImage", "imageRemoved", "catalogChoice",
+                "generation", "frequencyCustom", "dateAdjusted").forEach { saved.remove<Any>(it) }
             saved["draftVersion"] = 5
         }
     }
@@ -43,25 +58,66 @@ class EditorViewModel(private val saved: SavedStateHandle, private val owner: Su
     private var catalogChoice = saved.get<String>("catalogChoice")
     private var imageEpoch = 0
     val savedSubscriptionId: UUID get() = id ?: newId
-    init { reload(false) }
+    init {
+        reload(false)
+        viewModelScope.launch { owner.todayChanges().collect(::updateToday) }
+    }
+
+    private fun updateToday(today: LocalDate) {
+        val current = state.value
+        if (today == current.today) return
+        val fields = when {
+            current.loading || current.conflict -> current.fields
+            expected == null && !current.dirty -> current.fields + ("date" to today.toString())
+            else -> refreshDisplayedDue(current.fields, today)
+        }
+        if (current.dirty && fields != current.fields) saved["fields"] = HashMap(fields)
+        mutable.value = current.copy(today = today, fields = fields)
+    }
+
+    private fun refreshDisplayedDue(fields: Map<String, String>, today: LocalDate): Map<String, String> {
+        val schedule = expected?.paymentSchedule() as? RecurringSchedule ?: return fields
+        val untouched = !saved.contains("scheduleDraft") && fields["date"] == fields["displayedDue"] &&
+            fields["anchorDay"] == schedule.anchor.day.toString() &&
+            fields["unit"] == schedule.frequency.unit.name && fields["count"] == schedule.frequency.count.toString() &&
+            !fields.manualPayment()
+        if (!untouched) return fields
+        val due = calculationOrNull { SubscriptionDomain().nextDue(schedule, today) }?.toString().orEmpty()
+        return fields + ("date" to due) + ("displayedDue" to due)
+    }
+
     fun change(key: String, value: String) {
-        if (state.value.saving || key !in FIELD_KEYS) return
-        if (state.value.fields[key] == value) return
-        var fields = state.value.fields + (key to value)
-        if (key in setOf("date", "unit", "count")) fields = reconcileSchedule(fields)
+        val current = state.value
+        if (current.saving || key !in FIELD_KEYS || current.fields[key] == value) return
+        if (key == "manual" && value != "true") return
+        if (key in SCHEDULE_KEYS && !current.scheduleEditable) return
+        var fields = current.fields + (key to value)
+        if (key in FREQUENCY_KEYS) {
+            applyFrequency(fields)
+            return
+        }
+        if (key == "date") fields = reconcileSchedule(fields)
         if (key == "start") fields = if (value.isBlank()) fields - "periodDue"
             else fields + ("periodDue" to fields.getValue("date"))
-        publish(fields)
+        publish(fields, if (key == "date") false else current.dateAdjusted)
     }
     /** One schedule observation for a preset or custom pair. Sequential unit-then-count would publish an intermediate series. */
     fun changeFrequency(unit: String, count: String) {
-        if (state.value.saving || unit !in FREQUENCY_UNITS) return
+        if (state.value.saving || !state.value.scheduleEditable || unit !in FREQUENCY_UNITS) return
         val parsed = count.toIntOrNull() ?: return
         if (parsed < 1) return
         val canonical = parsed.toString()
         val current = state.value.fields
-        if (current["unit"] == unit && current["count"] == canonical) return
-        publish(reconcileSchedule(current + ("unit" to unit) + ("count" to canonical)))
+        if (!current.manualPayment() && current["unit"] == unit && current["count"] == canonical) return
+        applyFrequency(current - "manual" + ("unit" to unit) + ("count" to canonical))
+    }
+    private fun applyFrequency(fields: Map<String, String>) {
+        val allowed = editorPaymentDateRange(fields, owner.today())
+        val previous = readDraftDate(fields["date"])
+        val selected = if (previous != null && allowed != null) previous.coerceIn(allowed) else previous
+        val adjusted = selected != previous
+        val next = if (adjusted) fields + ("date" to selected.toString()) else fields
+        publish(reconcileSchedule(next), adjusted)
     }
     /** Presentation only. The stored schedule remains unit and count; this flag is not a frequency type. */
     fun setFrequencyMode(custom: Boolean) {
@@ -76,15 +132,17 @@ class EditorViewModel(private val saved: SavedStateHandle, private val owner: Su
         var next = fields - setOf("anchorDay", "start", "periodDue")
         // Keep refinements with their draft series. A temporary edit followed by a return
         // restores them, including an explicit clear, without changing other edited fields.
-        if (listOf("date", "unit", "count").all { next[it] == before[it] }) {
+        if (SCHEDULE_SELECTION_KEYS.all { next[it] == before[it] }) {
             next = next + before.filterKeys { it in setOf("anchorDay", "start", "periodDue") }
             saved.remove<HashMap<String,String>>("scheduleDraft")
         }
         return next
     }
-    private fun publish(fields: Map<String,String>) {
+    private fun publish(fields: Map<String,String>, dateAdjusted: Boolean) {
         saved["fields"] = HashMap(fields)
-        mutable.value = state.value.copy(fields = fields, dirty = true, errors = emptyMap(), error = null)
+        saved["dateAdjusted"] = dateAdjusted
+        mutable.value = state.value.copy(fields = fields, dirty = true, errors = emptyMap(), error = null,
+            dateAdjusted = dateAdjusted, today = owner.today())
     }
     fun selectImage(uri: android.net.Uri) {
         if (state.value.saving || state.value.importingImage) return
@@ -151,7 +209,6 @@ class EditorViewModel(private val saved: SavedStateHandle, private val owner: Su
             }
             val oldDraft = if (discard) null else saved.get<HashMap<String,String>>("fields")
             val restored = oldDraft?.filterKeys { it in FIELD_KEYS }
-            restored?.let { saved["fields"] = HashMap(it) }
             val fingerprint = expected.toString()
             val hasDraft = !discard && (restored != null || pendingImage != null || imageRemoved || catalogChoice != null)
             val stale = hasDraft && (saved.get<String>("expected")?.let { it != fingerprint } == true ||
@@ -162,13 +219,18 @@ class EditorViewModel(private val saved: SavedStateHandle, private val owner: Su
             }
             if (discard) {
                 discardImageDraft(); saved.remove<HashMap<String,String>>("scheduleDraft"); saved.remove<Boolean>("frequencyCustom")
+                saved.remove<Boolean>("dateAdjusted")
             }
-            mutable.value = EditorState(restored ?: fields, loading = false, dirty = restored != null || pendingImage != null || imageRemoved || catalogChoice != null,
+            val today = owner.today()
+            val restoredFields = restored?.let { if (stale) it else refreshDisplayedDue(it, today) }
+            restoredFields?.let { saved["fields"] = HashMap(it) }
+            mutable.value = EditorState(restoredFields ?: fields, loading = false, dirty = restored != null || pendingImage != null || imageRemoved || catalogChoice != null,
                 errors = emptyMap(), scheduleEditable = expected?.state?.let { it == SubscriptionState.ACTIVE } ?: true,
                 conflict = stale, error = if (stale) R.string.editor_conflict else null,
                 logoAssetId = expected?.logoAssetId, pendingImageId = pendingImage, imageRemoved = imageRemoved,
                 catalogLogoId = catalogChoice ?: if (imageRemoved || pendingImage != null) null else expected?.catalogLogoId,
-                customFrequency = if (discard) null else saved.get<Boolean>("frequencyCustom"), today = owner.today())
+                customFrequency = if (discard) null else saved.get<Boolean>("frequencyCustom"), today = today,
+                dateAdjusted = !discard && saved.get<Boolean>("dateAdjusted") == true)
             if (discard) saved.remove<HashMap<String,String>>("fields")
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { mutable.value = state.value.copy(loading = false, error = R.string.editor_load_error, conflict = false, loadFailure = true) }
@@ -204,6 +266,7 @@ class EditorViewModel(private val saved: SavedStateHandle, private val owner: Su
                 }
                 saved.remove<HashMap<String,String>>("fields")
                 saved.remove<HashMap<String,String>>("scheduleDraft")
+                saved.remove<Boolean>("dateAdjusted")
                 pendingImage = null; catalogChoice = null
                 saved.remove<String>("pendingImage"); saved.remove<Boolean>("imageRemoved"); saved.remove<String>("catalogChoice")
                 mutable.value = state.value.copy(saving = false, dirty = false, done = true)
@@ -216,23 +279,32 @@ class EditorViewModel(private val saved: SavedStateHandle, private val owner: Su
         "date" to owner.today().toString())
     private fun fromRow(row: SubscriptionEntity): Map<String,String> {
         val record = row.toDomain()
-        val due = calculationOrNull { SubscriptionDomain().nextDue(record.schedule, owner.today()) }?.toString().orEmpty()
+        val due = when (val schedule = record.schedule) {
+            is ManualPaymentSchedule -> schedule.date.toString()
+            is RecurringSchedule -> calculationOrNull { SubscriptionDomain().nextDue(schedule, owner.today()) }?.toString().orEmpty()
+        }
+        val scheduleFields = if (record.schedule is ManualPaymentSchedule) mapOf("manual" to "true")
+            else mapOf("unit" to row.intervalUnit.name, "count" to row.intervalCount.toString(), "anchorDay" to row.anchorDay.toString())
         return defaults() + mapOf("name" to row.name, "amount" to record.price.format(),
-            "label" to (row.accountLabel ?: ""), "unit" to row.intervalUnit.name, "count" to row.intervalCount.toString(),
-            "date" to due, "displayedDue" to due, "anchorDay" to row.anchorDay.toString(),
-            "start" to (row.currentPeriodStartOverride?.toString() ?: ""), "periodDue" to (row.currentPeriodEnd?.toString() ?: ""))
+            "label" to (row.accountLabel ?: ""), "date" to due, "displayedDue" to due,
+            "start" to (row.currentPeriodStartOverride?.toString() ?: ""), "periodDue" to (row.currentPeriodEnd?.toString() ?: "")) + scheduleFields
     }
     fun validate(f: Map<String,String>): Map<String,Int> {
         val result = mutableMapOf<String,Int>()
         fun check(key: String, block: () -> Unit) { try { block() } catch (_: Exception) { result[key] = R.string.editor_invalid } }
         check("name") { require(!f["name"].isNullOrBlank()) }
         check("amount") { RubPrice.parse(f["amount"].orEmpty()) }
-        try { scheduleEdit(f) }
-        catch (error: ScheduleFieldError) { result[error.field] = R.string.editor_invalid }
+        val edit = try { scheduleEdit(f) } catch (error: ScheduleFieldError) {
+            result[error.field] = R.string.editor_invalid
+            null
+        }
         check("start") {
             f["start"]?.takeIf(String::isNotBlank)?.let {
+                if (edit == null && it == expected?.currentPeriodStartOverride?.toString() &&
+                    f["periodDue"] == expected?.currentPeriodEnd?.toString()) return@let
                 val start = LocalDate.parse(it)
-                require(start <= owner.today() && start < LocalDate.parse(f["periodDue"].orEmpty().ifBlank { f.getValue("date") }))
+                require(!f.manualPayment() && start <= owner.today() &&
+                    start < LocalDate.parse(f["periodDue"].orEmpty().ifBlank { f.getValue("date") }))
             }
         }
         return result
@@ -242,36 +314,41 @@ class EditorViewModel(private val saved: SavedStateHandle, private val owner: Su
 
     private class ScheduleFieldError(val field: String) : IllegalArgumentException()
     companion object {
-        private val FIELD_KEYS = setOf("name", "label", "amount", "unit", "count", "date", "displayedDue", "anchorDay", "start", "periodDue")
+        private val FREQUENCY_KEYS = setOf("manual", "unit", "count")
+        private val SCHEDULE_SELECTION_KEYS = FREQUENCY_KEYS + "date"
+        private val SCHEDULE_KEYS = SCHEDULE_SELECTION_KEYS + setOf("anchorDay", "start")
+        private val FIELD_KEYS = SCHEDULE_KEYS + setOf("name", "label", "amount", "displayedDue", "periodDue")
         private val FREQUENCY_UNITS = setOf("DAY", "WEEK", "MONTH", "YEAR")
         private inline fun <T> scheduleField(key: String, block: () -> T): T = try { block() }
             catch (error: CancellationException) { throw error }
             catch (_: Exception) { throw ScheduleFieldError(key) }
 
         private fun scheduleEdit(f: Map<String,String>, original: SubscriptionRecord?, today: LocalDate): ScheduleEdit? {
-            val frequency = scheduleField("count") {
-                Frequency(FrequencyUnit.valueOf(f.getValue("unit")), f.getValue("count").toInt())
-            }
+            val manual = f.manualPayment()
+            val frequency = if (manual) null else scheduleField("count") { f.regularFrequency() }
             val date = scheduleField("date") {
                 if (original != null && f["date"].isNullOrBlank() && f["displayedDue"] == "") null
                 else LocalDate.parse(f.getValue("date"))
             }
-            val day = scheduleField("anchorDay") { f["anchorDay"]?.takeIf(String::isNotBlank)?.toInt() }
-            // displayedDue is the date originally loaded into this draft, not a new series anchor.
-            // It remains stable on recreation and when today advances. An absent refinement inherits
-            // the stored anchor if the user reverted the other schedule fields to their loaded values.
-            val keep = original != null && (date?.toString() ?: "") == f["displayedDue"] && frequency == original.schedule.frequency &&
-                (!f.containsKey("anchorDay") || (day ?: date?.dayOfMonth) == original.schedule.anchor.day)
+            val day = if (manual) null else scheduleField("anchorDay") { f["anchorDay"]?.takeIf(String::isNotBlank)?.toInt() }
+            // displayedDue tracks the current event of an untouched series and never becomes its anchor.
+            // An absent refinement inherits the stored anchor after the user reverts the other fields.
+            val keep = original != null && (date?.toString() ?: "") == f["displayedDue"] && when (val old = original.schedule) {
+                is ManualPaymentSchedule -> manual && date == old.date
+                is RecurringSchedule -> !manual && frequency == old.frequency &&
+                    (!f.containsKey("anchorDay") || (day ?: date?.dayOfMonth) == old.anchor.day)
+            }
             if (keep) return null
             val firstDue = scheduleField("date") {
                 require(original == null || original.state == SubscriptionState.ACTIVE)
-                requireNotNull(date).also { require(it >= today) }
+                requireNotNull(date).also { require(it in paymentDateRange(today, frequency)) }
             }
-            scheduleField("anchorDay") { RecurringSchedule.starting(firstDue, frequency, day) }
+            if (frequency != null) scheduleField("anchorDay") { RecurringSchedule.starting(firstDue, frequency, day) }
             return ScheduleEdit(firstDue, frequency, day)
         }
 
         /** Explicit new-series input; unchanged edits must use the nullable decision above. */
-        fun schedule(f: Map<String,String>): ScheduleEdit = requireNotNull(scheduleEdit(f, null, LocalDate.MIN))
+        fun schedule(f: Map<String,String>): ScheduleEdit =
+            requireNotNull(scheduleEdit(f, null, readDraftDate(f["date"]) ?: LocalDate.MIN))
     }
 }

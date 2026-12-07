@@ -38,16 +38,20 @@ data class SubscriptionEntity(
     val cancelledAccessEndExclusive: LocalDate?, val frozenCancelledPeriodStart: LocalDate?,
     val logoAssetId: UUID?, val catalogLogoId: String?,
     val createdAt: Instant, val updatedAt: Instant, val archivedAt: LocalDate?,
+    val manualPaymentDate: LocalDate? = null,
 ) {
     init {
         require((currentPeriodStartOverride == null) == (currentPeriodEnd == null))
         require(logoAssetId == null || catalogLogoId == null)
         SubscriptionRecord(SubscriptionId(id), name, RubPrice(priceMinor),
-            RecurringSchedule(RenewalAnchor(YearMonth.of(anchorYear, anchorMonth), anchorDay), Frequency(intervalUnit, intervalCount)),
+            paymentSchedule(),
             accountLabel, SubscriptionAppearance(catalogLogoId, logoAssetId?.toString()), state,
             currentPeriodStartOverride?.let { PeriodStart(it, requireNotNull(currentPeriodEnd)) },
             cancelledAccessEndExclusive, frozenCancelledPeriodStart, archivedAt)
     }
+
+    internal fun paymentSchedule(): PaymentSchedule = manualPaymentDate?.let(::ManualPaymentSchedule)
+        ?: RecurringSchedule(RenewalAnchor(YearMonth.of(anchorYear, anchorMonth), anchorDay), Frequency(intervalUnit, intervalCount))
 }
 
 @Entity(tableName = "notification_delivery_ledger", foreignKeys = [ForeignKey(

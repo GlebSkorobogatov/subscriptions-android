@@ -99,7 +99,7 @@ class TrackerDatabaseTest {
         assertThrows(IllegalArgumentException::class.java) { s.copy(currentPeriodEnd=null) }
         assertThrows(IllegalArgumentException::class.java) { delivery(s).copy(offsetDays=2) }
     }
-    @Test fun freshV5HasOnlyTargetTablesAndGeneratedSchemaColumns() {
+    @Test fun freshV6HasOnlyTargetTablesAndGeneratedSchemaColumns() {
         val sql=db.openHelper.writableDatabase
         sql.query("SELECT name FROM sqlite_master WHERE type='table'").use { cursor ->
             val tables=buildSet { while(cursor.moveToNext()) add(cursor.getString(0)) }
@@ -107,9 +107,9 @@ class TrackerDatabaseTest {
         }
         sql.query("PRAGMA table_info(subscriptions)").use { cursor ->
             val columns=buildSet { while(cursor.moveToNext()) add(cursor.getString(1)) }
-            assertEquals(setOf("id","name","accountLabel","priceMinor","intervalUnit","intervalCount","state","anchorYear","anchorMonth","anchorDay","currentPeriodStartOverride","currentPeriodEnd","cancelledAccessEndExclusive","frozenCancelledPeriodStart","logoAssetId","catalogLogoId","createdAt","updatedAt","archivedAt"),columns)
+            assertEquals(setOf("id","name","accountLabel","priceMinor","intervalUnit","intervalCount","state","anchorYear","anchorMonth","anchorDay","currentPeriodStartOverride","currentPeriodEnd","cancelledAccessEndExclusive","frozenCancelledPeriodStart","logoAssetId","catalogLogoId","createdAt","updatedAt","archivedAt","manualPaymentDate"),columns)
         }
-        assertEquals(5,sql.version)
+        assertEquals(6,sql.version)
     }
     @Test fun allTablesRoundTripAndReopenPreserveExactValuesAndDatasetIsolation() {
         val dataset = id(); val other = id()

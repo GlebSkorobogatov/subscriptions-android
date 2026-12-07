@@ -157,6 +157,8 @@ class R5aEditorUiTest {
         compose.onNodeWithTag("field_count").assertDoesNotExist()
         compose.onNodeWithTag("frequency_custom").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithTag("field_count").assertTextContains("1")
+        compose.onNodeWithTag("field_count").performTextReplacement("2")
+        compose.onNodeWithTag("frequency_unit_MONTH").performScrollTo().performClick().assertIsSelected()
         val pickerStart = LocalDate.now().plusDays(3)
         compose.selectWheelDate("field_date", pickerStart)
         val next = pickerStart.plusMonths(1).withDayOfMonth(1)

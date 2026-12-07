@@ -37,7 +37,14 @@ internal object SchemaPreflight {
                 val schema = JSONObject(context.assets.open("com.glebskorobogatov.subscriptiontracker.data.room.TrackerDatabase/$version.json")
                     .bufferedReader().use { it.readText() }).getJSONObject("database")
                 if (version == TrackerDatabaseFactory.VERSION) currentValidator(connection)
-                validateSnapshot(connection, schema, if (version == TrackerDatabaseFactory.VERSION) currentHashes else emptySet())
+                // Room V5 accepted this generated legacy hash alongside the exported identity.
+                // Keep both accepted identities when the preflight authenticates a migration source.
+                val acceptedHashes = when (version) {
+                    TrackerDatabaseFactory.VERSION -> currentHashes
+                    5 -> setOf("b31f789a2d7575789d5c6a588a04c150")
+                    else -> emptySet()
+                }
+                validateSnapshot(connection, schema, acceptedHashes)
                 native.rawQuery("PRAGMA foreign_key_check", null).use {
                     if (it.moveToFirst()) throw StorageUnavailable(StorageFailure.CORRUPT)
                 }

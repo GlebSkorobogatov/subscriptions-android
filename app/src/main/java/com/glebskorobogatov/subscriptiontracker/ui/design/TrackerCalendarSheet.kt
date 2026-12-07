@@ -9,12 +9,14 @@ import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,7 +37,13 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("AppBundleLocaleChanges")
 @Composable
-internal fun TrackerCalendarSheet(date: LocalDate?, fallback: LocalDate, onDismiss: () -> Unit, onConfirm: (LocalDate) -> Unit) {
+internal fun TrackerCalendarSheet(
+    date: LocalDate?,
+    fallback: LocalDate,
+    onDismiss: () -> Unit,
+    allowedDates: ClosedRange<LocalDate>? = null,
+    onConfirm: (LocalDate) -> Unit,
+) {
     // The sheet window replaces context and configuration locals. Apply Russian inside that content,
     // after the window locals, so Material strings and the date model both follow the app language.
     // The process and device locales stay unchanged. Russian resources are already in the base module.
@@ -53,26 +61,39 @@ internal fun TrackerCalendarSheet(date: LocalDate?, fallback: LocalDate, onDismi
         russianConfiguration()
     }
     val colors = TrackerDesign.colors
-    val initialDate = date?.takeIf { it.year in CalendarPickerYears } ?: fallback.coerceInCalendarPickerYears()
+    val pickerDates = calendarPickerDates(allowedDates)
+    if (pickerDates.isEmpty()) return
+    val initialDate = (date ?: fallback).takeIf { it in pickerDates } ?: fallback.coerceIn(pickerDates)
+    val dateYears = pickerDates.start.year..pickerDates.endInclusive.year
+    val selectable = remember(pickerDates) {
+        object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long) = dateFromCalendarUtc(utcTimeMillis) in pickerDates
+            override fun isSelectableYear(year: Int) = year in dateYears
+        }
+    }
     var pickerState by remember { mutableStateOf<DatePickerState?>(null) }
     TrackerBottomSheet(onDismiss, Modifier.testTag("editor_date_sheet"), skipPartiallyExpanded = true, footer = {
         TrackerPrimaryButton(stringResource(R.string.editor_choose), {
-            pickerState?.selectedDateMillis?.let {
-                onConfirm(dateFromCalendarUtc(it))
+            pickerState?.selectedDateMillis?.let(::dateFromCalendarUtc)?.takeIf { it in pickerDates }?.let {
+                onConfirm(it)
                 onDismiss()
             }
-        }, Modifier.fillMaxWidth().testTag("editor_date_confirm"), enabled = pickerState?.selectedDateMillis != null)
+        }, Modifier.fillMaxWidth().testTag("editor_date_confirm"),
+            enabled = pickerState?.selectedDateMillis?.let(::dateFromCalendarUtc)?.let { it in pickerDates } == true)
     }) {
         CompositionLocalProvider(
             LocalContext provides russian,
             LocalResources provides russian.resources,
             LocalConfiguration provides configuration,
         ) {
-            val dateState = rememberDatePickerState(
-                initialSelectedDateMillis = initialDate.calendarUtcMillis(),
-                initialDisplayedMonthMillis = initialDate.calendarUtcMillis(),
-                yearRange = CalendarPickerYears,
-            )
+            val dateState = key(pickerDates) {
+                rememberDatePickerState(
+                    initialSelectedDateMillis = initialDate.calendarUtcMillis(),
+                    initialDisplayedMonthMillis = initialDate.calendarUtcMillis(),
+                    yearRange = dateYears,
+                    selectableDates = selectable,
+                )
+            }
             val currentSelection = dateState.selectedDateMillis?.let(::dateFromCalendarUtc)
             SideEffect { pickerState = dateState }
             Text(stringResource(R.string.editor_pick_date), style = MaterialTheme.typography.titleLarge,

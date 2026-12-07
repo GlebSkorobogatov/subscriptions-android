@@ -93,8 +93,12 @@ fun EditorScreen(vm: EditorViewModel, exitRequest: Int, userBackRequest: Int = 0
         imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     })
     picker?.let { key ->
-        TrackerCalendarSheet(readDraftDate(state.fields[key]), editorDateFallback(state, key), { picker = null }) { date ->
-            vm.change(key, date.toString())
+        val allowed = if (key == "date") editorPaymentDateRange(state.fields, state.today) else null
+        if (key == "date" && (allowed == null || calendarPickerDates(allowed).isEmpty())) {
+            LaunchedEffect(key) { picker = null }
+        } else {
+            TrackerCalendarSheet(readDraftDate(state.fields[key]), editorDateFallback(state, key), { picker = null },
+                allowedDates = allowed) { date -> vm.change(key, date.toString()) }
         }
     }
 }
@@ -105,7 +109,9 @@ fun EditorScreen(vm: EditorViewModel, exitRequest: Int, userBackRequest: Int = 0
 internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, onSave: () -> Unit,
     onRetry: () -> Unit, onReload: () -> Unit, onExit: () -> Unit, onPickDate: (String) -> Unit,
     onRemoveImage: () -> Unit = {}, onPickCatalog: () -> Unit = {},
-    onChangeFrequency: (String, String) -> Unit = { unit, count -> onChange("unit", unit); onChange("count", count) },
+    onChangeFrequency: (String, String) -> Unit = { unit, count ->
+        onChange("manual", "false"); onChange("unit", unit); onChange("count", count)
+    },
     onFrequencyMode: (Boolean) -> Unit = {}) {
     val horizontal = trackerPageHorizontalPadding()
     val imeVisible = WindowInsets.isImeVisible
@@ -150,6 +156,9 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
                         if (state.conflict) TrackerPrimaryButton(stringResource(R.string.editor_reload), onReload, Modifier.fillMaxWidth())
                         fun value(key: String) = state.fields[key].orEmpty()
                         val enabled = !state.saving && !state.importingImage && !state.loadFailure
+                        val manual = state.fields.manualPayment()
+                        val paymentRange = editorPaymentDateRange(state.fields, state.today)
+                        val paymentDate = readDraftDate(value("date"))
                         fun editable(key: String) = enabled && (state.scheduleEditable || key !in setOf("count", "date", "anchorDay", "start"))
                         @Composable fun field(key: String, label: Int) {
                             TrackerTextField(value(key), { onChange(key, it) }, stringResource(label),
@@ -164,11 +173,13 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
                         @Composable fun date(key: String, label: Int) {
                             TrackerDateField(
                                 readDraftDate(value(key)), editorDateFallback(state, key), label, "field_$key",
-                                "date_picker_$key", editable(key),
+                                "date_picker_$key", editable(key) && (key != "date" || paymentRange != null),
                                 onChange = { onChange(key, it?.toString().orEmpty()) },
                                 onOpenCalendar = { onPickDate(key) },
                                 onMotion = { movingDates[key] = it },
                                 optional = key == "start", error = state.errors[key]?.let { stringResource(it) },
+                                allowedDates = paymentRange.takeIf { key == "date" },
+                                animateCorrection = key == "date" && state.dateAdjusted,
                                 errorModifier = errorTarget(key),
                             )
                         }
@@ -189,20 +200,22 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
                         field("label", R.string.editor_label)
                         field("amount", R.string.editor_amount)
                         Text(stringResource(R.string.editor_frequency), style = MaterialTheme.typography.labelLarge)
-                        val preset = editorFrequencySelection(value("unit"), value("count"), state.customFrequency)
+                        val preset = editorFrequencySelection(value("unit"), value("count"), state.customFrequency, manual)
                         val scheduleEnabled = enabled && state.scheduleEditable
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
                             verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
                             EditorPeriodPreset.entries.forEach { choice ->
                                 TrackerSelectedCapsule(stringResource(choice.label), preset == choice, {
-                                    if (choice == EditorPeriodPreset.CUSTOM) {
-                                        if (preset != EditorPeriodPreset.CUSTOM) {
+                                    when (choice) {
+                                        EditorPeriodPreset.MANUAL -> onChange("manual", "true")
+                                        EditorPeriodPreset.CUSTOM -> if (preset != EditorPeriodPreset.CUSTOM) {
                                             onFrequencyMode(true)
                                             onChangeFrequency(choice.unit, choice.count)
                                         }
-                                    } else {
-                                        onFrequencyMode(false)
-                                        onChangeFrequency(choice.unit, choice.count)
+                                        else -> {
+                                            onFrequencyMode(false)
+                                            onChangeFrequency(choice.unit, choice.count)
+                                        }
                                     }
                                 }, Modifier.testTag(choice.tag), enabled = scheduleEnabled)
                             }
@@ -228,18 +241,29 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
                             }
                         }
                         date("date", R.string.editor_date)
+                        if (state.dateAdjusted) Text(stringResource(R.string.billing_date_adjusted),
+                            color = TrackerDesign.colors.textSecondary, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        if (state.scheduleEditable && paymentRange != null && paymentDate != null &&
+                            paymentDate !in calendarPickerDates(paymentRange)) {
+                            val message = if (manual && paymentDate < state.today) R.string.manual_payment_update_due
+                                else R.string.billing_repair_date
+                            Text(stringResource(message), color = TrackerDesign.colors.textSecondary)
+                        }
                         if (state.fields["displayedDue"] == "" && value("date").isBlank())
                             Text(stringResource(R.string.projection_calendar_error), color = TrackerDesign.colors.error)
                         if (!state.scheduleEditable) Text(stringResource(R.string.editor_restore_schedule), color = TrackerDesign.colors.textSecondary)
-                        Text(stringResource(R.string.editor_series), color = TrackerDesign.colors.textSecondary)
-                        var expanded by rememberSaveable { mutableStateOf(false) }
-                        val open = editorExtraVisible(expanded, state.errors)
-                        val expandedState = stringResource(if (open) R.string.ui_expanded else R.string.ui_collapsed)
-                        TrackerSecondaryButton(stringResource(R.string.editor_extra), { expanded = !expanded },
-                            Modifier.testTag("editor_extra").semantics { stateDescription = expandedState })
-                        if (open) {
-                            field("anchorDay", R.string.editor_anchor_day)
-                            date("start", R.string.editor_start)
+                        Text(stringResource(if (manual) R.string.billing_manual_explanation else R.string.editor_series),
+                            color = TrackerDesign.colors.textSecondary)
+                        if (!manual) {
+                            var expanded by rememberSaveable { mutableStateOf(false) }
+                            val open = editorExtraVisible(expanded, state.errors)
+                            val expandedState = stringResource(if (open) R.string.ui_expanded else R.string.ui_collapsed)
+                            TrackerSecondaryButton(stringResource(R.string.editor_extra), { expanded = !expanded },
+                                Modifier.testTag("editor_extra").semantics { stateDescription = expandedState })
+                            if (open) {
+                                field("anchorDay", R.string.editor_anchor_day)
+                                date("start", R.string.editor_start)
+                            }
                         }
                         Row(
                             Modifier.fillMaxWidth(),
@@ -262,9 +286,11 @@ internal fun EditorForm(state: EditorState, onChange: (String, String) -> Unit, 
     }
 }
 
-internal fun editorDateFallback(state: EditorState, key: String): LocalDate =
-    if (key == "start") readDraftDate(state.fields["date"])?.takeIf { it > LocalDate.MIN }?.minusDays(1)?.coerceAtMost(state.today) ?: state.today
-    else state.today
+internal fun editorDateFallback(state: EditorState, key: String): LocalDate {
+    val selected = readDraftDate(state.fields["date"])
+    return if (key == "start") selected?.takeIf { it > LocalDate.MIN }?.minusDays(1)?.coerceAtMost(state.today) ?: state.today
+    else selected ?: state.today
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

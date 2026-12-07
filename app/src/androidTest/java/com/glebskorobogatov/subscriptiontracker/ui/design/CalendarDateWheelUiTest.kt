@@ -12,7 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -22,6 +26,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.UiDevice
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
 import java.time.LocalDate
@@ -143,14 +149,84 @@ class CalendarDateWheelUiTest {
         assertCentered("year", "2028")
     }
 
-    private fun show(initial: LocalDate, motion: Boolean = true, showInitialWheels: Boolean = true) {
+    @Test fun boundedWeekCannotWrapAndKeepsSingleMonthFixedAcrossDecemberJanuary() {
+        val today = LocalDate.of(2026, 12, 28)
+        show(today, allowed = today..today.plusWeeks(1))
+        wheel("month").assertIsNotEnabled()
+        wheel("day").performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
+            assertFalse(scroll(0f, -1f))
+        }
+        step("day", 1)
+        assertDate(2026, 12, 29)
+        step("year", 1)
+        assertDate(2027, 1, 4)
+        assertCentered("month", "Январь")
+        assertCentered("day", "4")
+        wheel("month").assertIsNotEnabled()
+        wheel("day").performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
+            assertFalse(scroll(0f, 1f))
+        }
+        step("day", -1)
+        assertDate(2027, 1, 3)
+    }
+
+    @Test fun boundedMonthKeepsYearFixedAndClampsToLeapDay() {
+        val today = LocalDate.of(2028, 1, 31)
+        show(today, allowed = today..today.plusMonths(1))
+        wheel("year").assertIsNotEnabled()
+        wheel("day").assertIsNotEnabled()
+        step("month", 1)
+        assertDate(2028, 2, 29)
+        assertCentered("day", "29")
+        assertCentered("month", "Февраль")
+        wheel("month").performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
+            assertFalse(scroll(0f, 1f))
+        }
+    }
+
+    @Test fun materialCalendarDisablesDatesOutsideTheSameWindowAndCancelKeepsWheelDate() {
+        val today = LocalDate.of(2027, 1, 15)
+        val allowed = today..today.plusWeeks(1)
+        compose.setContent {
+            var date by remember { mutableStateOf<LocalDate?>(today) }
+            var calendar by remember { mutableStateOf(false) }
+            TrackerTheme {
+                TrackerDateField(date, today, R.string.editor_date, "test_date", "test_calendar", true,
+                    onChange = { date = it }, onOpenCalendar = { calendar = true }, onMotion = {}, allowedDates = allowed)
+                if (calendar) TrackerCalendarSheet(date, today, { calendar = false }, allowedDates = allowed) {
+                    date = it
+                }
+            }
+        }
+        fun calendarDay(number: Int) = compose.onNode(SemanticsMatcher("January calendar day $number") { node ->
+            node.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == number.toString() } ||
+                node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any {
+                    Regex("\\b$number\\s+январ", RegexOption.IGNORE_CASE).containsMatchIn(it)
+                }
+        })
+        compose.onNodeWithTag("test_calendar").performClick()
+        calendarDay(14).assertIsNotEnabled()
+        calendarDay(23).assertIsNotEnabled()
+        calendarDay(22).assertIsEnabled().performClick()
+        UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        compose.onNodeWithTag("editor_date_sheet").assertDoesNotExist()
+        assertDate(2027, 1, 15)
+        compose.onNodeWithTag("test_calendar").performClick()
+        calendarDay(22).assertIsEnabled().performClick()
+        compose.onNodeWithTag("editor_date_confirm").performClick()
+        assertDate(2027, 1, 22)
+        assertCentered("day", "22")
+    }
+
+    private fun show(initial: LocalDate, motion: Boolean = true, showInitialWheels: Boolean = true,
+        allowed: ClosedRange<LocalDate>? = null) {
         compose.setContent {
             var date by remember { mutableStateOf<LocalDate?>(initial) }
             TrackerTheme {
                 ProvideTrackerMotion(motion) {
                     Box(Modifier.fillMaxSize().padding(12.dp)) {
                         TrackerDateField(date, initial, R.string.editor_date, "test_date", "test_calendar", true,
-                            onChange = { date = it }, onOpenCalendar = {}, onMotion = {})
+                            onChange = { date = it }, onOpenCalendar = {}, onMotion = {}, allowedDates = allowed)
                     }
                 }
             }

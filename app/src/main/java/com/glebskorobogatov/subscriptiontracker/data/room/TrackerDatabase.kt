@@ -2,6 +2,8 @@ package com.glebskorobogatov.subscriptiontracker.data.room
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import java.util.UUID
 
 @Database(entities = [SubscriptionEntity::class, NotificationDeliveryEntity::class, AssetEntity::class],
@@ -31,15 +33,23 @@ abstract class TrackerDatabase : RoomDatabase() {
 /** Explicit dataset selection; activation, file cleanup and atomic restore belong to stage H. */
 object TrackerDatabaseFactory {
     // v1–v4 are experimental, incompatible files; never migrate or reset them.
-    const val VERSION = 5
-    internal val supportedVersions = VERSION..VERSION
+    const val VERSION = 6
+    internal val supportedVersions = 5..VERSION
+
+    private val migrate5To6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE subscriptions ADD COLUMN manualPaymentDate INTEGER")
+        }
+    }
 
     /** Synchronous I/O: callers use Dispatchers.IO and the dataset mutation/pointer guards.
      * Returning means SQLite opened, Room validated/migrated, and integrity was checked.
      */
     fun open(context: Context, datasetId: UUID): TrackerDatabase = open(context, datasetId) { fresh ->
         Room.databaseBuilder(context.applicationContext, TrackerDatabase::class.java, "subscriptions-$datasetId.db")
-            .openHelperFactory(PreservingOpenHelperFactory(allowCreate = fresh)).build()
+            .openHelperFactory(PreservingOpenHelperFactory(allowCreate = fresh))
+            .addMigrations(migrate5To6)
+            .build()
     }
 
     /** Test seam changes only the lazy Room builder; all production safety phases are shared. */

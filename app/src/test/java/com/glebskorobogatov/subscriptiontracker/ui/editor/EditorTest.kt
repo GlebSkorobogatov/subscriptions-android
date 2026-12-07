@@ -12,11 +12,11 @@ class EditorTest {
     @Test fun februaryCanRetain31() {
         val s = EditorViewModel.schedule(fields()); val c = DefaultRenewalCalendar()
         assertEquals(LocalDate.of(2027,2,28),s.firstDue)
-        assertEquals(LocalDate.of(2027,3,31),c.plannedCycleDate(RecurringSchedule.starting(s.firstDue,s.frequency,s.anchorDay),1))
+        assertEquals(LocalDate.of(2027,3,31),c.plannedCycleDate(RecurringSchedule.starting(s.firstDue,requireNotNull(s.frequency),s.anchorDay),1))
     }
     @Test fun leapAnchorReturnsInLeapYear() {
         val s = EditorViewModel.schedule(fields("2028-02-29") + mapOf("anchorMonth" to "2028-02","anchorDay" to "29","unit" to "YEAR"))
-        assertEquals(LocalDate.of(2032,2,29),DefaultRenewalCalendar().plannedCycleDate(RecurringSchedule.starting(s.firstDue,s.frequency,s.anchorDay),4))
+        assertEquals(LocalDate.of(2032,2,29),DefaultRenewalCalendar().plannedCycleDate(RecurringSchedule.starting(s.firstDue,requireNotNull(s.frequency),s.anchorDay),4))
     }
 
 

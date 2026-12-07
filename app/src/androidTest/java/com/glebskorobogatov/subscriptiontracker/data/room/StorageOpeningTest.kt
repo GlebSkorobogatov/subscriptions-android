@@ -65,7 +65,7 @@ class StorageOpeningTest {
             }
             db.execSQL("CREATE TABLE room_master_table (id INTEGER PRIMARY KEY, identity_hash TEXT)")
             db.execSQL("INSERT INTO room_master_table VALUES(42,?)", arrayOf(schema.getString("identityHash")))
-            if (version == 5) {
+            if (version >= 5) {
                 db.execSQL("INSERT INTO subscriptions(id,name,priceMinor,intervalUnit,intervalCount,state,anchorYear,anchorMonth,anchorDay,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                     arrayOf<Any>(subscription.toString(), "Синтетическая запись",12345,"MONTH",1,"ACTIVE",2027,1,31,"2027-01-01T00:00:00Z","2027-01-01T00:00:00Z"))
             } else {
@@ -87,7 +87,7 @@ class StorageOpeningTest {
     @Test fun freshInstallReturnsActuallyOpenValidatedRoom() {
         settings.delete(); File(context.filesDir, "assets/$id").deleteRecursively()
         TrackerDatabaseFactory.open(context, id).let { db ->
-            try { assertTrue(db.isOpen); assertEquals(5, db.openHelper.writableDatabase.version); assertTrue(db.subscriptions().all().isEmpty()) }
+            try { assertTrue(db.isOpen); assertEquals(6, db.openHelper.writableDatabase.version); assertTrue(db.subscriptions().all().isEmpty()) }
             finally { db.close() }
         }
         assertEquals(id.toString(), pointer.readText())
@@ -218,11 +218,100 @@ class StorageOpeningTest {
     private fun marker(suffix: String = "state") = File(context.filesDir, "${InitializationJournal.DIRECTORY}/$id.$suffix")
     private fun removeOtherStores() { settings.delete(); File(context.filesDir, "assets/$id").deleteRecursively() }
 
-    @Test fun existingV5WithoutMarkerGetsReadyOnlyAfterPreservingExistingRows() {
+    @Test fun existingV5WithoutMarkerMigratesThenGetsReadyWithExistingRows() {
         fixtureDatabase(5); marker().delete()
         val db = TrackerDatabaseFactory.open(context, id)
         try { assertEquals(12345L, db.subscriptions().find(subscription)!!.priceMinor) } finally { db.close() }
-        assertEquals(InitializationState.READY, journal().locked { read() }); assertRecordStillReadable(5)
+        assertEquals(InitializationState.READY, journal().locked { read() }); assertRecordStillReadable(6)
+    }
+    @Test fun v5MigrationPreservesSubscriptionStatesAssetsDeliveryAndOtherStores() {
+        fixtureDatabase(5)
+        val asset = UUID.randomUUID()
+        val cancelled = UUID.randomUUID()
+        val archived = UUID.randomUUID()
+        val delivery = UUID.randomUUID()
+        val now = "2027-01-01T00:00:00Z"
+        SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { sql ->
+            sql.execSQL("INSERT INTO assets VALUES(?,?,?,?,?,?)",
+                arrayOf(asset.toString(), "images/fixture.png", "image/png", 4, "a".repeat(64), now))
+            sql.execSQL("UPDATE subscriptions SET accountLabel=?,logoAssetId=? WHERE id=?",
+                arrayOf("Аккаунт", asset.toString(), subscription.toString()))
+            for ((row, state, archivedAt) in listOf(
+                Triple(cancelled, "CANCELLED", null),
+                Triple(archived, "ARCHIVED", 20820),
+            )) {
+                sql.execSQL(
+                    """INSERT INTO subscriptions
+                        (id,name,priceMinor,intervalUnit,intervalCount,state,anchorYear,anchorMonth,anchorDay,
+                         createdAt,updatedAt,cancelledAccessEndExclusive,frozenCancelledPeriodStart,catalogLogoId,archivedAt)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    arrayOf(row.toString(), "Синтетическая запись", 12345, "MONTH", 1, state,
+                        2027, 1, 31, now, now, 20820, 20790, "generic-ai", archivedAt),
+                )
+            }
+            sql.execSQL(
+                """INSERT INTO notification_delivery_ledger
+                    (id,subscriptionId,eventType,eventDate,offsetDays,plannedLocalDate,deliveredAt,state,generation,plannedLocalTime)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                arrayOf(delivery.toString(), subscription.toString(), "RENEWAL", 20820, 1, 20819, now, "DELIVERED", id.toString(), "09:00"),
+            )
+        }
+        fun rows(table: String): List<Map<String, String?>> =
+            SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { sql ->
+                sql.rawQuery("SELECT * FROM $table ORDER BY id", null).use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) add(cursor.columnNames.withIndex()
+                            .filterNot { it.value == "manualPaymentDate" }
+                            .associate { it.value to cursor.getString(it.index) })
+                    }
+                }
+            }
+        val tables = listOf("subscriptions", "assets", "notification_delivery_ledger")
+        val before = tables.associateWith(::rows)
+        val db = TrackerDatabaseFactory.open(context, id)
+        try {
+            assertEquals(6, db.openHelper.writableDatabase.version)
+            assertEquals(setOf(subscription, cancelled, archived), db.subscriptions().all().map { it.id }.toSet())
+            assertTrue(db.subscriptions().all().all { it.manualPaymentDate == null })
+            assertEquals(delivery, db.deliveries().all().single().id)
+        } finally { db.close() }
+        assertEquals(before, tables.associateWith(::rows))
+        preserved()
+    }
+
+    @Test fun legacyV5IdentityRemainsAnAcceptedMigrationSource() {
+        fixtureDatabase(5)
+        SQLiteDatabase.openOrCreateDatabase(dbFile, null).use { sql ->
+            sql.execSQL("UPDATE room_master_table SET identity_hash='b31f789a2d7575789d5c6a588a04c150'")
+        }
+        TrackerDatabaseFactory.open(context, id).close()
+        assertRecordStillReadable(6)
+    }
+
+    @Test fun interruptedMigrationRollsBackSchemaAndData() {
+        fixtureDatabase(5)
+        var enteredMigration = false
+        assertThrows(StorageUnavailable::class.java) {
+            TrackerDatabaseFactory.open(context, id) { fresh ->
+                androidx.room.Room.databaseBuilder(context, TrackerDatabase::class.java, dbFile.name)
+                    .openHelperFactory(PreservingOpenHelperFactory(fresh))
+                    .addMigrations(object : androidx.room.migration.Migration(5, 6) {
+                        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                            enteredMigration = true
+                            db.execSQL("ALTER TABLE subscriptions ADD COLUMN manualPaymentDate INTEGER")
+                            db.execSQL("UPDATE subscriptions SET priceMinor=1")
+                            error("Synthetic migration failure")
+                        }
+                    }).build()
+            }
+        }
+        assertTrue(enteredMigration)
+        assertRecordStillReadable(5)
+        SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { sql ->
+            sql.rawQuery("SELECT * FROM subscriptions", null).use { cursor ->
+                assertEquals(-1, cursor.getColumnIndex("manualPaymentDate"))
+            }
+        }
     }
     @Test fun lostReadyDatabaseWithoutSettingsOrImagesCannotBecomeEmptyInstall() {
         removeOtherStores()
@@ -280,7 +369,7 @@ class StorageOpeningTest {
         journal().locked { consumeCreation() }; fixtureDatabase(5)
         val db = TrackerDatabaseFactory.open(context, id)
         try { assertEquals(12345L, db.subscriptions().find(subscription)!!.priceMinor) } finally { db.close() }
-        assertEquals(InitializationState.READY, journal().locked { read() }); assertRecordStillReadable(5)
+        assertEquals(InitializationState.READY, journal().locked { read() }); assertRecordStillReadable(6)
     }
     @Test fun twoConcurrentOpenersConsumeOneCreationPermission() = runBlocking {
         removeOtherStores()
@@ -306,7 +395,7 @@ class StorageOpeningTest {
                         override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) { created++ }
                         override fun onOpen(db: androidx.sqlite.db.SupportSQLiteDatabase) { opened++ }
                     })
-                if (version < 4) builder.addMigrations(object : androidx.room.migration.Migration(version, 5) {
+                if (version < TrackerDatabaseFactory.VERSION) builder.addMigrations(object : androidx.room.migration.Migration(version, 6) {
                     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) { migrated++; error("Must never migrate an invalid source") }
                 })
                 builder.build()
@@ -321,7 +410,7 @@ class StorageOpeningTest {
         rejectionBeforeCallbacks(3) { it.execSQL("ALTER TABLE subscriptions ADD COLUMN unexpected TEXT") }
     @Test fun changedHistoricalIndexIsRejectedWithoutMigration() =
         rejectionBeforeCallbacks(5) { it.execSQL("DROP INDEX index_subscriptions_state") }
-    @Test fun changedCurrentDefaultIsRejectedBeforeWrite() = rejectionBeforeCallbacks(5) {
+    @Test fun changedCurrentDefaultIsRejectedBeforeWrite() = rejectionBeforeCallbacks(6) {
         it.execSQL("PRAGMA writable_schema=ON")
         it.execSQL("UPDATE sqlite_master SET sql=replace(sql,?,?) WHERE name='notification_delivery_ledger'",arrayOf("`payloadVersion` INTEGER NOT NULL DEFAULT 1","`payloadVersion` INTEGER NOT NULL DEFAULT 7"))
         it.execSQL("PRAGMA writable_schema=OFF")

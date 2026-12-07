@@ -32,10 +32,7 @@ internal fun SemanticsNodeInteractionsProvider.selectWheelDate(tag: String, date
     val currentMonth = Month.values().single {
         it.getDisplayName(TextStyle.FULL_STANDALONE, Locale.forLanguageTag("ru")).equals(monthName, ignoreCase = true)
     }
-    val monthDelta = Math.floorMod(date.monthValue - currentMonth.value + 6, 12) - 6
-    step("month", monthDelta)
-    val dayDelta = Math.floorMod(date.dayOfMonth - value("day").toInt() + date.lengthOfMonth() / 2, date.lengthOfMonth()) -
-        date.lengthOfMonth() / 2
-    step("day", dayDelta)
+    step("month", date.monthValue - currentMonth.value)
+    step("day", date.dayOfMonth - value("day").toInt())
     onNodeWithTag(tag).performScrollTo().assertTextContains(date.formatCalendarDate())
 }

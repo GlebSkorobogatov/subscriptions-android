@@ -158,16 +158,17 @@ class SubscriptionsUiTest {
             compose.onNodeWithTag("field_$field").performScrollTo().assertIsDisplayed().assertHasClickAction()
         }
         compose.onNodeWithTag("field_date").performScrollTo().assertIsDisplayed().assertTextEquals("31.01.27")
-        for (part in listOf("day", "month", "year")) {
+        for (part in listOf("day", "month")) {
             compose.onNodeWithTag("field_date_$part").performScrollTo().assertIsDisplayed()
                 .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
         }
+        compose.onNodeWithTag("field_date_year").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
         compose.onNodeWithTag("date_picker_date").performScrollTo().assertIsDisplayed().assertHasClickAction()
         compose.onNodeWithTag("field_count").assertDoesNotExist()
         compose.onNodeWithTag("field_currency").assertDoesNotExist()
         compose.onNodeWithText("Периодичность оплаты").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("frequency_month").assertIsSelected()
-        for (tag in listOf("frequency_week", "frequency_quarter", "frequency_year", "frequency_custom"))
+        for (tag in listOf("frequency_week", "frequency_quarter", "frequency_year", "frequency_custom", "frequency_manual"))
             compose.onNodeWithTag(tag).assertHasClickAction()
         compose.onNodeWithText("Автопродление").assertDoesNotExist()
         compose.onNodeWithText("Ручное продление").assertDoesNotExist()

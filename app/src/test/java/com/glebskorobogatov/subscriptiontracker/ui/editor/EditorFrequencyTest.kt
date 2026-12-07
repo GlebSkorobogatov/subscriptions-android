@@ -182,8 +182,8 @@ class EditorFrequencyTest {
         assertEquals(EditorPeriodPreset.CUSTOM, editorFrequencySelection("MONTH", "6", null))
     }
 
-    @Test fun sequentialCustomEditsKeepTheModeAndRestoreTheLoadedSeries() = runTest(dispatcher) {
-        val (vm, fields) = loaded()
+    @Test fun sequentialCustomEditsKeepTheModeAndCorrectAnOutOfRangeDate() = runTest(dispatcher) {
+        val (vm, _) = loaded()
         vm.setFrequencyMode(true)
         assertEquals("31", vm.state.value.fields["anchorDay"])
         vm.change("unit", "MONTH")
@@ -192,10 +192,13 @@ class EditorFrequencyTest {
         assertEquals(true, vm.state.value.customFrequency)
         vm.change("unit", "WEEK")
         assertFalse("anchorDay" in vm.state.value.fields)
+        assertEquals("2027-02-22", vm.state.value.fields["date"])
+        assertTrue(vm.state.value.dateAdjusted)
         vm.change("count", "1")
         vm.change("unit", "MONTH")
-        assertEquals("31", vm.state.value.fields["anchorDay"])
-        assertEquals(fields["start"], vm.state.value.fields["start"])
+        assertEquals("2027-02-22", vm.state.value.fields["date"])
+        assertFalse("anchorDay" in vm.state.value.fields)
+        assertFalse("start" in vm.state.value.fields)
         assertEquals(true, vm.state.value.customFrequency)
         vm.setFrequencyMode(true)
         assertEquals("MONTH", vm.state.value.fields["unit"])
@@ -226,6 +229,37 @@ class EditorFrequencyTest {
         assertEquals("1", restored.state.value.fields["count"])
         assertEquals(EditorPeriodPreset.CUSTOM, editorFrequencySelection(
             restored.state.value.fields["unit"], restored.state.value.fields["count"], restored.state.value.customFrequency))
+    }
+
+    @Test fun switchingFromYearToWeekCorrectsDraftDateAndKeepsName() = runTest(dispatcher) {
+        val saved = SavedStateHandle()
+        val vm = model(saved)
+        runCurrent()
+        vm.change("name", "Черновик")
+        vm.changeFrequency("YEAR", "1")
+        vm.change("date", "2028-01-20")
+        vm.changeFrequency("WEEK", "1")
+        val corrected = vm.state.value
+        assertEquals("2027-02-22", corrected.fields["date"])
+        assertEquals("Черновик", corrected.fields["name"])
+        assertTrue(corrected.dateAdjusted)
+        val restored = model(saved)
+        runCurrent()
+        assertEquals(corrected.fields, restored.state.value.fields)
+        assertTrue(restored.state.value.dateAdjusted)
+    }
+
+    @Test fun manualModeExtendsRangeAndDoesNotSaveRegularRefinements() = runTest(dispatcher) {
+        val (vm, fields) = loaded()
+        vm.change("manual", "true")
+        assertEquals(fields["date"], vm.state.value.fields["date"])
+        val manual = vm.state.value.fields
+        assertTrue(manual.manualPayment())
+        assertFalse("anchorDay" in manual)
+        assertFalse("start" in manual)
+        vm.change("date", "2031-02-20")
+        assertTrue(vm.validate(vm.state.value.fields).isEmpty())
+        assertEquals(null, EditorViewModel.schedule(vm.state.value.fields).frequency)
     }
 
     @Test fun frequencyChangeKeepsDraftVersionAndHandle() = runTest(dispatcher) {

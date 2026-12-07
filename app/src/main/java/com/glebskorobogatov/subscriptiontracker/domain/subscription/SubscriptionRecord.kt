@@ -22,8 +22,13 @@ data class RubPrice(val amountMinor: Long) {
     }
 }
 
+sealed interface PaymentSchedule
+
+/** The only known expected payment for a subscription without a fixed interval. */
+data class ManualPaymentSchedule(val date: LocalDate) : PaymentSchedule
+
 /** A series without payment confirmation, mutable cycle position or one-off dates. */
-data class RecurringSchedule(val anchor: RenewalAnchor, val frequency: Frequency) {
+data class RecurringSchedule(val anchor: RenewalAnchor, val frequency: Frequency) : PaymentSchedule {
     init {
         when (frequency.unit) {
             FrequencyUnit.DAY, FrequencyUnit.WEEK -> anchor.yearMonth.atDay(anchor.day)
@@ -56,7 +61,7 @@ data class SubscriptionRecord(
     val id: SubscriptionId,
     val name: String,
     val price: RubPrice,
-    val schedule: RecurringSchedule,
+    val schedule: PaymentSchedule,
     val accountLabel: String? = null,
     val appearance: SubscriptionAppearance = SubscriptionAppearance(),
     val state: SubscriptionState = SubscriptionState.ACTIVE,
@@ -70,6 +75,7 @@ data class SubscriptionRecord(
         require(state != SubscriptionState.ACTIVE ||
             (cancelledAccessEndExclusive == null && frozenCancelledPeriodStart == null))
         require(state == SubscriptionState.ARCHIVED || archivedAt == null)
+        require(schedule is RecurringSchedule || (periodStart == null && frozenCancelledPeriodStart == null))
     }
     /** Shared eligibility contract for future statistics and reminder consumers. */
     val participatesInCalculations: Boolean get() = state == SubscriptionState.ACTIVE
