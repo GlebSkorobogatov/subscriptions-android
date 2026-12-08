@@ -1,5 +1,63 @@
 # Локальная подпись APK «Подписки»
 
+## Основной Release 1.0.0
+
+Вариант `release` использует пакет `com.glebskorobogatov.subscriptiontracker`, `versionName 1.0.0` и `versionCode 2`. Он собирается с R8 Full Mode и удалением ресурсов. Изолированный `f04Owner` использует пакет `com.glebskorobogatov.subscriptiontracker.f04test`, версию `0.7-f04-test` и отдельное хранилище. Для основного Release используйте отдельный постоянный ключ. Несколько установок обычного `debug` могут использовать идентификатор основного пакета с отладочной подписью. [Проверяемая ревизия и результаты](PRIMARY_RELEASE_REPORT.md)
+
+### Android Studio
+
+1. Получите из GitHub проверенную ревизию, указанную в отчёте. Пока PR открыт, выполните `git fetch origin codex/primary-release-1-0`, затем `git switch --detach ПРОВЕРЕННЫЙ_SHA` в отдельной чистой копии. После подтверждённого слияния обновите локальный `main` командами `git fetch origin` и `git merge --ff-only origin/main` из ветки `main`. Проверьте `git rev-parse HEAD` перед сборкой.
+2. Откройте корень проекта с `settings.gradle.kts`, выберите JDK 21 для Gradle и установите SDK Platform 36, Build Tools 35.0.0 и Platform Tools. Выполните Gradle Sync. Основной `release` доступен сразу. Чтобы видеть также `f04Owner`, локально задайте `f04DeviceTest=true` в корневом `gradle.properties` и снова выполните Gradle Sync.
+3. Откройте **Build → Generate Signed App Bundle or APK → APK → app**. Нажмите **Create new…** и сохраните `subscriptions-release.jks` в защищённом каталоге вне репозитория. Например, задайте alias `subscriptions-release` и срок действия не менее 25 лет. Сохраните уникальные пароли в менеджере паролей. Используйте нейтральное имя сертификата, поскольку сертификат присутствует в APK.
+4. Выберите вариант **release** и каталог результата. Если мастер предоставляет выбор схем, используйте V2 и V3. При следующих выпусках нажимайте **Choose existing…** и указывайте то же хранилище и alias. Для локальной сборки и подписи достаточно Android Studio, Android SDK и локального ключа. [Подпись APK в Android Studio](https://developer.android.com/studio/publish/app-signing)
+
+### Проверка файла и установка
+
+```sh
+APK=/path/outside/git/subscriptions-1.0.0-release.apk
+TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+PKG=com.glebskorobogatov.subscriptiontracker
+"$TOOLS/apksigner" verify --verbose --print-certs "$APK"
+"$TOOLS/aapt" dump badging "$APK"
+"$TOOLS/aapt" dump xmltree "$APK" AndroidManifest.xml
+adb shell pm path "$PKG"
+adb shell dumpsys package "$PKG"
+```
+
+Сверьте подпись одного подписанта и сохраните `Signer #1 certificate SHA-256 digest`. Ожидаемые метаданные включают `versionCode='2'`, `versionName='1.0.0'`, название «Подписки» и значок приложения. Убедитесь в отсутствии `application-debuggable` и Debug-компонентов, включая `ReminderSystemProbeReceiver`. Сохраните подписанную APK, её SHA-256 и `app/build/outputs/mapping/release/` для конкретного выпуска. [apksigner](https://developer.android.com/tools/apksigner) · [Retrace](https://developer.android.com/tools/retrace)
+
+Если основной пакет уже установлен, проверьте его во всех профилях. По адресу из `pm path` скопируйте `base.apk` с помощью `adb pull` и проверьте сертификат тем же `apksigner`. При другом сертификате, неизвестном происхождении установки или несовместимом `versionCode` остановитесь и сохраните установленное приложение с его данными. Для чистого сценария используйте отдельный тестовый эмулятор. После проверки совместимости и приёмки установите APK на A55 командой `adb install -r "$APK"`. Пакет `f04Owner` может оставаться на телефоне. [Чек-лист Galaxy A55](PRIMARY_RELEASE_REPORT.md#приёмка-на-galaxy-a55)
+
+### Эквивалентная локальная сборка через Gradle
+
+```sh
+./gradlew :app:assembleRelease
+TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+UNSIGNED=app/build/outputs/apk/release/app-release-unsigned.apk
+"$TOOLS/zipalign" -c -P 16 -v 4 "$UNSIGNED"
+"$TOOLS/apksigner" sign --ks /path/outside/git/subscriptions-release.jks \
+  --ks-key-alias subscriptions-release --v1-signing-enabled false \
+  --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
+  --out /path/outside/git/subscriptions-1.0.0-release.apk "$UNSIGNED"
+```
+
+Введите пароли в запросе `apksigner`. При неудачной проверке выравнивания сначала создайте отдельную выровненную копию через `zipalign -P 16 -v 4 INPUT.apk ALIGNED.apk` и подпишите её. Для Windows используйте `gradlew.bat`, `apksigner.bat`, `aapt.exe` и `zipalign.exe`. [zipalign](https://developer.android.com/tools/zipalign)
+
+### Обновление с постоянным ключом
+
+1. В отдельной копии соберите обычный `release` из `edc66ace841e2af5aeb23f9c4cc634ea26abf8c3` (`0.1` / `1`). Соберите `release` из проверенной ревизии для `1.0.0` / `2`. Подпишите обе APK одним постоянным ключом `subscriptions-release.jks` и сохраните их под разными именами. Сверьте один основной `applicationId`, одинаковый SHA-256 сертификата и увеличение кода `1 → 2`.
+2. Установите APK с кодом `1` на отдельный чистый эмулятор или тестовое устройство. Создайте синтетические активную подписку с фото, отменённую с будущим концом доступа, архивную и подписку с ручной датой. Измените тему и настройки напоминаний, подготовьте ожидающее уведомление. Запишите значения и `firstInstallTime` из `adb shell dumpsys package com.glebskorobogatov.subscriptiontracker`.
+3. Установите APK с кодом `2` поверх первой командой `adb install -r /path/to/subscriptions-1.0.0-release.apk`. Сверьте `Success`, новый `versionCode` и прежний `firstInstallTime`. Проверьте записи, статусы, ручные даты, фото, настройки и доставку ожидающего напоминания. Откройте приложение из уведомления, перезагрузите устройство и повторите запуск. В отчёте укажите отпечаток сертификата и результат на каждом устройстве. Точный контроль UUID и Room 6 описан в автоматизированной проверке на синтетических данных. [Отчёт основной Release](PRIMARY_RELEASE_REPORT.md)
+4. Для последующих обновлений сохраняйте основной `applicationId`, совместимую подпись и повышайте `versionCode`. Повторяйте синтетическую проверку от последней принятой версии до установки на телефон с реальными данными.
+
+### Хранение ключа и пользовательских данных
+
+Храните две зашифрованные резервные копии `subscriptions-release.jks` в независимых защищённых местах, например на отключаемом зашифрованном носителе и в отдельном защищённом хранилище. Пароли и alias храните отдельно в менеджере паролей. Проверьте обе копии на доверенном компьютере командой `keytool -list -v -keystore /path/to/copy.jks -alias subscriptions-release` и сверьте SHA-256 с оригиналом. Приватный ключ и пароли остаются вне GitHub, Codex и чатов.
+
+Резервное копирование пользовательских данных не реализовано. Android Auto Backup и перенос D2D для приложения выключены. Приёмку публикации в RuStore и совместимости распространяемой через магазин подписи проведите отдельно.
+
+## Изолированный f04Owner
+
 R5 использует `f04Owner`, пакет `com.glebskorobogatov.subscriptiontracker.f04test`, версию `0.7-f04-test` и `versionCode 7`. Вариант наследует оптимизацию Release, удаление неиспользуемых ресурсов и конфигурацию без отладки. Обычный Release сохраняет отдельный `applicationId` без `.f04test`. Результаты проверок и точный SHA кандидата приведены в [отчёте R5](RELEASE_OPTIMIZATION_REPORT.md).
 
 CI собирает unsigned APK и временно подписывает её для проверки с синтетическими данными. У этих двух артефактов и APK, которую владелец подпишет на своём компьютере, разные назначения. APK с постоянной подписью проходит отдельную проверку обновления и приёмку на Galaxy A55 перед вводом реальных данных.

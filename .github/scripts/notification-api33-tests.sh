@@ -7,7 +7,7 @@ mkdir -p "$report_dir"
 failed=0
 specs=(NotificationPermissionUiTest:2 NotificationNavigationUiTest:8 NotificationPublisherTest:18 ReminderSystemRegressionTest:15)
 runner_args=()
-if [ "${GITHUB_HEAD_REF:-}" = 'codex/ui-redesign-r01-r07' ]; then
+if [ "${GITHUB_HEAD_REF:-}" = 'codex/ui-redesign-r01-r07' ] || [ "${FULL_NOTIFICATION_REGRESSION:-}" = 'true' ]; then
   specs=(NotificationPermissionUiTest:2 NotificationNavigationUiTest:24 NotificationPublisherTest:21 ReminderSystemRegressionTest:15)
   runner_args=(-e timeout_msec 90000)
 fi

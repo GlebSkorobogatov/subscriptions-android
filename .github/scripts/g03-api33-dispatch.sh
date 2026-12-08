@@ -14,7 +14,7 @@ if [ "${GITHUB_HEAD_REF:-}" = 'codex/g-03-accessibility-themes-polish' ]; then
   grep -Eq 'OK \([0-9]+ tests?\)' app/build/reports/g03-api33/targeted.log
 else
   app_id=com.glebskorobogatov.subscriptiontracker
-  if [ "${GITHUB_HEAD_REF:-}" = 'codex/ui-redesign-r01-r07' ]; then
+  if [ "${GITHUB_HEAD_REF:-}" = 'codex/ui-redesign-r01-r07' ] || [ "${FULL_NOTIFICATION_REGRESSION:-}" = 'true' ]; then
     app_id+=.f04test
   fi
   adb shell pm revoke "$app_id" android.permission.POST_NOTIFICATIONS

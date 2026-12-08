@@ -72,6 +72,12 @@ android {
 }
 
 androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.outputs.forEach { output ->
+            output.versionName.set("1.0.0")
+            output.versionCode.set(2)
+        }
+    }
     if (isolatedDeviceTest) {
         onVariants(selector().all()) { variant ->
             if (variant.buildType != "debug" && variant.buildType != "f04Owner") return@onVariants
