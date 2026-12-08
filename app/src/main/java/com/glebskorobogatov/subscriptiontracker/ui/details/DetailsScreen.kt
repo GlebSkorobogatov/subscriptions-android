@@ -1,6 +1,8 @@
 package com.glebskorobogatov.subscriptiontracker.ui.details
 
+import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -8,45 +10,51 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glebskorobogatov.subscriptiontracker.R
+import com.glebskorobogatov.subscriptiontracker.data.integration.SubscriptionDetails
+import com.glebskorobogatov.subscriptiontracker.data.room.SubscriptionEntity
 import com.glebskorobogatov.subscriptiontracker.domain.model.FrequencyUnit
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionState
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
-import com.glebskorobogatov.subscriptiontracker.ui.editor.EditorDateSheet
-import com.glebskorobogatov.subscriptiontracker.ui.editor.EditorPeriodPreset
+import com.glebskorobogatov.subscriptiontracker.ui.editor.EditorFrequencyOptions
 import com.glebskorobogatov.subscriptiontracker.ui.editor.editorFrequencySelection
-import com.glebskorobogatov.subscriptiontracker.ui.editor.epochDayDate
-import com.glebskorobogatov.subscriptiontracker.ui.editor.initialDateMillis
+import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.SubscriptionTransitionPart
+import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.subscriptionTransitionTarget
 import java.util.UUID
+
+private val DetailsPageMaxWidth = 720.dp
 
 @Composable
 fun DetailsScreen(vm: DetailsViewModel, id: UUID, exitRequest: Int, onBack: () -> Unit, onEdit: () -> Unit,
-    onDeleted: () -> Unit, onArchived: () -> Unit = {}, saveFeedback: String? = null) {
+    onDeleted: () -> Unit, onArchived: () -> Unit = {}, saveFeedback: String? = null, onFeedbackDismiss: () -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
     var menu by rememberSaveable { mutableStateOf(false) }
     fun leave() { if (state.phase != DetailsPhase.OperationInProgress && !state.frozen) onBack() }
-    BackHandler {
+    BackHandler(enabled = menu || state.action != null || state.phase == DetailsPhase.OperationInProgress || state.frozen) {
         when {
             menu -> menu = false
             state.action != null -> vm.dismiss()
@@ -60,10 +68,18 @@ fun DetailsScreen(vm: DetailsViewModel, id: UUID, exitRequest: Int, onBack: () -
     LaunchedEffect(exitRequest) { if (lastExit != exitRequest) { lastExit = exitRequest; leave() } }
     LaunchedEffect(state.deleted) { if (state.deleted) onDeleted() }
     LaunchedEffect(state.archived) { if (state.archived) onArchived() }
-    Box(Modifier.fillMaxSize()) {
-        DetailsPane(state, id, menu, { menu = it }, { leave() }, onEdit, { leave() }, vm::open, vm::refresh, saveFeedback)
-        if (state.action != null) DetailsActionDialog(state, vm::change, vm::submit, vm::dismiss, vm::refresh,
-            vm::changeFrequency, vm::setFrequencyMode)
+    val screenState = rememberSaveableStateHolder()
+    if (state.action == DetailsAction.Disable) {
+        CancellationScreen(state, vm::submitCancellation, vm::dismiss, vm::refresh)
+    } else {
+        screenState.SaveableStateProvider("details") {
+            Box(Modifier.fillMaxSize()) {
+                DetailsPane(state, id, menu, { menu = it }, { leave() }, onEdit, { leave() }, vm::open, vm::refresh,
+                    saveFeedback, onFeedbackDismiss)
+                if (state.action != null) DetailsActionDialog(state, vm::change, vm::submit, vm::dismiss, vm::refresh,
+                    vm::changeFrequency, vm::setFrequencyMode)
+            }
+        }
     }
 }
 
@@ -71,15 +87,15 @@ fun DetailsScreen(vm: DetailsViewModel, id: UUID, exitRequest: Int, onBack: () -
 @Composable
 internal fun DetailsPane(state: DetailsUiState, id: UUID, menu: Boolean, onMenu: (Boolean) -> Unit,
     onBack: () -> Unit, onEdit: () -> Unit, onMissingBack: () -> Unit, onAction: (DetailsAction) -> Unit, onRefresh: () -> Unit,
-    saveFeedback: String? = null) {
+    saveFeedback: String? = null, onFeedbackDismiss: () -> Unit = {}) {
     val subscription = state.data?.subscription
     val operable = state.phase == DetailsPhase.Content && state.action == null && !state.frozen
     val backEnabled = state.action == null && state.phase != DetailsPhase.OperationInProgress && !state.frozen
     val feedbackStyle = LocalTextStyle.current
     ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(
         lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))) {
-        Column(Modifier.fillMaxSize().testTag("details_$id")) {
-            DetailsHeader(onBack, backEnabled, menu, onMenu, operable, subscription?.state, onEdit, onAction)
+        Column(Modifier.fillMaxSize().wrapContentWidth().widthIn(max = DetailsPageMaxWidth).fillMaxWidth().testTag("details_$id")) {
+            DetailsHeader(onBack, backEnabled)
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = trackerPageHorizontalPadding())
                 .padding(top = TrackerDimensions.itemSpacing, bottom = TrackerDimensions.sectionSpacing)
@@ -106,15 +122,12 @@ internal fun DetailsPane(state: DetailsUiState, id: UUID, menu: Boolean, onMenu:
                             .padding(horizontal = TrackerDimensions.navigationGap)
                             .padding(bottom = TrackerDimensions.navigationGap)
                             .testTag("editor_save_feedback"),
+                        onDismiss = onFeedbackDismiss,
                     )
                 }
             }
             if (subscription != null && state.phase != DetailsPhase.NotFound && state.phase != DetailsPhase.Loading && state.phase != DetailsPhase.Error) {
-                val (label, run) = primaryAction(subscription.state, onEdit, onAction)
-                TrackerPrimaryButton(stringResource(label), run,
-                    Modifier.fillMaxWidth().padding(horizontal = trackerPageHorizontalPadding())
-                        .padding(bottom = TrackerDimensions.itemSpacing).testTag("details_primary"),
-                    enabled = operable)
+                DetailsBottomActions(subscription.state, operable, menu, onMenu, onEdit, onAction)
             }
         }
     }
@@ -128,17 +141,47 @@ private fun primaryAction(status: SubscriptionState, onEdit: () -> Unit, onActio
     }
 
 @Composable
-private fun DetailsHeader(onBack: () -> Unit, backEnabled: Boolean, menu: Boolean, onMenu: (Boolean) -> Unit,
-    menuEnabled: Boolean, status: SubscriptionState?, onEdit: () -> Unit, onAction: (DetailsAction) -> Unit) {
+private fun DetailsHeader(onBack: () -> Unit, backEnabled: Boolean) {
     Row(Modifier.fillMaxWidth().padding(horizontal = trackerPageHorizontalPadding(), vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TrackerIconButton(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.navigate_back), onBack, enabled = backEnabled)
         Text(stringResource(R.string.details_title), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-        if (status != null) Box {
-            TrackerIconButton(ImageVector.vectorResource(R.drawable.ic_more_vert), stringResource(R.string.details_menu),
-                { onMenu(!menu) }, Modifier.testTag("details_menu"), enabled = menuEnabled)
-            DropdownMenu(menu, { onMenu(false) }, Modifier.testTag("details_menu_sheet"),
-                containerColor = TrackerDesign.colors.surfaceRaised, tonalElevation = 0.dp) {
+    }
+}
+
+@Composable
+private fun DetailsBottomActions(
+    status: SubscriptionState,
+    operable: Boolean,
+    menu: Boolean,
+    onMenu: (Boolean) -> Unit,
+    onEdit: () -> Unit,
+    onAction: (DetailsAction) -> Unit,
+) {
+    val (label, run) = primaryAction(status, onEdit, onAction)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = trackerPageHorizontalPadding())
+            .padding(bottom = TrackerDimensions.itemSpacing).testTag("details_actions"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
+    ) {
+        TrackerOutlineButton(stringResource(label), run, Modifier.weight(1f).testTag("details_primary"), enabled = operable)
+        Box {
+            Surface(
+                shape = TrackerShapes.capsule,
+                color = TrackerDesign.colors.surface,
+                border = BorderStroke(TrackerDimensions.outlineWidth, TrackerDesign.colors.divider),
+            ) {
+                TrackerIconButton(
+                    ImageVector.vectorResource(R.drawable.ic_more_vert),
+                    stringResource(R.string.details_menu),
+                    { onMenu(!menu) },
+                    Modifier.testTag("details_menu"),
+                    enabled = operable,
+                )
+            }
+            DropdownMenu(menu && operable, { onMenu(false) }, Modifier.testTag("details_menu_sheet"),
+                shape = RoundedCornerShape(24.dp), containerColor = TrackerDesign.colors.surfaceRaised, tonalElevation = 0.dp) {
                 detailsMenu(status, onEdit, onAction).forEach { item ->
                     DropdownMenuItem(
                         text = { Text(stringResource(item.label)) },
@@ -160,95 +203,191 @@ private fun detailsMenu(status: SubscriptionState, onEdit: () -> Unit, onAction:
     fun item(label: Int, icon: Int, tag: String, action: DetailsAction, destructive: Boolean = false) =
         DetailsMenuItem(label, icon, tag, destructive) { onAction(action) }
     val edit = DetailsMenuItem(R.string.details_primary_edit, R.drawable.ic_edit, "details_action_edit", false, onEdit)
-    val cancel = item(R.string.details_mark_cancelled, R.drawable.ic_event, "details_action_disable", DetailsAction.Disable)
-    val end = item(R.string.details_edit_end, R.drawable.ic_event, "details_action_edit_end", DetailsAction.EditEnd)
+    val cancel = item(R.string.details_cancel_subscription, R.drawable.ic_event, "details_action_disable", DetailsAction.Disable)
     val archive = item(R.string.details_archive, R.drawable.ic_archive, "details_action_archive", DetailsAction.Archive)
     val delete = item(R.string.details_delete, R.drawable.ic_delete, "details_action_delete", DetailsAction.Delete, destructive = true)
     return when (status) {
         SubscriptionState.ACTIVE -> listOf(cancel, archive, delete)
-        SubscriptionState.CANCELLED -> listOf(edit, end, archive, delete)
+        SubscriptionState.CANCELLED -> listOf(edit, archive, delete)
         SubscriptionState.ARCHIVED -> listOf(edit, delete)
     }
 }
 
 @Composable
-private fun DetailsBody(detail: com.glebskorobogatov.subscriptiontracker.data.integration.SubscriptionDetails,
+private fun DetailsBody(detail: SubscriptionDetails,
     busy: Boolean, showReload: Boolean, onRefresh: () -> Unit) {
     val subscription = detail.subscription
-    val narrow = LocalDensity.current.fontScale >= 1.5f
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val stack = narrow || maxWidth < 360.dp
-        if (stack) Column(verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
-            DetailsIdentity(subscription)
-            DetailsPrice(subscription)
-        } else Row(horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.contentSpacing), verticalAlignment = Alignment.Top) {
-            DetailsMark(subscription)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
-                Text(subscription.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth().semantics { heading() })
-                subscription.accountLabel?.takeIf(String::isNotBlank)?.let { Text(it, color = TrackerDesign.colors.textSecondary) }
-                DetailsPrice(subscription)
-            }
-        }
-    }
     val status = when (subscription.state) {
         SubscriptionState.ACTIVE -> R.string.details_active
         SubscriptionState.CANCELLED -> R.string.status_cancelled
         SubscriptionState.ARCHIVED -> R.string.status_archived
     }
-    TrackerStatusLabel(stringResource(status), secondary = subscription.state != SubscriptionState.ACTIVE, style = MaterialTheme.typography.titleMedium)
-    val event = detail.period.due
-    val storedEnd = subscription.cancelledAccessEndExclusive
-    if (detail.calendarError) Text(stringResource(R.string.projection_calendar_error),
-        modifier = Modifier.testTag("details_calendar_error"), color = TrackerDesign.colors.error)
-    if (event != null) {
-        Text(stringResource(if (subscription.state == SubscriptionState.CANCELLED) R.string.access_until else R.string.expected_on, event.toString()))
-        val days = detail.period.remainingDays
-        if (days == 0L) Text(stringResource(R.string.event_today))
-        else if (days != null && days > 0) Text(stringResource(R.string.days_remaining, days))
-    } else if (storedEnd != null) {
-        Text(stringResource(R.string.access_until, storedEnd.toString()))
-    } else if (subscription.state == SubscriptionState.ARCHIVED && subscription.archivedAt != null) {
-        Text(stringResource(R.string.archived_on, subscription.archivedAt.toString()), color = TrackerDesign.colors.textSecondary)
-    } else Text(stringResource(if (subscription.state == SubscriptionState.CANCELLED) R.string.access_unknown else R.string.event_unknown),
-        color = TrackerDesign.colors.textSecondary)
-    TrackerPeriodIndicator(detail.period.remainingFraction, detail.period.remainingDays, subscription.state,
-        stringResource(R.string.progress_status, stringResource(status)),
-        modifier = Modifier.testTag("details_progress_track"),
-        indicatorModifier = Modifier.testTag("details_progress"))
+    val statusText = stringResource(status)
+    DetailsHero(subscription, statusText)
+    if (subscription.state == SubscriptionState.ARCHIVED) {
+        val storedEnd = subscription.cancelledAccessEndExclusive
+        val archivedAt = subscription.archivedAt
+        Text(
+            when {
+                storedEnd != null -> stringResource(R.string.access_until, storedEnd.formatCalendarDate())
+                archivedAt != null -> stringResource(R.string.archived_on, archivedAt.formatCalendarDate())
+                else -> stringResource(R.string.event_unknown)
+            },
+            color = TrackerDesign.colors.textSecondary,
+        )
+    } else {
+        DetailsPaymentBento(detail, statusText)
+    }
+    if (detail.calendarError) Text(
+        stringResource(R.string.projection_calendar_error),
+        modifier = Modifier.testTag("details_calendar_error"),
+        color = TrackerDesign.colors.error,
+    )
     if (busy) CircularProgressIndicator()
     if (showReload && !busy) TrackerSecondaryButton(stringResource(R.string.editor_reload), onRefresh, Modifier.fillMaxWidth())
 }
 
 @Composable
-private fun DetailsIdentity(subscription: com.glebskorobogatov.subscriptiontracker.data.room.SubscriptionEntity) {
-    Row(horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.contentSpacing), verticalAlignment = Alignment.CenterVertically) {
-        DetailsMark(subscription)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(subscription.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.fillMaxWidth().semantics { heading() })
+private fun DetailsHero(subscription: SubscriptionEntity, status: String) {
+    val typography = MaterialTheme.typography
+    val amountStyle = typography.displaySmall.copy(fontFeatureSettings = "tnum")
+    val period = periodText(subscription.intervalUnit.takeIf { subscription.manualPaymentDate == null }, subscription.intervalCount)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val spacing = TrackerDimensions.contentSpacing
+            val measurer = rememberTextMeasurer()
+            val density = LocalDensity.current
+            val amountWidth = with(density) { (maxWidth - TrackerDimensions.detailsLogoSize - spacing).roundToPx() }
+            val amount = formatTrackerRub(subscription.priceMinor)
+            val sideBySide = amountWidth > 0 && measurer.measure(
+                amount, amountStyle, constraints = Constraints(maxWidth = amountWidth),
+            ).lineCount <= 2
+            if (sideBySide) {
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing), verticalAlignment = Alignment.CenterVertically) {
+                    DetailsMark(subscription)
+                    DetailsPrice(subscription, period, Modifier.weight(1f), Alignment.End, TextAlign.End)
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
+                    DetailsMark(subscription)
+                    DetailsPrice(subscription, period, Modifier.fillMaxWidth(), Alignment.Start, TextAlign.Start)
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                subscription.name,
+                Modifier.subscriptionTransitionTarget(subscription.id, SubscriptionTransitionPart.Title).semantics { heading() }
+                    .testTag("details_name"),
+                style = typography.headlineSmall,
+            )
+            Surface(shape = TrackerShapes.capsule, color = TrackerDesign.colors.surfaceSubtle) {
+                TrackerStatusLabel(
+                    status,
+                    Modifier.padding(horizontal = 10.dp, vertical = 3.dp).testTag("details_status_row"),
+                    secondary = subscription.state != SubscriptionState.ACTIVE,
+                    style = typography.labelMedium,
+                )
+            }
             subscription.accountLabel?.takeIf(String::isNotBlank)?.let { Text(it, color = TrackerDesign.colors.textSecondary) }
         }
     }
 }
 
 @Composable
-private fun DetailsMark(subscription: com.glebskorobogatov.subscriptiontracker.data.room.SubscriptionEntity) {
+private fun DetailsPaymentBento(detail: SubscriptionDetails, status: String) {
+    val cancelled = detail.subscription.state == SubscriptionState.CANCELLED
+    val date = detail.period.due ?: detail.subscription.cancelledAccessEndExclusive.takeIf { cancelled }
+    val eventHeading = stringResource(if (cancelled) R.string.editor_end else R.string.details_next_payment_title)
+    val manual = detail.subscription.manualPaymentDate != null
+    val event = date?.formatCalendarDate() ?: stringResource(when {
+        cancelled -> R.string.access_unknown
+        manual -> R.string.manual_payment_update_due
+        else -> R.string.event_unknown
+    })
+    val durationHeading = stringResource(if (cancelled) R.string.details_until_access_ends else R.string.details_until_payment)
+    val days = detail.period.remainingDays.takeIf { detail.period.due != null }
+    val duration = when {
+        days == null && manual -> stringResource(R.string.manual_payment_duration_unknown)
+        days == null -> stringResource(R.string.details_period_unknown)
+        days < 0L -> stringResource(R.string.details_period_ended)
+        else -> stringResource(R.string.details_days_compact, days)
+    }
+    val typography = MaterialTheme.typography
+    val eventStyle = if (date != null) typography.displaySmall else typography.titleLarge
+    val durationStyle = if (days != null && days >= 0L) typography.displaySmall else typography.titleLarge
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    // Unknown dates and headings may wrap. Known dates and durations get measured room first.
+    val eventMin = with(density) {
+        measurer.measure(if (date != null) event else eventHeading, if (date != null) eventStyle else typography.labelLarge,
+            softWrap = false).size.width.toDp()
+    } + TrackerDimensions.contentSpacing * 2
+    val durationMin = with(density) {
+        measurer.measure(if (days != null && days >= 0L) duration else durationHeading,
+            if (days != null && days >= 0L) durationStyle else typography.labelLarge, softWrap = false).size.width.toDp()
+    } + TrackerDimensions.contentSpacing * 2
+    val spokenDuration = days?.takeIf { it >= 0L }?.let { stringResource(R.string.days_remaining, it) }
+    val graphite = TrackerDesign.graphite
+    val progressDescription = stringResource(R.string.progress_status, status)
+    TrackerBentoLayout(
+        primaryMinWidth = eventMin,
+        secondaryMinWidth = durationMin,
+        primary = {
+            Surface(
+                Modifier.fillMaxWidth().testTag("details_next_payment"),
+                shape = TrackerShapes.card, color = graphite.accent, contentColor = graphite.onAccent,
+            ) {
+                Column(Modifier.padding(TrackerDimensions.contentSpacing), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(eventHeading, color = graphite.onAccentSecondary, style = typography.labelLarge)
+                    Text(event, style = eventStyle, modifier = Modifier.testTag("details_event_date"))
+                }
+            }
+        },
+        secondary = {
+            Surface(
+                Modifier.fillMaxWidth().testTag("details_subscription_period"),
+                shape = TrackerShapes.card, color = TrackerDesign.colors.surface,
+                border = BorderStroke(TrackerDimensions.outlineWidth, graphite.outline),
+            ) {
+                Column(Modifier.padding(TrackerDimensions.contentSpacing), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(durationHeading, color = TrackerDesign.colors.textSecondary, style = typography.labelLarge)
+                    Text(duration, style = durationStyle, modifier = if (spokenDuration != null) {
+                        Modifier.clearAndSetSemantics { contentDescription = spokenDuration }
+                    } else Modifier)
+                    if (!manual) TrackerPeriodIndicator(
+                        detail.period.remainingFraction, detail.period.remainingDays, detail.subscription.state, progressDescription,
+                        modifier = Modifier.testTag("details_progress_track"),
+                        indicatorModifier = Modifier.testTag("details_progress"),
+                    )
+                }
+            }
+        }
+    )
+}
+
+@Composable
+private fun DetailsMark(subscription: SubscriptionEntity) {
     Box(Modifier.size(TrackerDimensions.detailsLogoSize).testTag("details_icon"), contentAlignment = Alignment.Center) {
-        SubscriptionImage(subscription.name, subscription.logoAssetId, size = TrackerDimensions.detailsLogoSize, catalogId = subscription.catalogLogoId)
+        SubscriptionImage(subscription.name, subscription.logoAssetId, size = TrackerDimensions.detailsLogoSize,
+            catalogId = subscription.catalogLogoId, modifier = Modifier.subscriptionTransitionTarget(subscription.id, SubscriptionTransitionPart.Logo))
     }
 }
 
 @Composable
-private fun DetailsPrice(subscription: com.glebskorobogatov.subscriptiontracker.data.room.SubscriptionEntity) {
-    Column(Modifier.fillMaxWidth().testTag("details_price"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        TrackerMoney(subscription.priceMinor, Modifier.fillMaxWidth(),
-            style = (if (LocalDensity.current.fontScale >= 1.5f) MaterialTheme.typography.titleLarge else MaterialTheme.typography.displaySmall)
-                .copy(textAlign = TextAlign.Start))
-        Text(periodText(subscription.intervalUnit, subscription.intervalCount), color = TrackerDesign.colors.textSecondary)
+private fun DetailsPrice(subscription: SubscriptionEntity, period: String, modifier: Modifier,
+    alignment: Alignment.Horizontal, textAlign: TextAlign) {
+    Column(modifier.testTag("details_price"), horizontalAlignment = alignment) {
+        TrackerMoney(subscription.priceMinor,
+            Modifier.subscriptionTransitionTarget(subscription.id, SubscriptionTransitionPart.Amount).testTag("details_amount"),
+            MaterialTheme.typography.displaySmall.copy(textAlign = textAlign))
+        Text(period, color = TrackerDesign.colors.textSecondary, textAlign = textAlign)
     }
 }
 
 @Composable
-internal fun periodText(unit: FrequencyUnit, count: Int): String {
+internal fun periodText(unit: FrequencyUnit?, count: Int): String {
+    if (unit == null) return stringResource(R.string.payment_schedule_manual)
     val named = when {
         count == 1 && unit == FrequencyUnit.DAY -> R.string.home_period_day
         count == 1 && unit == FrequencyUnit.WEEK -> R.string.home_period_week
@@ -277,8 +416,7 @@ internal fun DetailsActionDialog(state: DetailsUiState, onChange: (String, Strin
     val action = requireNotNull(state.action)
     val busy = state.phase == DetailsPhase.OperationInProgress
     val title = stringResource(when (action) {
-        DetailsAction.EditEnd -> R.string.details_edit_end
-        DetailsAction.Disable -> R.string.details_mark_cancelled
+        DetailsAction.Disable -> R.string.details_cancellation_title
         DetailsAction.Archive -> R.string.details_archive
         DetailsAction.Reactivate -> if (state.data?.subscription?.state == SubscriptionState.ARCHIVED) R.string.details_primary_restore else R.string.details_primary_resume
         DetailsAction.Delete -> R.string.details_delete
@@ -317,12 +455,13 @@ internal fun DetailsActionDialog(state: DetailsUiState, onChange: (String, Strin
                     Text(stringResource(R.string.details_cancel))
                 } })
         }
-        else -> DetailsForm(state, title, busy, onChange, onSubmit, onDismiss, onRefresh, onFrequency, onFrequencyMode)
+        DetailsAction.Disable -> CancellationScreen(state, { onSubmit() }, onDismiss, onRefresh)
+        DetailsAction.Reactivate -> DetailsForm(state, title, busy, onChange, onSubmit, onDismiss, onRefresh, onFrequency, onFrequencyMode)
     }
 }
 
 @Composable
-private fun DetailsReload(state: DetailsUiState, onRefresh: () -> Unit) {
+internal fun DetailsReload(state: DetailsUiState, onRefresh: () -> Unit) {
     if (state.conflicted || state.frozen) {
         TextButton(onClick = onRefresh, enabled = state.phase != DetailsPhase.OperationInProgress,
             modifier = Modifier.heightIn(min = TrackerDimensions.minimumTouchTarget).testTag("details_reload")) {
@@ -335,18 +474,15 @@ private fun DetailsReload(state: DetailsUiState, onRefresh: () -> Unit) {
 private fun DetailsForm(state: DetailsUiState, title: String, busy: Boolean, onChange: (String, String) -> Unit,
     onSubmit: () -> Unit, onDismiss: () -> Unit, onRefresh: () -> Unit,
     onFrequency: (String, String) -> Unit, onFrequencyMode: (Boolean) -> Unit) {
-    val action = requireNotNull(state.action)
     var picker by rememberSaveable { mutableStateOf<String?>(null) }
+    var dateMoving by remember { mutableStateOf(false) }
     val locked = busy || state.frozen
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(
         dismissOnBackPress = !locked, dismissOnClickOutside = false,
         usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val focus = LocalFocusManager.current
         val scroll = rememberScrollState()
-        val openPicker: (String) -> Unit = { key ->
-            focus.clearFocus()
-            picker = key
-        }
+        val openPicker: (String) -> Unit = { picker = it }
+        val onMotion: (Boolean) -> Unit = { dateMoving = it }
         Box(Modifier.fillMaxSize().testTag("details_dialog").semantics { paneTitle = title }) {
             Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.32f))
                 .clickable(enabled = !locked, interactionSource = remember { MutableInteractionSource() },
@@ -365,33 +501,23 @@ private fun DetailsForm(state: DetailsUiState, title: String, busy: Boolean, onC
                             Column(form.fillMaxWidth().padding(TrackerDimensions.modalPadding).testTag("details_action_form"),
                                 verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
                                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-                                state.error?.takeUnless { it == R.string.details_anchor_invalid }?.let {
+                                state.error?.takeUnless { it == R.string.details_anchor_invalid || it == R.string.billing_date_adjusted }?.let {
                                     Text(stringResource(it), color = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                                 }
                                 if (state.frozen && state.error != R.string.details_retry_same) Text(stringResource(R.string.details_retry_same))
                                 DetailsReload(state, onRefresh)
-                                when (action) {
-                                    DetailsAction.Disable -> {
-                                        Text(stringResource(R.string.details_disable_explanation))
-                                        DateField("end", R.string.editor_end, state, locked, onChange) { openPicker("end") }
-                                    }
-                                    DetailsAction.EditEnd -> DateField("end", R.string.editor_end, state, locked, onChange) { openPicker("end") }
-                                    DetailsAction.Reactivate -> ReactivateFields(state, locked, onChange, onFrequency, onFrequencyMode, openPicker)
-                                    else -> Unit
-                                }
+                                ReactivateFields(state, locked, onChange, onFrequency, onFrequencyMode, openPicker, onMotion)
+                                if (state.error == R.string.billing_date_adjusted) Text(stringResource(R.string.billing_date_adjusted),
+                                    color = TrackerDesign.colors.textSecondary, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                                 if (busy) CircularProgressIndicator()
                             }
                             Column(Modifier.fillMaxWidth().padding(horizontal = TrackerDimensions.modalPadding)
                                 .padding(top = TrackerDimensions.itemSpacing, bottom = TrackerDimensions.modalPadding),
                                 verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
-                                val confirm = when {
-                                    state.frozen -> R.string.details_retry
-                                    action == DetailsAction.Reactivate -> R.string.editor_save
-                                    else -> R.string.details_confirm
-                                }
+                                val confirm = if (state.frozen) R.string.details_retry else R.string.editor_save
                                 TrackerPrimaryButton(stringResource(confirm), onSubmit, Modifier.fillMaxWidth().testTag("details_submit"),
-                                    enabled = !busy && !state.conflicted)
+                                    enabled = !busy && !state.conflicted && !dateMoving && state.reactivationDateRange != null)
                                 TrackerSecondaryButton(stringResource(R.string.details_cancel), onDismiss, Modifier.fillMaxWidth(),
                                     enabled = !locked)
                             }
@@ -401,8 +527,10 @@ private fun DetailsForm(state: DetailsUiState, title: String, busy: Boolean, onC
             }
         }
         picker?.let { key ->
-            EditorDateSheet(initialDateMillis(state.fields[key]), { picker = null }) { millis ->
-                onChange(key, epochDayDate(millis).toString())
+            state.reactivationDateRange?.let { allowed ->
+                TrackerCalendarSheet(readDraftDate(state.fields[key]), state.today, { picker = null }, allowedDates = allowed) { date ->
+                    onChange(key, date.toString())
+                }
             }
         }
     }
@@ -410,43 +538,35 @@ private fun DetailsForm(state: DetailsUiState, title: String, busy: Boolean, onC
 
 @Composable
 private fun DateField(key: String, label: Int, state: DetailsUiState, locked: Boolean,
-    onChange: (String, String) -> Unit, onPick: () -> Unit) {
-    TrackerTextField(state.fields[key].orEmpty(), { onChange(key, it) }, stringResource(label), enabled = !locked,
-        inputModifier = Modifier.testTag("details_field_$key"),
-        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-            keyboardType = androidx.compose.ui.text.input.KeyboardType.Text))
-    val description = stringResource(R.string.editor_pick_date_for, stringResource(label))
-    TrackerSecondaryButton(stringResource(R.string.editor_pick_date), onPick,
-        Modifier.testTag("details_date_picker_$key").semantics { contentDescription = description }, enabled = !locked)
+    onChange: (String, String) -> Unit, onPick: (String) -> Unit, onMotion: (Boolean) -> Unit) {
+    TrackerDateField(
+        readDraftDate(state.fields[key]), state.today, label, "details_field_$key", "details_date_picker_$key",
+        enabled = !locked && state.reactivationDateRange != null,
+        onChange = { onChange(key, requireNotNull(it).toString()) },
+        onOpenCalendar = { onPick(key) },
+        onMotion = onMotion,
+        allowedDates = state.reactivationDateRange,
+        animateCorrection = state.error == R.string.billing_date_adjusted,
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReactivateFields(state: DetailsUiState, locked: Boolean, onChange: (String, String) -> Unit,
-    onFrequency: (String, String) -> Unit, onFrequencyMode: (Boolean) -> Unit, onPick: (String) -> Unit) {
+    onFrequency: (String, String) -> Unit, onFrequencyMode: (Boolean) -> Unit, onPick: (String) -> Unit, onMotion: (Boolean) -> Unit) {
     TrackerTextField(state.fields["amount"].orEmpty(), { onChange("amount", it) }, stringResource(R.string.editor_amount),
         enabled = !locked, inputModifier = Modifier.testTag("details_field_amount"),
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
         suffix = { Text(stringResource(R.string.editor_ruble_suffix)) })
     Text(stringResource(R.string.editor_frequency), style = MaterialTheme.typography.labelLarge)
-    val preset = editorFrequencySelection(state.fields["unit"], state.fields["count"], state.customFrequency)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
-        verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing)) {
-        EditorPeriodPreset.entries.forEach { choice ->
-            TrackerSelectedCapsule(stringResource(choice.label), preset == choice, {
-                if (choice == EditorPeriodPreset.CUSTOM) {
-                    if (preset != EditorPeriodPreset.CUSTOM) {
-                        onFrequencyMode(true)
-                        onFrequency(choice.unit, choice.count)
-                    }
-                } else {
-                    onFrequencyMode(false)
-                    onFrequency(choice.unit, choice.count)
-                }
-            }, Modifier.testTag(choice.tag), enabled = !locked)
-        }
+    val preset = editorFrequencySelection(state.fields["unit"], state.fields["count"], state.customFrequency, state.manualReactivation)
+    EditorFrequencyOptions(preset, !locked) { choice ->
+        onFrequencyMode(false)
+        onFrequency(choice.unit, choice.count)
     }
-    if (preset == EditorPeriodPreset.CUSTOM) {
+    if (preset == null) {
+        Text(stringResource(R.string.editor_saved_interval), style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.testTag("frequency_legacy_interval"))
         TrackerTextField(state.fields["count"].orEmpty(), {
             onFrequencyMode(true)
             onChange("count", it)
@@ -463,8 +583,10 @@ private fun ReactivateFields(state: DetailsUiState, locked: Boolean, onChange: (
             }
         }
     }
-    DateField("date", R.string.details_next_renewal, state, locked, onChange, { onPick("date") })
-    Text(stringResource(R.string.editor_series), color = TrackerDesign.colors.textSecondary)
+    DateField("date", R.string.details_next_renewal, state, locked, onChange, onPick, onMotion)
+    Text(stringResource(if (state.manualReactivation) R.string.billing_manual_explanation else R.string.editor_series),
+        color = TrackerDesign.colors.textSecondary)
+    if (state.manualReactivation) return
     var expanded by rememberSaveable { mutableStateOf(false) }
     val anchorError = state.error == R.string.details_anchor_invalid
     val showAnchor = expanded || anchorError

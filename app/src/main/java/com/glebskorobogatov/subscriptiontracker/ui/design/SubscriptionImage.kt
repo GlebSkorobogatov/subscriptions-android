@@ -25,7 +25,7 @@ val LocalSubscriptionAssets = staticCompositionLocalOf<SubscriptionsViewModel?> 
 
 @Composable
 fun SubscriptionImage(name: String, assetId: UUID?, size: Dp = TrackerDimensions.logoSize,
-    pendingId: UUID? = null, catalogId: String? = null) {
+    pendingId: UUID? = null, catalogId: String? = null, modifier: Modifier = Modifier) {
     val owner = LocalSubscriptionAssets.current
     val generation = owner?.activeDatasetId()
     val bitmap by produceState<android.graphics.Bitmap?>(null, assetId, pendingId, generation, owner) {
@@ -39,7 +39,7 @@ fun SubscriptionImage(name: String, assetId: UUID?, size: Dp = TrackerDimensions
         }
     }
     val iconSize = size
-    Box(Modifier.size(iconSize).clip(TrackerShapes.logo).clearAndSetSemantics { }, Alignment.Center) {
+    Box(modifier.size(iconSize).clip(TrackerShapes.logo).clearAndSetSemantics { }, Alignment.Center) {
         if (bitmap != null) Image(bitmap!!.asImageBitmap(), null, Modifier.size(iconSize), contentScale = ContentScale.Crop)
         else {
             SubscriptionThemeIcon(catalogId, iconSize)

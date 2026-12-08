@@ -8,14 +8,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
 import com.glebskorobogatov.subscriptiontracker.notifications.dismissFirstSaveNotificationExplanationIfPermissionDenied
+import com.glebskorobogatov.subscriptiontracker.ui.finance.revealForecastTouchTarget
 import java.io.File
+import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.roundToInt
 import org.junit.Assert.*
@@ -30,20 +31,20 @@ class UxOverlapF5Test {
     private val device = UiDevice.getInstance(instrumentation)
     private val baseline = arguments.getString("uxOverlapPhase") == "baseline"
     private val feedback = "editor_save_feedback"
-    private val monthPeriod = "finance_ranking_period_MONTH"
-    private val year = "finance_ranking_period_YEAR"
+    private val nextMonth = "finance_chart_next"
+    private val previousMonth = "finance_chart_previous"
     private val island = "bottom_navigation"
 
     @Test fun coordinateTapOnResumeDuringAndAfterSaveFeedback() = audit("resume") {
         val name = "F5 — отмена подписки"
-        createSubscription(name, "175")
+        createSubscription(name, "175", LocalDate.now().plusDays(1))
         compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText(name))
         compose.onNodeWithText(name).performClick()
         compose.openDetailsManagement()
-        compose.onNodeWithText("Отметить отмену").performClick()
-        compose.onNodeWithText("Подтвердить").performClick()
+        compose.onNodeWithText("Отменить подписку").performClick()
+        compose.onNodeWithText("Подтвердить отмену").performScrollToIfScrollable().assertIsDisplayed().performClick()
         compose.waitUntil(5_000) {
-            compose.onNodeWithText("Возобновить").isDisplayed() && !exists("details_dialog")
+            compose.onNodeWithText("Возобновить").isDisplayed() && !exists("cancellation_screen")
         }
         compose.onNodeWithTag(feedback).assert(
             SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
@@ -68,112 +69,56 @@ class UxOverlapF5Test {
         capture("resume-form")
     }
 
-    @Test fun coordinateTapOnYearAndPersistenceAfterActivityRecreation() = audit("year") {
-        val name = "F5 — годовой рейтинг"
-        createSubscription(name, "499")
+    @Test fun coordinateTapOnForecastArrowAndWindowPersistsAfterRecreation() = audit("forecast") {
+        createSubscription("F5 — прогноз продления", "499")
         compose.dismissFirstSaveNotificationExplanationIfPermissionDenied(compose.activity)
         compose.onNodeWithTag("tab_finance").performClick()
         awaitFinance()
-        val month = YearMonth.now().plusMonths(1)
-        reveal("finance_month_$month")
-        compose.onNodeWithTag("finance_month_$month").performClick().assertIsSelected()
-        compose.onNodeWithTag("finance_screen").performScrollToNode(hasText(name))
         compose.waitUntil(5_000) { !exists(feedback) }
-        reveal(year)
-        val viewport = bounds("finance_screen")
-        val x = viewport.left + viewport.width * 0.75f
-        val y = viewport.top + viewport.height * 0.74f
-        if (!baseline) {
-            // Scroll until there is room above the island, then reverse without losing that clearance.
-            assertTrue(device.swipe(x.roundToInt(), y.roundToInt(), x.roundToInt(),
-                (y - viewport.height * 0.22f).roundToInt(), 30))
-            compose.waitUntil(5_000) { bounds(island).isEmpty }
-            note("island hidden after scroll toward the end")
-            val financeList = compose.onNodeWithTag("finance_screen")
-            val scrollBeforeReverse = financeList.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
-            financeList.performTouchInput {
-                val listMargin = width * 0.05f
-                swipe(Offset(listMargin, height * 0.40f), Offset(listMargin, height * 0.475f), durationMillis = 600)
-            }
-            val scrollAfterReverse = financeList.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
-            note("vertical scroll after reverse gesture: $scrollBeforeReverse -> $scrollAfterReverse")
-            compose.waitUntil("YEAR and the navigation island are fully visible without overlap", 5_000) {
-                val yearBounds = fullyVisibleBounds(year)
-                val islandBounds = fullyVisibleBounds(island)
-                !yearBounds.isEmpty && !islandBounds.isEmpty && yearBounds.bottom <= islandBounds.top
-            }
-            note("positioned visible YEAR=${bounds(year)} island=${bounds(island)}")
-            if (!selected(monthPeriod)) {
-                tap("select-month-before-year", monthPeriod, island, requireVisibleIsland = true)
-                compose.waitUntil(5_000) { selected(monthPeriod) }
-            }
-        }
-        compose.onNodeWithTag(monthPeriod).assertIsSelected()
-        compose.onNodeWithTag(year).assertIsNotSelected()
-        ranking("before first YEAR tap")
-        val first = tap("year-at-first-position", year, island, requireVisibleIsland = !baseline)
-        if (baseline) {
-            assertTrue("First position is fully covered", first.cover.intersect(first.target) == first.target)
-            compose.onNodeWithTag(monthPeriod).assertIsSelected()
-            ranking("after covered YEAR tap")
-        } else {
-            assertFalse("The island stays visible at rest", first.cover.isEmpty)
-            assertFalse("YEAR must be fully outside the island at rest", first.cover.overlaps(first.target))
-            awaitYear()
-            ranking("after clear YEAR tap", "YEAR")
-            val monthTarget = tap("reset-month", monthPeriod, island, requireVisibleIsland = true)
-            assertFalse(monthTarget.cover.overlaps(monthTarget.target))
-            compose.waitUntil(5_000) { selected(monthPeriod) }
-            ranking("after reset to MONTH", "MONTH")
-        }
-        val end = y - viewport.height * 0.14f
-        note("UiDevice.swipe x=${x.roundToInt()} y=${y.roundToInt()}->${end.roundToInt()} steps=30")
-        assertTrue(device.swipe(x.roundToInt(), y.roundToInt(), x.roundToInt(), end.roundToInt(), 30))
-        compose.waitUntil(5_000) {
-            compose.onNodeWithTag(year).isDisplayed() && !bounds(year).overlaps(bounds(island))
-        }
-        compose.onNodeWithTag(monthPeriod).assertIsSelected()
-        compose.onNodeWithTag(year).assertIsNotSelected()
-        val safe = tap("year-after-swipe", year, island)
-        assertFalse("All of YEAR must be clear after the finger swipe", safe.cover.overlaps(safe.target))
-        awaitYear()
-        ranking("after coordinate YEAR tap", "YEAR")
-        capture("year-selected")
+
+        val currentMonth = YearMonth.now()
+        val firstMonth = "finance_month_$currentMonth"
+        val secondMonth = "finance_month_${currentMonth.plusMonths(1)}"
+        compose.revealForecastTouchTarget(firstMonth).assertIsSelected()
+        compose.revealForecastTouchTarget(nextMonth)
+        compose.onNodeWithTag(previousMonth).assertIsNotEnabled()
+        val tap = tap("forecast-next", nextMonth, island)
+        assertFalse("The forecast arrow must be clear of the floating island", tap.cover.overlaps(tap.target))
+        compose.onNodeWithTag(previousMonth).assertIsEnabled()
+        compose.onNodeWithTag(firstMonth).assertDoesNotExist()
+        compose.onNodeWithTag(secondMonth).assertIsSelected()
+        capture("forecast-next")
 
         compose.activityRule.scenario.recreate()
         awaitFinance()
-        compose.onNodeWithTag("tab_finance").assertIsSelected()
-        reveal(year)
-        awaitYear()
-        ranking("after Activity recreation", "YEAR")
-        capture("year-restored")
+        compose.onNodeWithTag("root_page_tab_finance").assertIsDisplayed()
+        compose.revealForecastTouchTarget(previousMonth).assertIsEnabled()
+        compose.onNodeWithTag(firstMonth).assertDoesNotExist()
+        val back = tap("forecast-previous", previousMonth, island)
+        assertFalse("The forecast arrow must be clear of the floating island", back.cover.overlaps(back.target))
+        compose.onNodeWithTag(firstMonth).assertIsDisplayed().assertIsNotSelected()
+        compose.onNodeWithTag(secondMonth).assertIsSelected()
+        capture("forecast-restored")
     }
 
     private fun awaitResumeForm() {
-        compose.waitUntil(5_000) { compose.onNodeWithTag("details_field_date").isDisplayed() }
+        compose.waitUntil(5_000) { exists("details_field_date") }
         compose.onNodeWithTag("details_dialog").assertIsDisplayed()
+        compose.onNodeWithTag("details_field_date").performScrollTo().assertIsDisplayed()
     }
 
     private fun awaitFinance() = compose.waitUntil(5_000) {
         exists("finance_screen") && compose.onAllNodesWithText("Загружаем прогноз…").fetchSemanticsNodes().isEmpty()
     }
 
-    private fun awaitYear() = compose.waitUntil(5_000) { selected(year) }
-
-    private fun selected(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().any {
-        it.config.getOrNull(SemanticsProperties.Selected) == true
-    }
-
-    private fun reveal(tag: String) =
-        compose.onNodeWithTag("finance_screen").performScrollToNode(hasTestTag(tag))
-
-    private fun createSubscription(name: String, amount: String) {
+    private fun createSubscription(name: String, amount: String, date: LocalDate? = null) {
         compose.waitUntil(5_000) { compose.onNodeWithContentDescription("Добавить подписку").isDisplayed() }
         compose.onNodeWithContentDescription("Добавить подписку").performClick()
         compose.waitUntil(5_000) { exists("field_name") }
         compose.onNodeWithTag("field_name").performTextInput(name)
         compose.onNodeWithTag("field_amount").performTextInput(amount)
-        compose.onNodeWithTag("editor_save").performClick()
+        if (date != null) compose.selectWheelDate("field_date", date)
+        compose.onNodeWithTag("editor_save").performScrollTo().assertIsDisplayed().performClick()
         compose.waitUntil(8_000) { !exists("subscription_editor") }
     }
 
@@ -208,28 +153,17 @@ class UxOverlapF5Test {
     private data class Geometry(val target: Rect, val cover: Rect)
 
     private inner class Audit(private val directory: File) {
-        private val rankingEvidence = F4Evidence(compose, directory.name, artifactGroup = "i01a-f5")
-
-        fun ranking(stage: String, expected: String? = null) =
-            rankingEvidence.ranking(compose.activity, stage, expected)
-
         fun note(line: String) {
             File(directory, "trace.txt").appendText("$line\n")
         }
 
-        fun tap(stage: String, target: String, overlay: String, requireVisibleIsland: Boolean = false): Geometry {
+        fun tap(stage: String, target: String, overlay: String): Geometry {
             compose.onNodeWithTag(target).assertIsDisplayed().assertIsEnabled().assertHasClickAction()
             val geometry = Geometry(bounds(target), bounds(overlay))
-            val rankingTap = overlay == island && !baseline
-            if (rankingTap) {
+            val tapAboveIsland = overlay == island && !baseline
+            if (tapAboveIsland) {
                 assertFalse("$stage target must have visible bounds", geometry.target.isEmpty)
                 assertEquals("$stage target must be fully visible", geometry.target, fullyVisibleBounds(target))
-            }
-            if (requireVisibleIsland) {
-                compose.onNodeWithTag(island).assertIsDisplayed()
-                assertFalse("$stage island must have visible bounds", geometry.cover.isEmpty)
-                assertEquals("$stage island must be fully visible", geometry.cover, fullyVisibleBounds(island))
-                assertTrue("$stage target must be above the island", geometry.target.bottom <= geometry.cover.top)
             }
             val center = geometry.target.center
             val dispatched = mutableListOf<String>()
@@ -257,7 +191,7 @@ class UxOverlapF5Test {
             val before = instrumentation.uiAutomation.takeScreenshot()
             val inputStarted = SystemClock.uptimeMillis()
             val result = try {
-                if (rankingTap) assertTrue("$stage touch must be within the target", geometry.target.contains(touchInWindow))
+                if (tapAboveIsland) assertTrue("$stage touch must be within the target", geometry.target.contains(touchInWindow))
                 device.click(x, y)
             } finally {
                 compose.runOnUiThread { window.callback = original }
@@ -268,7 +202,7 @@ class UxOverlapF5Test {
                 "windowToScreen=($dx,$dy) screenTap=($x,$y) UiDevice.click=$result " +
                 "elapsedMs=${SystemClock.uptimeMillis() - inputStarted}")
             note("  focusedBefore=$focusBefore activeAfter=${activeWindow()} dispatchTo=${compose.activity.localClassName} $dispatched")
-            if (rankingTap) {
+            if (tapAboveIsland) {
                 val expectedTouch = "(${x.toFloat()},${y.toFloat()}) handled=true"
                 assertTrue("$stage coordinate tap must be injected", result)
                 assertTrue("Activity must handle ACTION_DOWN at the target", "ACTION_DOWN$expectedTouch" in dispatched)

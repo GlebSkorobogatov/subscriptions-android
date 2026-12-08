@@ -3,6 +3,7 @@ package com.glebskorobogatov.subscriptiontracker.ui.details
 import android.content.Context
 import androidx.lifecycle.*
 import androidx.test.core.app.ApplicationProvider
+import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.data.integration.*
 import com.glebskorobogatov.subscriptiontracker.data.room.*
 import com.glebskorobogatov.subscriptiontracker.data.settings.*
@@ -81,6 +82,37 @@ class DetailsOperationsIntegrationTest {
         db.close(); lease.close(); reopen()
         try { use.deleteSubscription(SubscriptionSnapshot.row(saved),true); fail() } catch (_: LifecycleConflict) { }
         assertEquals(edited,details(s.id).subscription)
+    }
+
+    @Test fun tappingThePreviouslyRenderedDateAfterMidnightRequiresAnotherConfirmation() = runBlocking {
+        val s = create()
+        val vm = withContext(Dispatchers.Main) {
+            val owner = SubscriptionsViewModel(object : SubscriptionsSource {
+                override fun activeDatasetId() = dataset
+                override fun today() = use.date.today.value
+                override fun todayChanges() = use.date.today
+                override fun observe(refreshes: Flow<Unit>) = flowOf(SubscriptionsUiState.Empty())
+                override fun details(id: UUID) = use.details(id)
+                override suspend fun <T> perform(block: suspend (SubscriptionUseCases) -> T): T = block(use)
+            })
+            owners += owner.viewModelScope.coroutineContext[Job]!!; store.put("owner",owner)
+            DetailsViewModel(SavedStateHandle(),owner,s.id).also { store.put("details",it) }
+        }
+        withTimeout(5000) { vm.state.first { it.phase == DetailsPhase.Content } }
+        val oldReview = withContext(Dispatchers.Main) {
+            vm.open(DetailsAction.Disable)
+            requireNotNull(vm.state.value.cancellationReview)
+        }
+        assertEquals(day,oldReview.endExclusive)
+        use.refreshToday(day.plusDays(1),now.plusSeconds(12 * 3600))
+        val currentEnd = day.plusMonths(1)
+        withTimeout(5000) { vm.state.first { it.cancellationReview?.endExclusive == currentEnd } }
+        withContext(Dispatchers.Main) { vm.submitCancellation(oldReview) }
+        withTimeout(5000) { vm.state.first { it.error == R.string.cancellation_date_changed } }
+        assertEquals(s,details(s.id).subscription)
+        withContext(Dispatchers.Main) { vm.submitCancellation(requireNotNull(vm.state.value.cancellationReview)) }
+        withTimeout(5000) { vm.state.first { it.action == null && it.data?.subscription?.state == SubscriptionState.CANCELLED } }
+        assertEquals(currentEnd,details(s.id).subscription.cancelledAccessEndExclusive)
     }
     @Test fun lostArchiveResponseRestoresExpectedSnapshotWithoutAutomaticResubmission() = runBlocking {
         val s = create(); var calls = 0; var loseResponse = true

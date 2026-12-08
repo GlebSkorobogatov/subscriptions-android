@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="details_next_payment_title">Следующий платёж</string>
+    <string name="details_until_payment">До платежа</string>
+    <string name="details_until_access_ends">До окончания доступа</string>
+    <string name="details_days_compact">%1$d дн.</string>
+    <string name="details_cancellation_title">Отмена подписки</string>
+    <string name="details_cancellation_message">Отмените подписку у поставщика. Дата доступа рассчитана по вашему расписанию.</string>
+    <string name="details_cancel_subscription">Отменить подписку</string>
+    <string name="cancellation_confirm">Подтвердить отмену</string>
+    <string name="cancellation_days_remaining">Осталось %1$d дн. доступа</string>
+    <string name="cancellation_unknown_end">Нет актуальной даты платежа. Подписку можно будет перенести в архив вручную.</string>
+    <string name="cancellation_date_changed">Расчётная дата изменилась. Проверьте её и подтвердите отмену ещё раз.</string>
+</resources>

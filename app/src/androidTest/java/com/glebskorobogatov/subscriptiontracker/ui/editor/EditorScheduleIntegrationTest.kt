@@ -10,6 +10,8 @@ import com.glebskorobogatov.subscriptiontracker.data.room.*
 import com.glebskorobogatov.subscriptiontracker.data.settings.*
 import com.glebskorobogatov.subscriptiontracker.domain.integration.CurrentDate
 import com.glebskorobogatov.subscriptiontracker.domain.model.*
+import com.glebskorobogatov.subscriptiontracker.domain.reminders.ReminderRules
+import com.glebskorobogatov.subscriptiontracker.domain.reminders.ReminderSubscription
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.*
 import com.glebskorobogatov.subscriptiontracker.fixtures.*
 import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.*
@@ -73,6 +75,7 @@ class EditorScheduleIntegrationTest {
             val owner = SubscriptionsViewModel(object: SubscriptionsSource {
                 override fun activeDatasetId() = generation
                 override fun today() = date.today.value
+                override fun todayChanges() = date.today
                 override fun observe(refreshes: Flow<Unit>) = flowOf(SubscriptionsUiState.Empty())
                 override suspend fun <T> perform(block: suspend (SubscriptionUseCases) -> T): T = block(use)
             })
@@ -159,7 +162,7 @@ class EditorScheduleIntegrationTest {
         change(vm,"unit","DAY"); change(vm,"count","3")
         assertFalse("anchorDay" in vm.state.value.fields)
         val updated = save(vm)
-        assertEquals(Frequency(FrequencyUnit.DAY,3),updated.toDomain().schedule.frequency)
+        assertEquals(Frequency(FrequencyUnit.DAY,3),(updated.toDomain().schedule as RecurringSchedule).frequency)
         assertEquals(8,updated.anchorDay)
         assertEquals(LocalDate.of(2026,11,11),domain.nextDue(updated.toDomain().schedule,LocalDate.of(2026,11,9)))
     }
@@ -198,13 +201,13 @@ class EditorScheduleIntegrationTest {
             assertEquals(567L,updated.priceMinor); unchangedSeries(row,updated)
         }
     }
-    @Test fun restoredDraftUsesOriginalDisplayedDueEvenAfterTodayAdvances() = runBlocking {
+    @Test fun restoredPriceDraftShowsCurrentDueWhileKeepingTheOriginalSeries() = runBlocking {
         val row = fixture(); val handle = SavedStateHandle(); val vm = model(row,handle)
         change(vm,"amount","6,78")
         val snapshot = restored(handle)
         clearModels(); date.update(LocalDate.of(2026,12,3))
         val next = model(row,snapshot)
-        assertEquals("2026-11-08",next.state.value.fields["date"])
+        assertEquals("2026-12-06",next.state.value.fields["date"])
         assertFalse(next.state.value.conflict)
         val updated = save(next)
         assertEquals(678L,updated.priceMinor); unchangedSeries(row,updated)
@@ -212,6 +215,7 @@ class EditorScheduleIntegrationTest {
     @Test fun staleUnchangedDateInOpenDraftDoesNotBlockPriceEdit() = runBlocking {
         val row = fixture(); val vm = model(row)
         date.update(LocalDate.of(2026,12,3))
+        withTimeout(5_000) { vm.state.first { it.fields["date"] == "2026-12-06" } }
         change(vm,"amount","7,89")
         val updated = save(vm)
         assertEquals(789L,updated.priceMinor); unchangedSeries(row,updated)
@@ -233,6 +237,100 @@ class EditorScheduleIntegrationTest {
         withContext(Dispatchers.Main) { vm.save() }
         assertTrue("date" in vm.state.value.errors); assertEquals(row,stored(row.id))
         assertEquals(0,mutations)
+    }
+
+    @Test fun persistedMutationsValidateWithLiveDateBeforeProjectionRefresh() = runBlocking {
+        val projection = date.today.value
+        val live = projection.plusDays(1)
+        val frequency = Frequency(FrequencyUnit.WEEK, 1)
+        val dayPassed = ScheduleEdit(projection, frequency)
+        val liveUse = SubscriptionUseCases(db, lease.repository, date, todayForMutation = { live })
+        val createdId = UUID.randomUUID()
+        val draft = SubscriptionDraft(createdId, "Свежая", null, RubPrice(300), dayPassed)
+        val createError = runCatching { liveUse.createSubscription(draft, Instant.now()) }.exceptionOrNull()
+        assertTrue(createError is IllegalArgumentException)
+        assertNull(withContext(Dispatchers.IO) { db.subscriptions().find(createdId) })
+        val original = fixture()
+        val edit = SubscriptionEdit(original.name, original.accountLabel, RubPrice(200), schedule = dayPassed)
+        val editError = runCatching { liveUse.editSubscription(original, edit, Instant.now()) }.exceptionOrNull()
+        assertTrue(editError is IllegalArgumentException)
+        assertEquals(original, stored(original.id))
+        val upper = live.plusWeeks(1)
+        liveUse.createSubscription(draft.copy(schedule = ScheduleEdit(upper, frequency)), Instant.now())
+        assertEquals(upper, domain.nextDue(stored(createdId).toDomain().schedule, live))
+        assertEquals(projection, date.today.value)
+    }
+
+    @Test fun expiredManualDateDoesNotMoveUntilExplicitSave() = runBlocking {
+        val oldDate = date.today.value.minusDays(1)
+        val id = UUID.randomUUID()
+        val original = domain.create(SubscriptionId(id), "Ручной платёж", RubPrice(100), ScheduleEdit(oldDate, null), oldDate)
+            .toEntity(Instant.EPOCH)
+        withContext(Dispatchers.IO) { db.subscriptions().insert(original) }
+        val vm = model(original)
+        assertEquals(oldDate.toString(), vm.state.value.fields["date"])
+        val next = date.today.value.plusYears(2)
+        change(vm, "date", next.toString())
+        assertEquals(original, stored(id))
+        val updated = save(vm)
+        assertEquals(id, updated.id)
+        assertEquals(next, updated.manualPaymentDate)
+        assertEquals(ManualPaymentSchedule(next), updated.toDomain().schedule)
+        assertEquals(next, domain.period(updated.toDomain(), date.today.value).due)
+        assertNull(domain.period(updated.toDomain(), next.plusDays(1)).due)
+    }
+
+    @Test fun legacyIntervalKeepsScheduleUntilConfirmedManualConversion() = runBlocking {
+        val original = fixture(FrequencyUnit.DAY, count = 45)
+        val baseline = requireNotNull(use.forecasts.first().forecast).charges.map { it.dueDate }
+        assertTrue(baseline.size > 1)
+        assertEquals(baseline.first().plusDays(45), baseline[1])
+        val offsets = setOf(3, 1)
+        val zone = ZoneOffset.UTC
+        val time = LocalTime.of(9, 0)
+        val rules = ReminderRules()
+        fun plan(row: SubscriptionEntity, due: LocalDate) = rules.plan(
+            listOf(ReminderSubscription(row.toDomain(), offsets)), time,
+            due.minusDays(3).atStartOfDay().toInstant(zone), zone,
+        )
+        val oldPlan = plan(original, baseline.first())
+        assertEquals(listOf(baseline.first(), baseline.first()), oldPlan.map { it.targetDate })
+
+        val legacyEditor = model(original)
+        change(legacyEditor, "name", "Обновлённое название")
+        val renamed = save(legacyEditor)
+        unchangedSeries(original, renamed)
+        assertEquals(baseline, requireNotNull(use.forecasts.first().forecast).charges.map { it.dueDate })
+        assertEquals(oldPlan, plan(renamed, baseline.first()))
+
+        val handle = SavedStateHandle()
+        val conversion = model(renamed, handle)
+        change(conversion, "manual", "true")
+        assertEquals(baseline.first().toString(), conversion.state.value.fields["date"])
+        val next = date.today.value.plusMonths(4)
+        change(conversion, "date", next.toString())
+        assertEquals(renamed, stored(original.id))
+        assertEquals(baseline, requireNotNull(use.forecasts.first().forecast).charges.map { it.dueDate })
+        assertEquals(1, reconciliations)
+
+        val snapshot = restored(handle)
+        clearModels()
+        val restored = model(renamed, snapshot)
+        assertTrue(restored.state.value.fields.manualPayment())
+        val manual = save(restored)
+        assertEquals(original.id, manual.id)
+        assertEquals(original.catalogLogoId, manual.catalogLogoId)
+        assertEquals(ManualPaymentSchedule(next), manual.toDomain().schedule)
+        val snapshotAfterSave = use.forecasts.first()
+        val forecast = requireNotNull(snapshotAfterSave.forecast)
+        assertEquals(listOf(next), forecast.charges.map { it.dueDate })
+        assertTrue(forecast.next30Days.charges.isEmpty())
+        assertTrue(requireNotNull(snapshotAfterSave.normalizedCosts).ranked.isEmpty())
+        assertTrue(plan(manual, baseline.first()).isEmpty())
+        assertEquals(listOf(next, next), plan(manual, next).map { it.targetDate })
+        assertEquals(offsets, plan(manual, next).map { it.offsetDays }.toSet())
+        assertTrue(plan(manual, next.plusDays(4)).isEmpty())
+        assertEquals(2, reconciliations)
     }
     @Test fun explicitMonthlyAndAnnualRefinementsRemainAvailable() = runBlocking {
         date.update(LocalDate.of(2027,2,15))
@@ -277,7 +375,7 @@ class EditorScheduleIntegrationTest {
     }
 
     @Test fun revertedDateAndFrequencyPreserveScopedPeriodThroughRecreationAndSave() = runBlocking {
-        date.update(LocalDate.of(2027,2,15))
+        date.update(LocalDate.of(2027,2,22))
         for (field in listOf("date","unit","count")) {
             val base = fixture(FrequencyUnit.MONTH,LocalDate.of(2027,1,31))
             val row = base.copy(currentPeriodStartOverride = LocalDate.of(2027,2,1),currentPeriodEnd = LocalDate.of(2027,2,28))
@@ -310,7 +408,7 @@ class EditorScheduleIntegrationTest {
         withContext(Dispatchers.Main) { vm.selectCatalog("generic-ai") }
         val snapshot = restored(handle); clearModels(); date.update(LocalDate.of(2026,12,3))
         val next = model(row,snapshot)
-        assertEquals("2026-11-08",next.state.value.fields["date"])
+        assertEquals("2026-12-06",next.state.value.fields["date"])
         val updated = save(next)
         assertEquals("generic-ai",updated.catalogLogoId); unchangedSeries(row,updated)
     }

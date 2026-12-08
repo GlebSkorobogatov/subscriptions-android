@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The 108 dp adaptive layer preserves the approved 432 px source's placement.
+         Both splash palettes use exactly the same geometry. -->
+    <string name="launcher_path_progress_remainder" translatable="false">M214,103.6 C272,100.3 319,145 326.7,200</string>
+    <string name="launcher_path_progress_elapsed" translatable="false">M214,103.6 C154.8,106.7 107.5,154.6 107,216 C107,278.1 155.7,328.9 217,328.9 C269,328.9 313.3,292.5 324.6,242.6</string>
+    <string name="launcher_path_bell" translatable="false">M208.8,163 C208.1,156 212.7,150.5 219.6,150.5 C225.8,150.5 230.8,156 230.7,163 C249.5,168.2 261.7,184.4 261.8,204 L263,225 C263.4,232 267.2,236.5 273.1,242 C278.1,247.1 273.8,255 268,255 H171 C164.4,255 160.7,247.7 166.2,242 C171,236.5 175.8,232.3 176.1,224.9 L177,204 C177.6,184.5 189.4,169.2 208.8,163 Z</string>
+    <string name="launcher_path_clapper" translatable="false">M205.5,263.3 H233.3 Q236.6,263.2 236.5,266.4 C235,274.4 227.7,280.8 219.5,280.8 C211.2,280.8 204.4,274.9 202.9,266.5 Q202.1,263.2 205.5,263.3 Z</string>
+</resources>

@@ -12,7 +12,7 @@ class RootNavigationUiTest {
     @Test fun exactlyThreeIconTabsExposeRussianNamesAndNoArchiveTab() {
         ready()
         compose.onNodeWithTag("tab_subscriptions").assertContentDescriptionEquals("Подписки").assertIsSelected()
-        compose.onNodeWithTag("tab_finance").assertContentDescriptionEquals("Статистика")
+        compose.onNodeWithTag("tab_finance").assertContentDescriptionEquals("Финансы")
         compose.onNodeWithTag("tab_settings").assertContentDescriptionEquals("Настройки")
         compose.onNodeWithTag("tab_archive").assertDoesNotExist()
         compose.onNodeWithContentDescription("Открыть настройки").assertDoesNotExist()

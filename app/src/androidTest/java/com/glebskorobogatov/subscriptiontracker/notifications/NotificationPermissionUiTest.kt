@@ -8,7 +8,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -19,11 +19,12 @@ import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
 import com.glebskorobogatov.subscriptiontracker.data.room.DeliveryState
 import com.glebskorobogatov.subscriptiontracker.ui.performScrollToIfScrollable
 import java.io.File
+import com.glebskorobogatov.subscriptiontracker.ui.selectWheelDate
 import java.time.LocalDate
 import org.junit.*
 import org.junit.Assert.*
 
-internal fun ComposeContentTestRule.dismissFirstSaveNotificationExplanationIfPermissionDenied(context: Context) {
+internal fun ComposeTestRule.dismissFirstSaveNotificationExplanationIfPermissionDenied(context: Context) {
     if (Build.VERSION.SDK_INT < 33 ||
         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     ) return
@@ -116,7 +117,7 @@ class NotificationPermissionUiTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("field_name").performTextInput(name)
         compose.onNodeWithTag("field_amount").performTextInput("399")
-        compose.onNodeWithTag("field_date").performScrollTo().performTextReplacement(LocalDate.now().plusDays(3).toString())
+        compose.selectWheelDate("field_date", LocalDate.now().plusDays(3))
         compose.onNodeWithText("Сохранить").performScrollToIfScrollable().performClick()
     }
 
@@ -177,8 +178,19 @@ class NotificationPermissionUiTest {
             compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText(firstName))
             compose.onNodeWithText(firstName).assertIsDisplayed()
             compose.onNodeWithTag("tab_settings").performClick()
-            compose.onNodeWithText("Настройки уведомлений").performScrollTo().assertIsDisplayed()
-            if (Build.VERSION.SDK_INT >= 33) compose.onNodeWithText("Требуется разрешение на уведомления").performScrollTo().assertIsDisplayed()
+            val settingsAction = compose.onNodeWithTag("settings_android_notifications")
+            val enabled = context.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
+            if (Build.VERSION.SDK_INT < 33 && enabled) {
+                settingsAction.performScrollTo().assertIsDisplayed().assertHasClickAction()
+                    .assertTextContains(context.getString(R.string.settings_notifications_allowed))
+                capture(device, "settings-allowed")
+            } else {
+                compose.onNodeWithTag("settings_notification_status").performScrollTo().assertIsDisplayed()
+                    .assertTextContains(context.getString(R.string.settings_notifications_denied))
+                settingsAction.performScrollTo().assertIsDisplayed().assertHasClickAction()
+                    .assertTextContains(context.getString(R.string.settings_notifications_allow))
+                capture(device, "settings-denied")
+            }
             explanation.assertDoesNotExist()
             assertNull(device.findObject(allow))
             assertNull(device.findObject(deny))

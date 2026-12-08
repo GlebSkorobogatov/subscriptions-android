@@ -85,8 +85,9 @@ class ReminderSystemProbeReceiver : BroadcastReceiver() {
             val works = manager.getWorkInfosByTag(WorkManagerReminderScheduler.ROOT).get(10,TimeUnit.SECONDS)
             return JSONObject().put("fixture",fixture).put("pid",android.os.Process.myPid()).put("zone",ZoneId.systemDefault().id)
                 .put("time",settingsLease.repository.settings.first().reminderLocalTime.toString())
-                .put("currentTarget",db.subscriptions().all().singleOrNull()?.let {
-                    SubscriptionDomain().nextDue(it.toDomain().schedule, LocalDate.now()).toString() })
+                .put("currentTarget",db.subscriptions().all().singleOrNull {
+                    it.id.toString() == fixture.optString("subscription")
+                }?.let { SubscriptionDomain().nextDue(it.toDomain().schedule, LocalDate.now())?.toString() })
                 .put("rows",JSONArray(db.deliveries().all().map { JSONObject().put("id",it.id.toString())
                     .put("state",it.state.name).put("type",it.eventType.name).put("target",it.eventDate.toString())
                     .put("offset",it.offsetDays).put("claim",it.claimToken?.toString()) }))

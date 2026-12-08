@@ -69,6 +69,25 @@ class SettingsTest {
         assertEquals(1,SettingsCodec.read(legacy).version)
     }
 
+    @Test fun renewalTimeUsesMinutePrecisionAndNeverReadsRetiredTime() {
+        val current = intPreferencesKey("renewal_time_minutes")
+        val retired = stringPreferencesKey("reminder_time")
+        val prefs = mutablePreferencesOf(retired to "18:45")
+        assertEquals(LocalTime.of(9, 0), SettingsCodec.read(prefs).reminderLocalTime)
+        for (invalid in listOf(-1, 1440)) {
+            prefs[current] = invalid
+            assertEquals(LocalTime.of(9, 0), SettingsCodec.read(prefs).reminderLocalTime)
+        }
+        for (time in listOf(LocalTime.MIDNIGHT, LocalTime.of(23, 59))) {
+            val settings = Settings(renewalOffsets = setOf(7, 0), reminderLocalTime = time)
+            SettingsCodec.write(prefs, settings)
+            assertEquals(settings, SettingsCodec.read(prefs))
+            assertEquals(time.minuteOfDay(), prefs[current])
+            assertEquals("18:45", prefs[retired])
+        }
+        assertThrows(IllegalArgumentException::class.java) { Settings(reminderLocalTime = LocalTime.of(9, 0, 1)) }
+    }
+
 
     @Test fun rankingDefaultsToMonthAndPreservesLegacyKeysAtVersionOne() {
         val ranking = stringPreferencesKey("cost_ranking_period")

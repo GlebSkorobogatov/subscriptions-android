@@ -10,6 +10,7 @@ import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.SubscriptionsUi
 import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.SubscriptionsViewModel
 import com.glebskorobogatov.subscriptiontracker.data.integration.*
 import com.glebskorobogatov.subscriptiontracker.data.mapping.toDomain
+import com.glebskorobogatov.subscriptiontracker.data.mapping.toEntity
 import com.glebskorobogatov.subscriptiontracker.data.room.*
 import com.glebskorobogatov.subscriptiontracker.data.settings.*
 import com.glebskorobogatov.subscriptiontracker.domain.integration.CurrentDate
@@ -50,6 +51,18 @@ class FinanceIntegrationTest {
         File(context.filesDir,"datastore/settings-$dataset.preferences_pb").delete(); Unit
     }
     private suspend fun create(label: String) = use.createSubscription(SubscriptionDraft(UUID.randomUUID(),"Одинаковое имя",label,RubPrice(100),ScheduleEdit(day,Frequency(FrequencyUnit.MONTH,1))),now)
+    private suspend fun seedLegacyMonthly(name: String, label: String?, price: RubPrice, firstDue: LocalDate): SubscriptionEntity {
+        val row = SubscriptionRecord(
+            id = SubscriptionId(UUID.randomUUID()),
+            name = name,
+            price = price,
+            schedule = RecurringSchedule.starting(firstDue, Frequency(FrequencyUnit.MONTH, 1)),
+            accountLabel = label,
+        ).toEntity(now)
+        withContext(Dispatchers.IO) { db.subscriptions().insert(row) }
+        return row
+    }
+
     @Test fun fixedRubTwelveMonthsAndIndependentSubscriptionsSurviveReopen() = runBlocking {
         val a=create("Личный"); val b=create("Семейный")
         val actual=withTimeout(5000) { financeSnapshots(use).first() }
@@ -95,8 +108,10 @@ class FinanceIntegrationTest {
             repeat(8) { index ->
                 current=use.editSubscription(current,SubscriptionEdit(current.name,"Метка $index",RubPrice(101L+index)),now.plusSeconds(index.toLong()+1))
             }
-            use.changeLifecycle(current,LifecycleCommand.Cancel(),now.plusSeconds(20))
-            withTimeout(5000) { while(snapshots.last().rows.single().state!=SubscriptionState.CANCELLED) yield() }
+            val archived = use.changeLifecycle(current,LifecycleCommand.Cancel(),now.plusSeconds(20))
+            assertEquals(SubscriptionState.ARCHIVED, archived.state)
+            assertEquals(day, archived.cancelledAccessEndExclusive)
+            withTimeout(5000) { while(snapshots.last().rows.single() != archived) yield() }
             for (snapshot in snapshots) {
                 val stored=snapshot.rows.single()
                 assertTrue(snapshot.forecast!!.charges.all { it.amountMinor==stored.priceMinor && it.subscriptionId.value==stored.id })
@@ -174,15 +189,42 @@ class FinanceIntegrationTest {
         assertEquals(row,after.rows.single())
         assertEquals(before.normalization, after.normalization)
     }
-    @Test fun emptyAndFutureOnlySnapshotsKeepTwelveZeroBuckets() = runBlocking {
+    @Test fun emptyAndLegacyFutureOnlySnapshotsKeepTwelveZeroBuckets() = runBlocking {
         for (future in listOf(false,true)) {
-            if (future) use.createSubscription(SubscriptionDraft(UUID.randomUUID(),"Будущая серия",null,RubPrice(29950),
-                ScheduleEdit(day.plusYears(2),Frequency(FrequencyUnit.MONTH,1))),now)
+            if (future) seedLegacyMonthly("Будущая серия", null, RubPrice(29950), day.plusYears(2))
             val value = snapshot(); coherent(value)
             assertEquals(0L,value.forecast!!.next30Days.totalMinor); assertEquals(0L,value.forecast!!.totalMinor)
             assertTrue(value.forecast!!.months.values.all { it.totalMinor == 0L && it.charges.isEmpty() })
             assertEquals(if (future) 359400L else 0L, value.normalizedCosts!!.total.annualMinor)
         }
+    }
+
+    @Test fun storedManualDateSurvivesReopenAndOnlyExplicitEditingAddsAnotherExpectedCharge() = runBlocking {
+        val id = UUID.randomUUID()
+        val firstDue = day.plusDays(3)
+        val row = use.createSubscription(
+            SubscriptionDraft(id, "Учебная подписка", "Личный", RubPrice(500), ScheduleEdit(firstDue, null)),
+            now,
+        )
+        val first = snapshot()
+        assertEquals(firstDue, first.forecast!!.charges.single().dueDate)
+        assertEquals(500L, first.forecast!!.next30Days.totalMinor)
+        assertTrue(first.normalizedCosts!!.ranked.isEmpty())
+        db.close(); lease.close(); reopen()
+        assertEquals(first, snapshot())
+        use.refreshToday(firstDue.plusDays(1), now)
+        val elapsed = snapshot()
+        assertEquals(row, elapsed.rows.single())
+        assertTrue(elapsed.forecast!!.charges.isEmpty())
+        val newDue = firstDue.plusMonths(4)
+        val edited = use.editSubscription(
+            row, SubscriptionEdit(row.name, row.accountLabel, RubPrice(500), ScheduleEdit(newDue, null)), now,
+        )
+        val updated = snapshot()
+        assertEquals(id, edited.id)
+        assertEquals("Личный", edited.accountLabel)
+        assertEquals(newDue, updated.forecast!!.charges.single().dueDate)
+        assertTrue(updated.normalizedCosts!!.ranked.isEmpty())
     }
     @Test fun concurrentEditsKeepMetadataBothWindowsAndDetailsInSameSnapshot() = runBlocking {
         val row = create("Метка 100")
@@ -261,8 +303,7 @@ class FinanceIntegrationTest {
     }
 
     @Test fun normalizationOnlyOverflowRecoversAfterPriceEditWithoutRestartingRoomObserver(): Unit = runBlocking {
-        val row = use.createSubscription(SubscriptionDraft(UUID.randomUUID(), "Пограничный тариф", "Первая подпись",
-            RubPrice(Long.MAX_VALUE), ScheduleEdit(day.withMonth(12), Frequency(FrequencyUnit.MONTH, 1))), now)
+        val row = seedLegacyMonthly("Пограничный тариф", "Первая подпись", RubPrice(Long.MAX_VALUE), day.withMonth(12))
         val snapshots = Channel<FinanceSnapshot>(Channel.UNLIMITED)
         val collector = launch { financeSnapshots(use).collect { snapshots.send(it) } }
         try {

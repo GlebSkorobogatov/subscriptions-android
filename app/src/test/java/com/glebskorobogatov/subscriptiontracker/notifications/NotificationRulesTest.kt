@@ -97,6 +97,8 @@ class NotificationRulesTest {
         assertTrue(rendered.body.lines()[1].startsWith("Завтра"))
         assertTrue(rendered.body.lines()[2].startsWith("Через 3 дня"))
         assertTrue(rendered.body.lines()[3].startsWith("Через 7 дней"))
-        assertTrue(rendered.body.contains("04.01.2027")); assertTrue(rendered.body.contains("11.01.2027"))
+        assertTrue(rendered.body.contains("04.01.27"))
+        assertTrue(rendered.body.contains("11.01.27"))
+        assertFalse(rendered.body.contains("04.01.2027"))
     }
 }

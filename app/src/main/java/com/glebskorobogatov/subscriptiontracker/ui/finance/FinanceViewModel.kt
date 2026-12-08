@@ -2,6 +2,7 @@ package com.glebskorobogatov.subscriptiontracker.ui.finance
 
 import androidx.lifecycle.*
 import com.glebskorobogatov.subscriptiontracker.data.integration.SubscriptionUseCases
+import com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionState
 import com.glebskorobogatov.subscriptiontracker.ui.subscriptions.*
 import java.time.YearMonth
 import kotlinx.coroutines.*
@@ -29,8 +30,12 @@ private class SessionFinanceSource(private val owner: SubscriptionsViewModel): F
     override fun retry() { if(owner.state.value is SubscriptionsUiState.Error) owner.retry() }
 }
 enum class FinancePhase { Loading, Empty, Content, Error }
-data class FinanceUiState(val phase: FinancePhase = FinancePhase.Loading, val snapshot: FinanceSnapshot? = null,
-    val month: YearMonth? = null)
+data class FinanceUiState(
+    val phase: FinancePhase = FinancePhase.Loading,
+    val snapshot: FinanceSnapshot? = null,
+    val month: YearMonth? = null,
+    val chartStartMonth: YearMonth? = null,
+)
 
 class FinanceViewModel(private val saved: SavedStateHandle,private val source: FinanceSource): ViewModel() {
     constructor(saved: SavedStateHandle,owner: SubscriptionsViewModel): this(saved,SessionFinanceSource(owner))
@@ -50,16 +55,15 @@ class FinanceViewModel(private val saved: SavedStateHandle,private val source: F
                             return@collect
                         }
                         val first = YearMonth.from(snapshot.today)
-                        val selected = saved.get<String>("month")?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
+                        val selected = savedMonth("month")
                             ?.takeIf { java.time.temporal.ChronoUnit.MONTHS.between(first,it) in 0L..11L } ?: first
                         saved["month"] = selected.toString()
-                        val ranking = snapshot.normalizedCosts?.ranked
                         val phase = when {
-                            snapshot.forecast == null || ranking == null -> FinancePhase.Error
-                            ranking.isEmpty() -> FinancePhase.Empty
+                            snapshot.forecast == null || snapshot.normalizedCosts == null -> FinancePhase.Error
+                            snapshot.rows.none { it.state == SubscriptionState.ACTIVE } -> FinancePhase.Empty
                             else -> FinancePhase.Content
                         }
-                        mutable.value = FinanceUiState(phase, snapshot, selected)
+                        mutable.value = FinanceUiState(phase, snapshot, selected, savedMonth("month_window_start"))
                     }
                 } catch(e: CancellationException) { throw e }
                 catch(_: Exception) { mutable.value = FinanceUiState(phase = FinancePhase.Error) }
@@ -70,6 +74,20 @@ class FinanceViewModel(private val saved: SavedStateHandle,private val source: F
     fun selectMonth(month: YearMonth) {
         val snapshot = state.value.snapshot ?: return
         if (java.time.temporal.ChronoUnit.MONTHS.between(YearMonth.from(snapshot.today),month) !in 0L..11L) return
-        saved["month"] = month.toString(); mutable.value = state.value.copy(month = month)
+        saved["month"] = month.toString()
+        mutable.value = state.value.copy(month = month)
     }
+
+    internal fun moveChartWindow(by: Int, visibleCount: Int) {
+        val current = state.value
+        if (current.phase != FinancePhase.Content && current.phase != FinancePhase.Empty) return
+        val next = current.moveChartWindow(by, visibleCount)
+        if (next == current) return
+        saved["month"] = next.month?.toString()
+        saved["month_window_start"] = next.chartStartMonth?.toString()
+        mutable.value = next
+    }
+
+    private fun savedMonth(key: String) = saved.get<String>(key)
+        ?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
 }

@@ -5,8 +5,8 @@ import com.glebskorobogatov.subscriptiontracker.domain.model.*
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit.DAYS
 
-/** An explicit schedule edit distinguishes user intent from an unchanged displayed clamped date. */
-data class ScheduleEdit(val firstDue: LocalDate, val frequency: Frequency, val anchorDay: Int? = null)
+/** An explicit edit starts a new schedule. A null frequency indicates a single manually chosen date. */
+data class ScheduleEdit(val firstDue: LocalDate, val frequency: Frequency?, val anchorDay: Int? = null)
 data class SubscriptionPeriod(val due: LocalDate?, val remainingDays: Long?, val remainingFraction: Double?)
 
 /** Persistence must execute this request atomically with ledger/work invalidation and safe asset cleanup. */
@@ -38,21 +38,30 @@ class SubscriptionDomain(private val calendar: DefaultRenewalCalendar = DefaultR
         calendar.firstOnOrAfter(schedule, today)
             ?: throw CalendarCalculationException("No representable next renewal date")
 
-    private fun validatedSchedule(edit: ScheduleEdit, today: LocalDate): RecurringSchedule {
-        require(edit.firstDue >= today) { "Next renewal must not precede today" }
-        return RecurringSchedule.starting(edit.firstDue, edit.frequency, edit.anchorDay)
+    fun nextDue(schedule: PaymentSchedule, today: LocalDate): LocalDate? = when (schedule) {
+        is RecurringSchedule -> nextDue(schedule, today)
+        is ManualPaymentSchedule -> schedule.date.takeIf { it >= today }
     }
 
-    private fun validatePeriodStart(schedule: RecurringSchedule, override: PeriodStart?, today: LocalDate) {
+    private fun validatedSchedule(edit: ScheduleEdit, today: LocalDate): PaymentSchedule {
+        require(edit.firstDue in paymentDateRange(today, edit.frequency)) { "Payment date outside the allowed range" }
+        val frequency = edit.frequency
+        if (frequency != null) return RecurringSchedule.starting(edit.firstDue, frequency, edit.anchorDay)
+        require(edit.anchorDay == null) { "A manual payment has no anchor day" }
+        return ManualPaymentSchedule(edit.firstDue)
+    }
+
+    private fun validatePeriodStart(schedule: PaymentSchedule, override: PeriodStart?, today: LocalDate) {
         if (override == null) return
-        require(override.due == nextDue(schedule, today) && override.start < override.due && override.start <= today) {
+        require(schedule is RecurringSchedule && override.due == nextDue(schedule, today) &&
+            override.start < override.due && override.start <= today) {
             "Period start must describe the current period"
         }
     }
 
     private fun start(s: SubscriptionRecord, due: LocalDate): LocalDate? =
         s.periodStart?.takeIf { it.due == due }?.start
-            ?: calendar.previousRegularBoundary(s.schedule, due)
+            ?: (s.schedule as? RecurringSchedule)?.let { calendar.previousRegularBoundary(it, due) }
 
     fun period(s: SubscriptionRecord, today: LocalDate): SubscriptionPeriod {
         if (s.state == SubscriptionState.ARCHIVED) return SubscriptionPeriod(null, null, null)
@@ -66,16 +75,11 @@ class SubscriptionDomain(private val calendar: DefaultRenewalCalendar = DefaultR
         return SubscriptionPeriod(due, due?.let { DAYS.between(today, it) }, fraction)
     }
 
-    fun cancel(s: SubscriptionRecord, today: LocalDate, endExclusive: LocalDate = nextDue(s.schedule, today)): SubscriptionRecord {
+    fun cancel(s: SubscriptionRecord, today: LocalDate): SubscriptionRecord {
         require(s.state == SubscriptionState.ACTIVE)
         val due = nextDue(s.schedule, today)
-        return s.copy(state = SubscriptionState.CANCELLED, cancelledAccessEndExclusive = endExclusive,
-            frozenCancelledPeriodStart = start(s, due), periodStart = null)
-    }
-
-    fun editEnd(s: SubscriptionRecord, endExclusive: LocalDate): SubscriptionRecord {
-        require(s.state == SubscriptionState.CANCELLED)
-        return s.copy(cancelledAccessEndExclusive = endExclusive)
+        return s.copy(state = SubscriptionState.CANCELLED, cancelledAccessEndExclusive = due,
+            frozenCancelledPeriodStart = due?.let { start(s, it) }, periodStart = null)
     }
 
     fun archive(s: SubscriptionRecord, today: LocalDate, confirmed: Boolean): SubscriptionRecord {

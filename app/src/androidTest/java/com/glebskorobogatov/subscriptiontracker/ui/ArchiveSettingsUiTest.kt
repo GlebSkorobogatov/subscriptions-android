@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.glebskorobogatov.subscriptiontracker.app.IsolatedMainActivity
 import java.time.LocalDate
@@ -88,7 +87,7 @@ class ArchiveSettingsUiTest {
         compose.onNodeWithText("Восстановить").performClick()
         compose.onNodeWithText("Отмена").performClick()
         compose.onNodeWithText("Восстановить").performClick()
-        compose.onNodeWithTag("details_field_date").performScrollTo().performTextReplacement(LocalDate.now().plusDays(2).toString())
+        compose.selectWheelDate("details_field_date", LocalDate.now().plusDays(2))
         compose.onNodeWithTag("details_field_amount").performScrollTo().performTextReplacement("599")
         compose.onNodeWithTag("frequency_quarter").performScrollTo().performClick()
         compose.onNodeWithText("Сохранить").performClick()
@@ -126,14 +125,23 @@ class ArchiveSettingsUiTest {
         theme("SYSTEM",systemDark)
         compose.onNodeWithTag("tab_finance").performClick(); compose.onNodeWithTag("tab_finance").assertIsSelected()
     }
-    @Test fun fixedNineSurvivesRecreationWithoutTimeDialog() {
+    @Test fun defaultTimeCanBeChangedAndPersistsAcrossActivityRecreation() {
         settings()
-        compose.onNodeWithTag("settings_time").performScrollTo().assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
-        compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).assertTextEquals("09:00")
+        compose.revealSettingsTouchTarget("settings_time").assertClockTime("09:00")
+            .performTouchInput { click() }
+        compose.performWheelAction("settings_time_hours", "Увеличить")
+        compose.performWheelAction("settings_time_minutes", "Уменьшить")
+        compose.onNodeWithTag("settings_time_draft").assertClockTime("10:59")
+        compose.onNodeWithTag("settings_time_confirm").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("settings_time").fetchSemanticsNodes().any {
+            it.config.getOrElse(SemanticsProperties.StateDescription) { "" } == "Общее время: 10:59"
+        } && compose.onAllNodesWithTag("settings_time_dialog").fetchSemanticsNodes().isEmpty() }
         compose.activityRule.scenario.recreate()
-        compose.onNodeWithTag("settings_time").performScrollTo().assertExists()
-        compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).assertTextEquals("09:00")
+        compose.onNodeWithTag("settings_time").performScrollTo().assertClockTime("10:59")
         compose.onNodeWithTag("settings_time_dialog").assertDoesNotExist()
+        compose.openSettingsOffsets()
+        compose.onNodeWithTag("settings_payment_3").assertIsOn()
+        compose.onNodeWithTag("settings_payment_1").assertIsOn()
     }
 
     @Test fun globalOffsetsSupportMultipleSelectionEmptySetAndRecreation() {

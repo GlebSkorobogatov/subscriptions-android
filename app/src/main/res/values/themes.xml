@@ -2,7 +2,12 @@
 <resources>
     <style name="Theme.SubscriptionTracker" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">@color/tracker_window_background</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSplashScreenBackground">@color/tracker_window_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
     </style>
+    <color name="tracker_window_background">#FFFFFF</color>
+    <item type="drawable" name="ic_splash_logo">@drawable/ic_launcher_foreground</item>
 </resources>

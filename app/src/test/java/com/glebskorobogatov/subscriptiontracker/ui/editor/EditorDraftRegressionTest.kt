@@ -57,8 +57,8 @@ class EditorDraftRegressionTest {
     }
     @Test fun returningFrequencyToLoadedValueRetainsScopedPeriod() = runTest(dispatcher) {
         val (vm,fields) = loaded()
-        vm.change("unit","WEEK"); vm.change("count","2")
-        vm.change("unit","MONTH"); vm.change("count","1")
+        vm.changeFrequency("WEEK","2")
+        vm.changeFrequency("MONTH","1")
         assertEquals(fields["start"],vm.state.value.fields["start"])
         assertEquals(fields["periodDue"],vm.state.value.fields["periodDue"])
         assertTrue(vm.validate(vm.state.value.fields).isEmpty())

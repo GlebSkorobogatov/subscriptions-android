@@ -80,17 +80,13 @@ class WorkManagerReminderScheduler(context: Context,
                     .setInputData(ReminderWorkInput.data(generation, task.subscription, task.fingerprint))
                     .setInitialDelay(delay(task.at), TimeUnit.MILLISECONDS)
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
-                val existing = manager.getWorkInfosForUniqueWork(name).awaitReminder()
-                if (task.at > now() && existing.any { it.state == WorkInfo.State.RUNNING } &&
-                    existing.none { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED })
-                    manager.beginUniqueWork(name, ExistingWorkPolicy.APPEND_OR_REPLACE, request).enqueue().result.awaitReminder()
-                else manager.enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, request).result.awaitReminder()
+                enqueueAt(name, task.at, request)
             }
             val wakeRequest = OneTimeWorkRequestBuilder<ReminderWorker>().addTag(ReminderWorkInput.POLICY_TAG).addTag(ROOT).addTag(WAKE).addTag(wakeName)
                 .setInputData(ReminderWorkInput.data(generation))
                 .setInitialDelay(delay(wake), TimeUnit.MILLISECONDS)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
-            manager.enqueueUniqueWork(wakeName, ExistingWorkPolicy.KEEP, wakeRequest).result.awaitReminder()
+            enqueueAt(wakeName, wake, wakeRequest)
             val current = manager.getWorkInfosByTag(ROOT).awaitReminder()
             current.filter { !it.state.isFinished && RECONCILE !in it.tags }.forEach { info ->
                 val keep = info.tags.any { it in wanted || it == wakeName }
@@ -98,6 +94,17 @@ class WorkManagerReminderScheduler(context: Context,
             }
         }
     }
+
+    private suspend fun enqueueAt(name: String, at: Instant, request: OneTimeWorkRequest) {
+        val existing = manager.getWorkInfosForUniqueWork(name).awaitReminder()
+        if (at > now() && existing.any { it.state == WorkInfo.State.RUNNING } &&
+            existing.none { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.BLOCKED }) {
+            manager.beginUniqueWork(name, ExistingWorkPolicy.APPEND_OR_REPLACE, request).enqueue().result.awaitReminder()
+        } else {
+            manager.enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, request).result.awaitReminder()
+        }
+    }
+
     private fun delay(at: Instant) = Duration.between(now(), at).let { if (it.isNegative || it.isZero) 0 else Math.addExact(it.toMillis(), if (it.nano % 1_000_000 == 0) 0 else 1) }
     companion object {
         const val ROOT = "tracker-reminders-v1"
@@ -159,11 +166,17 @@ class TrackerApplication : Application(), Configuration.Provider {
 
 class ReminderTimeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action !in setOf(Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED)) return
+        if (intent.action !in setOf(Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_BOOT_COMPLETED)) return
         val pending = goAsync()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         scope.launch {
-            try { withTimeout(8_000) { WorkManagerReminderScheduler(context).rescheduleAfterClockChange() } }
+            try {
+                withTimeout(8_000) {
+                    val scheduler = WorkManagerReminderScheduler(context)
+                    if (intent.action == Intent.ACTION_BOOT_COMPLETED) scheduler.requestReconcile()
+                    else scheduler.rescheduleAfterClockChange()
+                }
+            }
             catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { android.util.Log.w("ReminderTimeReceiver", "Reconciliation deferred to next wake/start") }
             finally { pending.finish(); scope.cancel() }

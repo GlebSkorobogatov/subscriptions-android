@@ -1,6 +1,8 @@
 package com.glebskorobogatov.subscriptiontracker.data.room
 
 import androidx.room.*
+import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /** Blocking DAO: invoke off the main thread; inserts and updates abort on conflicts. */
@@ -16,6 +18,12 @@ interface SubscriptionDao {
     @Query("SELECT * FROM subscriptions ORDER BY id") fun all(): List<SubscriptionEntity>
     @Query("SELECT * FROM subscriptions WHERE id = :id") fun find(id: UUID): SubscriptionEntity?
     @Query("DELETE FROM subscriptions WHERE id = :id") fun delete(id: UUID): Int
+
+    @Query("""
+        UPDATE subscriptions SET state = 'ARCHIVED', archivedAt = :today, updatedAt = :changedAt
+        WHERE state = 'CANCELLED' AND cancelledAccessEndExclusive <= :today
+    """)
+    fun archiveExpiredCancellations(today: LocalDate, changedAt: Instant): Int
 }
 
 /** Blocking DAO: invoke off the main thread. */

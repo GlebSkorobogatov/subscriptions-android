@@ -33,7 +33,7 @@ internal enum class ReviewScene {
     Subscriptions, SubscriptionsEmpty, SubscriptionsError, SubscriptionsLong, FinancePlaceholder,
     Details, DetailsCancelled, DetailsLong, EditorCreate, EditorEdit, EditorError,
     Archive, ArchiveEmpty, Settings, DeleteDialog, UnsavedDialog,
-     EditEndDialog, DisableDialog, ReactivateDialog, ArchiveDialog,
+    DisableDialog, ReactivateDialog, ArchiveDialog,
 }
 internal object ReviewData {
     const val longName = "Очень длинное учебное название семейной подписки"
@@ -96,23 +96,20 @@ internal fun ReviewViewport(scene: ReviewScene,theme: Theme = Theme.SYSTEM,fontS
         ReviewScene.ArchiveEmpty -> ArchiveDemo(ArchiveUiState(ArchivePhase.Empty),theme)
         ReviewScene.Settings -> SettingsDemo(theme = theme)
         ReviewScene.DeleteDialog -> LifecycleReviewDialog(DetailsAction.Delete,theme)
-        ReviewScene.EditEndDialog -> LifecycleReviewDialog(DetailsAction.EditEnd,theme)
         ReviewScene.DisableDialog -> LifecycleReviewDialog(DetailsAction.Disable,theme)
         ReviewScene.ReactivateDialog -> LifecycleReviewDialog(DetailsAction.Reactivate,theme)
         ReviewScene.ArchiveDialog -> LifecycleReviewDialog(DetailsAction.Archive,theme)
-        ReviewScene.UnsavedDialog -> TrackerTheme(theme) { TrackerConfirmationDialog(stringResource(R.string.editor_unsaved),stringResource(R.string.editor_unsaved_explanation),
-            stringResource(R.string.editor_discard),stringResource(R.string.editor_continue),{},{}) }
+        ReviewScene.UnsavedDialog -> TrackerTheme(theme) { EditorUnsavedDialog(onDiscard = {}, onContinue = {}) }
     }
 }
 
 @Composable private fun LifecycleReviewDialog(action: DetailsAction,theme: Theme) {
     val original = DetailsEditorPreviewData.details
     val archived = action == DetailsAction.Reactivate
-    val issue = action == DetailsAction.EditEnd
     val state = original.copy(action = action,data = original.data!!.copy(subscription = original.data.subscription.copy(
-        state = if(archived) SubscriptionState.ARCHIVED else if(issue) SubscriptionState.CANCELLED else SubscriptionState.ACTIVE),
+        state = if(archived) SubscriptionState.ARCHIVED else SubscriptionState.ACTIVE),
         period = if(archived) SubscriptionPeriod(null,null,null) else original.data.period),
-        fields = mapOf("date" to "2027-04-16","amount" to "799,00","count" to "1","unit" to "MONTH","end" to "2027-03-31"))
+        fields = mapOf("date" to "2027-04-16","amount" to "799,00","count" to "1","unit" to "MONTH"))
     TrackerTheme(theme) { DetailsActionDialog(state,{_,_ ->},{},{},{}) }
 }
 @Preview(name = "Аудит • настройки 320 ×2",widthDp = 320,heightDp = 720,fontScale = 2f)

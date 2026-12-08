@@ -1,5 +1,6 @@
 package com.glebskorobogatov.subscriptiontracker.ui.archive
 
+import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,6 +30,8 @@ import com.glebskorobogatov.subscriptiontracker.ui.design.*
 import com.glebskorobogatov.subscriptiontracker.ui.details.periodText
 import java.util.UUID
 
+private val ArchiveListMaxWidth = 720.dp
+
 @Composable
 fun ArchiveScreen(vm: ArchiveViewModel, onOpen: (UUID) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -40,7 +43,8 @@ fun ArchiveScreen(vm: ArchiveViewModel, onOpen: (UUID) -> Unit) {
 internal fun ArchivePane(state: ArchiveUiState, onOpen: (UUID) -> Unit, onRetry: () -> Unit) {
     ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(lineHeightStyle =
         LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None))) {
-        LazyColumn(Modifier.fillMaxSize().testTag("archive_screen"),
+        LazyColumn(Modifier.fillMaxSize().wrapContentWidth().widthIn(max = ArchiveListMaxWidth).fillMaxWidth()
+            .testTag("archive_screen"),
             contentPadding = PaddingValues(horizontal = trackerPageHorizontalPadding(), vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (state.phase) {
@@ -74,11 +78,19 @@ internal fun ArchivePane(state: ArchiveUiState, onOpen: (UUID) -> Unit, onRetry:
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val priceWidth = maxWidth * 0.45f
                 val measurer = rememberTextMeasurer()
+                val density = LocalDensity.current
                 val priceStyle = MaterialTheme.typography.titleSmall
+                val periodStyle = MaterialTheme.typography.bodySmall
                 val priceText = formatTrackerRub(row.priceMinor)
-                val pricePx = measurer.measure(priceText, priceStyle, constraints = Constraints(maxWidth = Int.MAX_VALUE)).size.width
-                val sidePx = with(LocalDensity.current) { priceWidth.toPx() }
-                val stacked = maxWidth < 240.dp || LocalDensity.current.fontScale >= 1.5f || pricePx > sidePx
+                val period = periodText(row.intervalUnit.takeIf { row.manualPaymentDate == null }, row.intervalCount)
+                val valuePx = maxOf(
+                    measurer.measure(priceText, priceStyle.copy(fontFeatureSettings = "tnum"), softWrap = false).size.width,
+                    measurer.measure(period, periodStyle, softWrap = false).size.width,
+                )
+                val sidePx = with(density) { priceWidth.roundToPx() }
+                val identityWidth = with(density) { (maxWidth - priceWidth - TrackerDimensions.itemSpacing).roundToPx() }
+                val stacked = valuePx > sidePx || identityWidth <= 0 ||
+                    measurer.measure(row.name, priceStyle, constraints = Constraints(maxWidth = identityWidth)).lineCount > 2
                 @Composable fun identity() {
                     Text(row.name, style = MaterialTheme.typography.titleSmall, color = TrackerDesign.colors.textPrimary)
                     row.accountLabel?.takeIf(String::isNotBlank)?.let {
@@ -87,18 +99,17 @@ internal fun ArchivePane(state: ArchiveUiState, onOpen: (UUID) -> Unit, onRetry:
                 }
                 @Composable fun price() {
                     TrackerMoney(row.priceMinor, Modifier.fillMaxWidth(), priceStyle.copy(textAlign = if (stacked) TextAlign.Start else TextAlign.End))
-                    Text(periodText(row.intervalUnit, row.intervalCount), Modifier.fillMaxWidth(),
-                        color = TrackerDesign.colors.textSecondary, style = MaterialTheme.typography.bodySmall,
+                    Text(period, Modifier.fillMaxWidth(), color = TrackerDesign.colors.textSecondary, style = periodStyle,
                         textAlign = if (stacked) TextAlign.Start else TextAlign.End)
                 }
                 if (stacked) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { identity(); price() }
-                else Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                else Row(horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing), verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f)) { identity() }
                     Column(Modifier.widthIn(max = priceWidth)) { price() }
                 }
             }
-            val dated = row.cancelledAccessEndExclusive?.let { stringResource(R.string.access_until, it.toString()) }
-                ?: row.archivedAt?.let { stringResource(R.string.archived_on, it.toString()) }
+            val dated = row.cancelledAccessEndExclusive?.let { stringResource(R.string.access_until, it.formatCalendarDate()) }
+                ?: row.archivedAt?.let { stringResource(R.string.archived_on, it.formatCalendarDate()) }
             dated?.let { Text(it, color = TrackerDesign.colors.textSecondary, style = MaterialTheme.typography.bodySmall) }
         }
     }

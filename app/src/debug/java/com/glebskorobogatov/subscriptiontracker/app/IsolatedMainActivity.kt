@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 
 /** Instrumentation host only; launcher and release builds always use MainActivity. */
 class IsolatedMainActivity : MainActivity() {
+    override val usesPlatformAppearance = false
     private lateinit var dataset: UUID
     private var pauseNavigationLookup = false
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,6 +55,7 @@ class IsolatedMainActivity : MainActivity() {
             override fun finance() = source.finance()
             override fun archive() = source.archive()
             override fun today() = source.today()
+            override fun todayChanges() = source.todayChanges()
             override fun details(id: UUID) = if (!pauseLookup) source.details(id) else flow {
                 // The UI recheck is the only read held here. ViewModel.open keeps its own lookup.
                 NavigationLookupPause.awaitTurn()

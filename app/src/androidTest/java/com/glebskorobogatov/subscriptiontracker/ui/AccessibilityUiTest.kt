@@ -2,7 +2,9 @@ package com.glebskorobogatov.subscriptiontracker.ui
 
 import android.content.Context
 import android.content.res.Configuration
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -51,6 +53,10 @@ class AccessibilityUiTest {
     private var archiveOverride: Flow<List<SubscriptionEntity>>? = null
     private val settingsReadFails = MutableStateFlow(false)
     @Before fun open() = runBlocking {
+        compose.activityRule.scenario.onActivity { activity ->
+            activity.enableEdgeToEdge()
+            activity.window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         com.glebskorobogatov.subscriptiontracker.fixtures.authorizeFreshFixture(context, dataset); db = TrackerDatabaseFactory.open(context,dataset); lease = DatasetSettingsFactory.acquire(context,dataset)
         use = SubscriptionUseCases(db,lease.repository,CurrentDate(day))
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -155,7 +161,7 @@ class AccessibilityUiTest {
         compose.onNodeWithTag("settings_payment_0").performScrollTo().assertIsDisplayed().assertIsToggleable()
         compose.onNodeWithText("Готово").performClick()
         compose.onNodeWithTag("settings_time").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("settings_time").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+        compose.onNodeWithTag("settings_time").assertHasClickAction()
         val settings = compose.onNodeWithTag("settings_screen")
         val offset = settings.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
         if (offset > 1f) settings.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -offset) }
@@ -176,17 +182,24 @@ class AccessibilityUiTest {
         )
         diagnostics.runWithFailureCapture("save-with-ime") {
             saveAboveIme()
-            listOf("field_label", "field_amount", "field_date").forEach { tag ->
+            listOf("field_label", "field_amount").forEach { tag ->
                 compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertIsEnabled()
                     .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.SetText))
             }
+            compose.onNodeWithTag("field_date").performScrollTo().assertIsDisplayed()
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetText))
+            compose.onNodeWithTag("field_date_day").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.ScrollBy))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "31"))
+            compose.onNodeWithTag("field_date_month").performScrollTo().assertIsDisplayed().assertIsEnabled()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
             editorActions.forEach { tag ->
                 compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertIsEnabled().assertHasClickAction()
             }
         }
         compose.onNodeWithContentDescription("Назад").performClick()
         restoration.emulateSavedInstanceStateRestore()
-        compose.onNodeWithText("Продолжить редактирование").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Продолжить").assertIsDisplayed().performClick()
         awaitStep("editor_restored_fields") { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
         name.assertTextContains(newName)
         diagnostics.runWithFailureCapture("touch-save-with-ime") {

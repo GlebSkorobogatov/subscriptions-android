@@ -59,8 +59,14 @@ class SubscriptionsRedesignUiTest {
         compose.onNodeWithText("Подписок пока нет").assertDoesNotExist()
         compose.onNodeWithText("Повторить загрузку").performClick()
         compose.runOnIdle { assertEquals(1, retries); state.value = SubscriptionsUiState.Empty() }
-        compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText("Добавить подписку"))
-        compose.onNodeWithText("Добавить подписку").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasTestTag("subscriptions_empty_add"))
+        compose.onNodeWithTag("subscriptions_empty_illustration", useUnmergedTree = true)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+            .assertHasNoClickAction()
+        compose.onNodeWithText("Подписок пока нет").assertIsDisplayed()
+        compose.onNodeWithText("Все ваши подписки в одном месте").assertIsDisplayed()
+        compose.onNodeWithTag("subscriptions_empty_add").assertIsDisplayed().assertTextContains("Добавить подписку")
+            .assertHeightIsAtLeast(48.dp).performClick()
         compose.runOnIdle { assertEquals(1, adds) }
     }
 
@@ -95,21 +101,34 @@ class SubscriptionsRedesignUiTest {
         val known = samples.video.copy(status = SubscriptionState.CANCELLED, eventDate = LocalDate.of(2027, 6, 30), remainingDays = 15)
         val unknown = samples.family.copy(status = SubscriptionState.CANCELLED, eventDate = null, remainingDays = null, remainingFraction = null)
         start(samples.content(active = listOf(known, unknown), cancelledRows = emptyList()))
-        show(known.id).assertTextContains("Доступ до 30 июн. (не включая этот день)")
-        compose.onAllNodesWithText("Доступ до 30 июн. (не включая этот день)", useUnmergedTree = true).assertCountEquals(1)
+        show(known.id).assertTextContains("Доступ до 30.06.27 (не включая этот день)")
+        compose.onAllNodesWithText("Доступ до 30.06.27 (не включая этот день)", useUnmergedTree = true).assertCountEquals(1)
         show(unknown.id).assertTextContains("Дата окончания доступа неизвестна")
         progress(unknown.id).assertDoesNotExist()
     }
 
     @Test fun suppliedDomainFractionIsRenderedWithThinProgressAndTextStatus() {
         start(samples.content(active = listOf(samples.video), cancelledRows = emptyList()))
-        val row = show(samples.video.id).assertTextContains("17 июн. · 2 дн.")
+        val row = show(samples.video.id).assertTextContains("17.06.27 · 2 дн.")
         assertNoVisibleActiveBadge(row)
         assertActiveStatusInSemantics(row)
         progress(samples.video.id).assertRangeInfoEquals(ProgressBarRangeInfo(0.75f, 0f..1f))
         val track = compose.onNodeWithTag("subscription_progress_track_${samples.video.id}", useUnmergedTree = true).fetchSemanticsNode()
         assertEquals("Visible track height must be 4dp", 4f * compose.density.density, track.size.height.toFloat(), 1f)
         assertTrue("Accessibility bounds must cover the visible track", progress(samples.video.id).fetchSemanticsNode().size.height >= track.size.height)
+    }
+    @Test fun compactCardPlacesIdentityBetweenLogoAndPriceWithProgressBelow() {
+        val sample = samples.video
+        start(samples.content(active = listOf(sample), cancelledRows = emptyList()))
+        show(sample.id).assertHeightIsAtLeast(48.dp)
+        fun bounds(tag: String) = compose.onNodeWithTag("${tag}_${sample.id}", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val logo = bounds("subscription_icon")
+        val name = bounds("subscription_name")
+        val price = bounds("subscription_price")
+        val track = bounds("subscription_progress_track")
+        assertTrue(logo.right < name.left && name.right <= price.left)
+        assertTrue(track.top >= maxOf(logo.bottom, name.bottom, price.bottom))
+        assertTrue(track.left <= logo.left && track.right >= price.right)
     }
 
     @Test fun activeStatusRemainsInSemanticsWhenTheIndicatorIsHidden() {
@@ -150,6 +169,9 @@ class SubscriptionsRedesignUiTest {
         assertTrue("Scaled amount must expose its layout", layouts.isNotEmpty())
         assertTrue("Scaled amount must not overflow: " + layouts.joinToString { "${it.size}, ${it.multiParagraph.width}x${it.multiParagraph.height}, widthOverflow=${it.didOverflowWidth}, heightOverflow=${it.didOverflowHeight}" },
             layouts.none { it.hasVisualOverflow })
+        val name = compose.onNodeWithTag("subscription_name_${long.id}", useUnmergedTree = true).fetchSemanticsNode()
+        val amount = compose.onNodeWithTag("subscription_price_${long.id}", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue("The large amount belongs in its own row", amount.positionInRoot.y >= name.positionInRoot.y + name.size.height)
         show(samples.family.id).performClick()
         compose.onNodeWithTag("bottom_navigation").assertIsDisplayed()
     }

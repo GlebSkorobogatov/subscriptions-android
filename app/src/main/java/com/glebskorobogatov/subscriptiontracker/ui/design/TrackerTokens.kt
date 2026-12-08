@@ -4,7 +4,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -19,7 +21,7 @@ data class TrackerColors(
     val background: Color, val surface: Color, val surfaceSubtle: Color, val surfaceRaised: Color,
     val textPrimary: Color, val textSecondary: Color, val divider: Color,
     val primaryButtonBg: Color, val primaryButtonText: Color, val selectedTabBg: Color,
-    val statusCalm: Color, val statusSoon: Color, val error: Color,
+    val statusCalm: Color, val statusSoon: Color, val statusRenewalImminent: Color, val error: Color,
     val onError: Color, val errorContainer: Color, val onErrorContainer: Color,
 )
 
@@ -27,17 +29,58 @@ internal val LightTrackerColors = TrackerColors(
     Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0xFFF0F0EE), Color(0xFFFFFFFF),
     Color(0xFF171717), Color(0xFF62656A), Color(0xFFE5E5E2),
     Color(0xFF262626), Color(0xFFFFFFFF), Color(0xFFE9E9E6),
-    Color(0xFF54816B), Color(0xFFA97732), Color(0xFFB42318),
+    Color(0xFF54816B), Color(0xFFA97732), Color(0xFFBA625F), Color(0xFFB42318),
     Color.White, Color(0xFFFFDAD6), Color(0xFF410002),
 )
 internal val DarkTrackerColors = TrackerColors(
-    Color(0xFF212121), Color(0xFF212121), Color(0xFF303030), Color(0xFF303030),
+    Color(0xFF202020), Color(0xFF212121), Color(0xFF303030), Color(0xFF303030),
     Color(0xFFF5F5F5), Color(0xFFBFC2C8), Color(0xFF393B3F),
     Color(0xFFECECEC), Color(0xFF171717), Color(0xFF505050),
-    Color(0xFF86B59A), Color(0xFFD7AD6A), Color(0xFFFFB4AB),
+    Color(0xFF86B59A), Color(0xFFD7AD6A), Color(0xFFD07A77), Color(0xFFFFB4AB),
     Color(0xFF171717), Color(0xFF93000A), Color(0xFFFFDAD6),
 )
 internal val LocalTrackerColors = staticCompositionLocalOf { LightTrackerColors }
+
+@Immutable
+internal data class TrackerGraphiteColors(
+    val background: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val onAccentSecondary: Color,
+    val outline: Color,
+    val inactiveBar: Color,
+    val selectedBar: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+)
+
+private val LightGraphiteColors = TrackerGraphiteColors(
+    background = LightTrackerColors.background,
+    accent = Color(0xFF333333),
+    onAccent = Color(0xFFEEEEEE),
+    onAccentSecondary = Color(0xFFBCBCBC),
+    outline = Color(0xFF737373),
+    inactiveBar = LightTrackerColors.textSecondary,
+    selectedBar = LightTrackerColors.textPrimary,
+    textPrimary = LightTrackerColors.textPrimary,
+    textSecondary = LightTrackerColors.textSecondary,
+)
+
+private val DarkGraphiteColors = TrackerGraphiteColors(
+    background = Color(0xFF202020),
+    accent = Color(0xFF383838),
+    onAccent = Color(0xFFEEEEEE),
+    onAccentSecondary = Color(0xFFBCBCBC),
+    outline = Color(0xFF737373),
+    // #585858 has insufficient contrast for chart marks on #202020.
+    inactiveBar = Color(0xFF6D6D6D),
+    selectedBar = Color(0xFFEEEEEE),
+    textPrimary = Color(0xFFEEEEEE),
+    textSecondary = Color(0xFFBCBCBC),
+)
+
+internal val TrackerDesign.graphite: TrackerGraphiteColors
+    @Composable @ReadOnlyComposable get() = if (colors == DarkTrackerColors) DarkGraphiteColors else LightGraphiteColors
 
 object TrackerDimensions {
     val screenPadding = 20.dp
@@ -47,6 +90,7 @@ object TrackerDimensions {
     val contentSpacing = 16.dp
     val modalPadding = 24.dp
     val minimumTouchTarget = 48.dp
+    val outlineWidth = 1.dp
     val buttonHeight = 52.dp
     val logoSize = 54.dp
     // Details hero only. List rows and the editor keep logoSize at 54 dp.
@@ -58,9 +102,10 @@ object TrackerDimensions {
     // Reference, never a fixed row height. Rows grow with text and accessibility settings.
     val rowStepReference = 98.dp
     fun horizontalPadding(width: androidx.compose.ui.unit.Dp) = if(width < 360.dp) compactScreenPadding else screenPadding
-    val navigationHeight = 60.dp
+    val navigationHeight = 58.dp
+    val navigationIconSize = 28.dp
     val navigationGap = 12.dp
-    val navigationMaxWidth = 204.dp
+    val navigationMaxWidth = 256.dp
     const val navigationAnimationMillis = TrackerMotion.transitionMillis
 }
 
@@ -97,6 +142,9 @@ val TrackerMoneyStyle = TrackerTypography.displaySmall.copy(fontFeatureSettings 
 /** Reusable durations; callers also respect the system MotionDurationScale. No preference storage. */
 object TrackerMotion {
     const val transitionMillis = 220
-    fun durationMillis(animationsEnabled: Boolean, systemScale: Float): Int =
-        if (!animationsEnabled || !systemScale.isFinite() || systemScale <= 0f) 0 else transitionMillis
+    const val chartMillis = 300
+    const val pagerStiffness = 420f
+    fun durationMillis(animationsEnabled: Boolean, systemScale: Float,
+        animatedMillis: Int = transitionMillis): Int =
+        if (!animationsEnabled || !systemScale.isFinite() || systemScale <= 0f) 0 else animatedMillis
 }

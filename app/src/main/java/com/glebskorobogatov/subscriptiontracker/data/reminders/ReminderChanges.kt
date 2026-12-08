@@ -2,6 +2,9 @@ package com.glebskorobogatov.subscriptiontracker.data.reminders
 
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -21,6 +24,14 @@ class ReminderChanges(val gate: Mutex = Mutex(), private val validate: () -> Uni
         private val gates = ConcurrentHashMap<String, Mutex>()
         fun gate(path: String): Mutex = gates.getOrPut(path) { Mutex() }
     }
+}
+
+/** WorkManager and the Activity own separate Room connections in the app process. */
+internal object BackgroundArchiveChanges {
+    private val revisions = ConcurrentHashMap<String, MutableStateFlow<Long>>()
+    private fun revision(path: String) = revisions.computeIfAbsent(path) { MutableStateFlow(0L) }
+    fun observe(path: String) = revision(path).asStateFlow()
+    fun committed(path: String) = revision(path).update { it + 1 }
 }
 
 /** Serialize the entire read/apply cycle across runtime instances. The mutation gate stays short:

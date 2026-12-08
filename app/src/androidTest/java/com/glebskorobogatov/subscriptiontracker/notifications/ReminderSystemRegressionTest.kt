@@ -211,7 +211,8 @@ class ReminderSystemRegressionTest {
             cases.editSubscription(sub,com.glebskorobogatov.subscriptiontracker.data.integration.SubscriptionEdit(name = sub.name, accountLabel = sub.accountLabel, price = RubPrice(sub.priceMinor), schedule = com.glebskorobogatov.subscriptiontracker.domain.subscription.ScheduleEdit(
                     LocalDate.of(2027,2,4),Frequency(FrequencyUnit.MONTH,1))),now)
             resume.complete(Unit); assertNull(withTimeout(10_000) { worker.await() }); assertNull(child())
-            assertEquals(LocalDate.of(2027,2,4),db.subscriptions().find(sub.id)!!.toDomain().schedule.let { com.glebskorobogatov.subscriptiontracker.domain.calendar.DefaultRenewalCalendar().plannedCycleDate(it,0) })
+            val schedule = db.subscriptions().find(sub.id)!!.toDomain().schedule as RecurringSchedule
+            assertEquals(LocalDate.of(2027,2,4),com.glebskorobogatov.subscriptiontracker.domain.calendar.DefaultRenewalCalendar().plannedCycleDate(schedule,0))
             assertTrue(db.deliveries().all().filter { it.eventDate == LocalDate.of(2027,1,5) }.all { it.state == DeliveryState.PENDING })
         } finally { resume.complete(Unit) }
     }

@@ -4,7 +4,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.glebskorobogatov.subscriptiontracker.domain.model.Frequency
+import com.glebskorobogatov.subscriptiontracker.domain.model.FrequencyUnit
+import com.glebskorobogatov.subscriptiontracker.domain.model.SubscriptionId
+import com.glebskorobogatov.subscriptiontracker.domain.subscription.RubPrice
+import com.glebskorobogatov.subscriptiontracker.domain.subscription.ScheduleEdit
+import com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionDomain
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionState
+import java.time.LocalDate
+import java.util.UUID
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -13,7 +21,7 @@ class TrackerFoundationTest {
     @Test fun approvedBackgroundsAreExactAndSurfacesAreNeutral() {
         assertEquals(Color.White,LightTrackerColors.background)
         assertEquals(Color.White,LightTrackerColors.surface)
-        assertEquals(Color(0xFF212121),DarkTrackerColors.background)
+        assertEquals(Color(0xFF202020),DarkTrackerColors.background)
         assertEquals(Color(0xFF212121),DarkTrackerColors.surface)
         assertEquals(Color(0xFFF0F0EE),LightTrackerColors.surfaceSubtle)
         assertEquals(Color(0xFF303030),DarkTrackerColors.surfaceSubtle)
@@ -58,15 +66,19 @@ class TrackerFoundationTest {
         assertEquals(16.dp,TrackerDimensions.horizontalPadding(320.dp))
         assertEquals(20.dp,TrackerDimensions.horizontalPadding(390.dp))
     }
-    @Test fun twentyPercentAndThreeDaysIsAmber() { assertEquals(PeriodTone.SOON,periodTone(0.2,3,active)) }
-    @Test fun moreThanTwentyPercentIsNeutralEvenWithThreeDays() {
-        assertEquals(PeriodTone.NEUTRAL,periodTone(Math.nextUp(0.2),3,active))
-        assertEquals(PeriodTone.NEUTRAL,periodTone(0.2000000001,3,active))
-        // These values collapse to the same Float; the projection must preserve Double.
-        assertEquals(0.2f,0.2000000001.toFloat())
+    @Test fun redRequiresBothBoundsExceptOnTheRenewalDate() {
+        assertEquals(PeriodTone.IMMINENT, periodTone(0.10, 3, active))
+        assertEquals(PeriodTone.SOON, periodTone(Math.nextUp(0.10), 3, active))
+        assertEquals(PeriodTone.SOON, periodTone(0.09, 4, active))
+        assertEquals(PeriodTone.IMMINENT, periodTone(0.0, 0, active))
+        assertEquals(PeriodTone.IMMINENT, periodTone(null, 0, active))
     }
-    @Test fun moreThanThreeDaysIsNeutralEvenAtTwentyPercent() { assertEquals(PeriodTone.NEUTRAL,periodTone(0.2,4,active)) }
-    @Test fun todayIsAmberWhenFractionIsKnown() { assertEquals(PeriodTone.SOON,periodTone(0.0,0,active)) }
+    @Test fun amberRequiresBothBoundsAndRedTakesPriority() {
+        assertEquals(PeriodTone.SOON, periodTone(0.30, 7, active))
+        assertEquals(PeriodTone.CALM, periodTone(Math.nextUp(0.30), 7, active))
+        assertEquals(PeriodTone.CALM, periodTone(0.29, 8, active))
+        assertEquals(PeriodTone.IMMINENT, periodTone(0.05, 2, active))
+    }
     @Test fun unknownOrInvalidPeriodNeverInventsProgress() {
         for(value in listOf(null,Double.NaN,Double.POSITIVE_INFINITY,-0.1,1.1))
             assertEquals(PeriodTone.HIDDEN,periodTone(value,2,active))
@@ -76,14 +88,59 @@ class TrackerFoundationTest {
         assertEquals(PeriodTone.NEUTRAL,periodTone(0.1,-1,active))
     }
     @Test fun cancelledUsesSecondaryAndArchivedHasNoIndicator() {
-        assertEquals(PeriodTone.CANCELLED,periodTone(0.1,1,SubscriptionState.CANCELLED))
-        assertEquals(PeriodTone.HIDDEN,periodTone(0.5,10,SubscriptionState.ARCHIVED))
-        assertEquals(PeriodTone.HIDDEN,periodTone(null,2,SubscriptionState.CANCELLED))
+        assertEquals(PeriodTone.NEUTRAL, periodTone(0.1, 1, SubscriptionState.CANCELLED))
+        assertEquals(PeriodTone.HIDDEN, periodTone(0.0, 0, SubscriptionState.ARCHIVED))
+        assertEquals(PeriodTone.HIDDEN, periodTone(null, 0, SubscriptionState.CANCELLED))
     }
-    @Test fun endpointsAreValidWithoutRedOverdueState() {
-        assertEquals(PeriodTone.NEUTRAL,periodTone(1.0,30,active))
-        assertEquals(PeriodTone.SOON,periodTone(0.0,0,active))
-        assertEquals(listOf(PeriodTone.HIDDEN,PeriodTone.NEUTRAL,PeriodTone.SOON,PeriodTone.CANCELLED),PeriodTone.entries)
+
+    @Test fun weeklyCalendarIsAmberFromTwoDaysAndRedOnlyOnRenewal() {
+        val due = LocalDate.of(2028, 2, 29)
+        assertCalendarTone(due, FrequencyUnit.WEEK, 7, 3, PeriodTone.CALM)
+        assertCalendarTone(due, FrequencyUnit.WEEK, 7, 2, PeriodTone.SOON)
+        assertCalendarTone(due, FrequencyUnit.WEEK, 7, 1, PeriodTone.SOON)
+        assertCalendarTone(due, FrequencyUnit.WEEK, 7, 0, PeriodTone.IMMINENT)
+    }
+
+    @Test fun monthLengthAndLeapDayBothAffectTheThreeDayBoundary() {
+        val months = listOf(
+            LocalDate.of(2027, 2, 28) to 28,
+            LocalDate.of(2028, 2, 29) to 29,
+            LocalDate.of(2028, 4, 30) to 30,
+            LocalDate.of(2028, 3, 31) to 31,
+        )
+        for ((due, length) in months) {
+            assertCalendarTone(due, FrequencyUnit.MONTH, length, 8, PeriodTone.CALM, anchorDay = 31)
+            assertCalendarTone(due, FrequencyUnit.MONTH, length, 7, PeriodTone.SOON, anchorDay = 31)
+            assertCalendarTone(due, FrequencyUnit.MONTH, length, 4, PeriodTone.SOON, anchorDay = 31)
+            val threeDays = if (length >= 30) PeriodTone.IMMINENT else PeriodTone.SOON
+            assertCalendarTone(due, FrequencyUnit.MONTH, length, 3, threeDays, anchorDay = 31)
+            assertCalendarTone(due, FrequencyUnit.MONTH, length, 2, PeriodTone.IMMINENT, anchorDay = 31)
+        }
+    }
+
+    @Test fun calendarYearDayCapsApplyDuringCommonAndLeapYears() {
+        for ((due, length) in listOf(LocalDate.of(2027, 3, 1) to 365, LocalDate.of(2028, 3, 1) to 366)) {
+            assertCalendarTone(due, FrequencyUnit.YEAR, length, 8, PeriodTone.CALM)
+            assertCalendarTone(due, FrequencyUnit.YEAR, length, 7, PeriodTone.SOON)
+            assertCalendarTone(due, FrequencyUnit.YEAR, length, 4, PeriodTone.SOON)
+            assertCalendarTone(due, FrequencyUnit.YEAR, length, 3, PeriodTone.IMMINENT)
+        }
+    }
+
+    private fun assertCalendarTone(
+        due: LocalDate, unit: FrequencyUnit, length: Int, days: Long, expected: PeriodTone, anchorDay: Int? = null,
+    ) {
+        val domain = SubscriptionDomain()
+        val today = due.minusDays(days)
+        val subscription = domain.create(
+            SubscriptionId(UUID(0, 1)), "Тестовая подписка", RubPrice(19_900),
+            ScheduleEdit(due, Frequency(unit, 1), anchorDay), today,
+        )
+        val period = domain.period(subscription, today)
+        assertEquals(days, period.remainingDays)
+        assertEquals(days.toDouble() / length, checkNotNull(period.remainingFraction), 0.0)
+        assertEquals("$unit $due, $days дней до продления", expected,
+            periodTone(period.remainingFraction, period.remainingDays, subscription.state))
     }
     @Test fun moneyUsesExactExistingFormatterAndRussianPresentation() {
         assertEquals("1 990 ₽",formatTrackerRub(199000))

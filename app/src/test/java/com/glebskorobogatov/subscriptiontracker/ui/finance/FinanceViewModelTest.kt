@@ -75,6 +75,31 @@ class FinanceViewModelTest {
     }
 
 
+    @Test fun rapidArrowCommandsRestoreWindowAndSelectedMonthAfterRecreationAndRollover() = runTest(dispatcher) {
+        val source = Source(MutableStateFlow(snapshot()))
+        val saved = SavedStateHandle()
+        val vm = model(source, saved)
+        runCurrent()
+        repeat(4) { vm.moveChartWindow(1, 6) }
+        vm.moveChartWindow(-1, 6)
+        val window = YearMonth.of(2027, 4)
+        val selected = YearMonth.of(2027, 5)
+        assertEquals(window, vm.state.value.chartStartMonth)
+        assertEquals(selected, vm.state.value.month)
+        val restored = model(source, SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
+        runCurrent()
+        assertEquals(window, restored.state.value.chartWindow(6)?.startMonth)
+        assertEquals(selected, restored.state.value.month)
+        source.values.value = forecastSnapshot(listOf(sub(rub).toEntity(Instant.EPOCH)), day.plusMonths(1))
+        runCurrent()
+        val state = restored.state.value
+        assertEquals(window, state.chartWindow(6)?.startMonth)
+        assertEquals(selected, state.month)
+        assertEquals(YearMonth.of(2027, 2), state.snapshot!!.forecast!!.months.keys.first())
+        assertEquals(YearMonth.of(2028, 1), state.snapshot!!.forecast!!.months.keys.last())
+        assertEquals(12, state.snapshot!!.forecast!!.months.size)
+    }
+
     @Test fun overflowIsAnErrorWithNoPartialOrZeroTotal() = runTest(dispatcher) {
         val vm = model(object: FinanceSource {
             override fun observe() = flow<FinanceSnapshot> {
@@ -112,6 +137,20 @@ class FinanceViewModelTest {
         assertEquals(1, vm.state.value.snapshot!!.normalizedCosts!!.ranked.size)
         assertEquals(12,vm.state.value.snapshot!!.forecast!!.months.size)
         assertTrue(vm.state.value.snapshot!!.forecast!!.months.values.all { it.totalMinor == 0L && it.charges.isEmpty() })
+    }
+    @Test fun manualOnlyAccountKeepsFinanceContentWhenItsPaymentDatePasses() = runTest(dispatcher) {
+        val manual = sub(rub).copy(schedule = ManualPaymentSchedule(day))
+        val row = manual.toEntity(Instant.EPOCH)
+        val source = Source(MutableStateFlow(forecastSnapshot(listOf(row), day)))
+        val vm = model(source)
+        runCurrent()
+        assertEquals(FinancePhase.Content, vm.state.value.phase)
+        assertEquals(12_345L, vm.state.value.snapshot!!.forecast!!.next30Days.totalMinor)
+        assertTrue(vm.state.value.snapshot!!.normalizedCosts!!.ranked.isEmpty())
+        source.values.value = forecastSnapshot(listOf(row), day.plusDays(1))
+        runCurrent()
+        assertEquals(FinancePhase.Content, vm.state.value.phase)
+        assertTrue(vm.state.value.snapshot!!.forecast!!.charges.isEmpty())
     }
     @Test fun retryRecalculatesAfterOverflowCauseIsCorrected() = runTest(dispatcher) {
         var row = sub(rub).copy(price = RubPrice(Long.MAX_VALUE))

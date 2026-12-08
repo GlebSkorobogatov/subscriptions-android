@@ -61,14 +61,43 @@ class EditorUiTest {
     @Test fun emptyNameAndMoneyKeepEditorOpen() {
         open(); save()
         compose.onNodeWithTag("subscription_editor").assertExists()
-        compose.onNodeWithTag("field_name").performScrollToIfScrollable().assertExists()
+        compose.onNodeWithTag("field_name").assertIsDisplayed()
     }
     @Test fun dirtyFormWarnsOnBackAndCanContinue() {
         open(); compose.onNodeWithTag("field_name").performTextInput("Черновик")
-        compose.onNodeWithContentDescription("Назад").performClick()
-        compose.onNodeWithText("Есть несохранённые изменения").assertIsDisplayed()
-        compose.onNodeWithText("Продолжить редактирование").performClick()
+        compose.onNodeWithTag("editor_back").assertIsDisplayed().performTouchInput { click() }
+        val title = compose.onNodeWithText("Выйти без сохранения?")
+        compose.waitUntil(5_000) { title.isDisplayed() }
+        compose.onNodeWithText("Внесённые изменения будут потеряны.").assertIsDisplayed()
+        compose.onNodeWithText("Продолжить").assertIsDisplayed().performTouchInput { click() }
         compose.onNodeWithTag("field_name").assertTextContains("Черновик")
+    }
+
+    @Test fun discardingEditPreservesSavedNameAndAccountLabel() = compose.editNavigationDiagnostics(
+        "EditorUiTest.discardingEditPreservesSavedNameAndAccountLabel",
+    ).runWithFailureCapture("discard-edit") {
+        open()
+        compose.onNodeWithTag("field_name").performTextInput("Сохранённая подписка")
+        compose.onNodeWithTag("field_label").performTextInput("Семейный аккаунт")
+        compose.onNodeWithTag("field_amount").performTextInput("120")
+        save()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText("Сохранённая подписка"))
+        compose.onNodeWithText("Сохранённая подписка").performClick()
+        awaitDetailsPrimaryReady()
+        compose.onNodeWithText("Редактировать").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("field_name").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("field_name").performTextReplacement("Несохранённое название")
+        compose.onNodeWithTag("field_label").performTextReplacement("Несохранённая подпись")
+        compose.onNodeWithTag("editor_back").assertIsDisplayed().performTouchInput { click() }
+        val discard = compose.onNodeWithText("Выйти")
+        compose.waitUntil(5_000) { discard.isDisplayed() }
+        discard.performTouchInput { click() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("subscription_editor").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Сохранённая подписка").assertIsDisplayed()
+        compose.onNodeWithText("Семейный аккаунт").assertIsDisplayed()
+        compose.onNodeWithText("Несохранённое название").assertDoesNotExist()
+        compose.onNodeWithText("Несохранённая подпись").assertDoesNotExist()
     }
     @Test fun rotationPreservesDraft() {
         open(); compose.onNodeWithTag("field_name").performTextInput("Черновик")

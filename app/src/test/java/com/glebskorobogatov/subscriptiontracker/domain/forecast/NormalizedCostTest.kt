@@ -4,6 +4,7 @@ import com.glebskorobogatov.subscriptiontracker.domain.model.Frequency
 import com.glebskorobogatov.subscriptiontracker.domain.model.FrequencyUnit.*
 import com.glebskorobogatov.subscriptiontracker.domain.model.FrequencyUnit
 import com.glebskorobogatov.subscriptiontracker.domain.model.SubscriptionId
+import com.glebskorobogatov.subscriptiontracker.domain.subscription.ManualPaymentSchedule
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.RecurringSchedule
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.RubPrice
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionRecord
@@ -125,8 +126,17 @@ class NormalizedCostTest {
 
     @Test fun renewalAnchorAndLeapYearDoNotChangeEstimates() {
         val leap = sub(1, 120_000, YEAR, due = LocalDate.of(2024, 2, 29))
-        val ordinary = leap.copy(schedule = RecurringSchedule.starting(LocalDate.of(2027, 3, 15), leap.schedule.frequency))
+        val frequency = (leap.schedule as RecurringSchedule).frequency
+        val ordinary = leap.copy(schedule = RecurringSchedule.starting(LocalDate.of(2027, 3, 15), frequency))
         assertEquals(NormalizedCostEngine.calculate(listOf(leap)), NormalizedCostEngine.calculate(listOf(ordinary)))
+    }
+
+    @Test fun manualAmountIsNeverNormalizedEvenAlongsideRecurringTariffs() {
+        val recurring = sub(1, 12_345, WEEK)
+        val manual = sub(2, Long.MAX_VALUE, MONTH).copy(schedule = ManualPaymentSchedule(january))
+        val expected = NormalizedCostEngine.calculate(listOf(recurring))
+        assertEquals(expected, NormalizedCostEngine.calculate(listOf(recurring, manual)))
+        assertEquals(NormalizedCostEngine.calculate(emptyList()), NormalizedCostEngine.calculate(listOf(manual)))
     }
 
     @Test fun stressOneHundredActiveSubscriptionsWithMixedPeriods() {

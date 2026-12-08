@@ -62,14 +62,46 @@ class ForecastEngineTest {
     }
     @Test fun fcT10RecalculatesPriceScheduleDateStateAndMode() {
         val s = sub()
+        val schedule = s.schedule as RecurringSchedule
         fun forecast(value: SubscriptionRecord) = engine.calculate(listOf(value),d("2027-01-01"))
         assertEquals(2400L,forecast(s.copy(price = RubPrice(200))).totalMinor)
-        assertEquals(d("2027-01-05"),forecast(s.copy(schedule = RecurringSchedule.starting(d("2027-01-05"),s.schedule.frequency))).charges.first().dueDate)
-        val shifted = forecast(s.copy(schedule = RecurringSchedule.starting(d("2027-01-10"),s.schedule.frequency)))
+        assertEquals(d("2027-01-05"),forecast(s.copy(schedule = RecurringSchedule.starting(d("2027-01-05"),schedule.frequency))).charges.first().dueDate)
+        val shifted = forecast(s.copy(schedule = RecurringSchedule.starting(d("2027-01-10"),schedule.frequency)))
         assertEquals(List(12) { 10 },shifted.charges.map { it.dueDate.dayOfMonth })
-        assertEquals(27,forecast(s.copy(schedule = s.schedule.copy(frequency = Frequency(FrequencyUnit.WEEK,2)))).charges.size)
+        assertEquals(27,forecast(s.copy(schedule = schedule.copy(frequency = Frequency(FrequencyUnit.WEEK,2)))).charges.size)
         assertTrue(forecast(s.copy(state = SubscriptionState.ARCHIVED)).charges.isEmpty())
         assertEquals(12,forecast(s).charges.size)
+    }
+    @Test fun manualDatesAppearOnceAtTheForecastBoundariesUntilTheyPass() {
+        val today = d("2027-01-01")
+        val dates = listOf("2026-12-31", "2027-01-01", "2027-01-31", "2027-02-01", "2027-12-31", "2028-01-01")
+        val rows = dates.mapIndexed { index, date ->
+            sub(id = index + 1L).copy(schedule = ManualPaymentSchedule(d(date)))
+        }
+        val forecast = engine.calculate(rows, today)
+        assertEquals(dates.subList(1, 5).map(::d), forecast.charges.map { it.dueDate })
+        assertEquals(rows.subList(1, 5).map { it.id }, forecast.charges.map { it.subscriptionId })
+        assertEquals(dates.subList(1, 3).map(::d), forecast.next30Days.charges.map { it.dueDate })
+        assertEquals(400L, forecast.totalMinor)
+        assertEquals(200L, forecast.next30Days.totalMinor)
+        assertTrue(engine.calculate(listOf(rows[1]), today.plusDays(1)).charges.isEmpty())
+    }
+
+    @Test fun inactiveManualSchedulesDoNotForecastAndActiveManualSchedulesRespectTheEventBudget() {
+        val today = d("2027-01-01")
+        val active = sub().copy(schedule = ManualPaymentSchedule(today))
+        val cancelled = active.copy(
+            id = SubscriptionId(UUID(0, 2)),
+            state = SubscriptionState.CANCELLED,
+            cancelledAccessEndExclusive = today,
+        )
+        val archived = cancelled.copy(id = SubscriptionId(UUID(0, 3)), state = SubscriptionState.ARCHIVED)
+        val limited = ForecastEngine(maxEventsPerSnapshot = 1)
+        val result = limited.calculate(listOf(active, cancelled, archived), today)
+        assertEquals(listOf(ExpectedCharge(active.id, today, active.price.amountMinor)), result.charges)
+        assertThrows(CalendarCalculationException::class.java) {
+            limited.calculate(listOf(active, sub(id = 4)), today)
+        }
     }
     @Test fun fcT11MonthlyDetailMatchesTotalsIncludingEmptyMonths() {
         val result = engine.calculate(listOf(sub("2027-01-31"),sub("2027-02-05",id = 2)),d("2027-01-15"))

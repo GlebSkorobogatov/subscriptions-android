@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.*
 import org.junit.*
 import org.junit.Assert.*
 
-/** Actual library/Finance/Details/Editor ViewModels → guarded UseCases → isolated Room v5.
+/** Actual library/Finance/Details/Editor ViewModels → guarded UseCases → isolated Room.
  * Correction after the error goes through ViewModels, never a direct repository price repair. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class ForecastRecoveryIntegrationTest {
@@ -58,10 +58,10 @@ class ForecastRecoveryIntegrationTest {
         Unit
     }
     private suspend fun fixture(price: Long = 100, unit: FrequencyUnit = FrequencyUnit.MONTH, count: Int = 1,
-        amount: Int = 1): List<SubscriptionEntity> = withContext(Dispatchers.IO) {
+        amount: Int = 1, due: LocalDate = date.today.value): List<SubscriptionEntity> = withContext(Dispatchers.IO) {
         val rows = (1..amount).map {
             SubscriptionDomain().create(SubscriptionId.random(),"Синтетический сервис $it",RubPrice(price),
-                ScheduleEdit(date.today.value,Frequency(unit,count)),date.today.value,
+                ScheduleEdit(due,Frequency(unit,count)),date.today.value,
                 appearance = SubscriptionAppearance(catalogLogoId = "generic-other")).toEntity(Instant.EPOCH)
         }
         db.runInTransaction { rows.forEach { db.subscriptions().insert(it) } }; rows
@@ -96,7 +96,11 @@ class ForecastRecoveryIntegrationTest {
         assertTrue("Editor save must commit",state.done); assertNull(state.error)
     }
     private suspend fun command(vm: DetailsViewModel,action: DetailsAction) {
-        withContext(Dispatchers.Main) { vm.open(action); vm.submit() }
+        withContext(Dispatchers.Main) {
+            vm.open(action)
+            if (action == DetailsAction.Disable) vm.submitCancellation(requireNotNull(vm.state.value.cancellationReview))
+            else vm.submit()
+        }
         val state = withTimeout(30000) { vm.state.first { it.phase != DetailsPhase.OperationInProgress } }
         assertNull(state.action); assertNull(state.error)
     }
@@ -124,7 +128,7 @@ class ForecastRecoveryIntegrationTest {
         val good = fixture().single(); val owner = owner()
         val finance = tracked { FinanceViewModel(SavedStateHandle(),owner) }
         for (action in listOf(DetailsAction.Disable,DetailsAction.Delete)) {
-            val bad = fixture(Long.MAX_VALUE).single()
+            val bad = fixture(Long.MAX_VALUE, due = date.today.value.plusDays(1)).single()
             content(owner) { it.active.any { item -> item.id == bad.id } }
             withTimeout(30000) { finance.state.first { it.phase == FinancePhase.Error && it.snapshot?.rows?.any { item -> item.id == bad.id } == true } }
             val vm = detail(owner,bad)
@@ -178,7 +182,8 @@ class ForecastRecoveryIntegrationTest {
         assertEquals(200L,projected.snapshot!!.forecast!!.next30Days.totalMinor)
         assertFalse(recovered.active.single().calendarError)
         assertEquals(row.id,recovered.active.single().id)
-        assertEquals(Frequency(FrequencyUnit.MONTH,1),stored(row.id)!!.toDomain().schedule.frequency)
+        val repaired = stored(row.id)!!.toDomain().schedule as RecurringSchedule
+        assertEquals(Frequency(FrequencyUnit.MONTH, 1), repaired.frequency)
     }
     @Test fun todayChangeRecoversBudgetErrorWithoutRecreatingTheLibraryObserver() = runBlocking {
         use.refreshToday(LocalDate.of(2027,1,1),Instant.EPOCH)

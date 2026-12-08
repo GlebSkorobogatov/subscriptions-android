@@ -31,22 +31,25 @@ class LifecycleRepositoryTest {
     @Test fun concurrentCommandsCommitOneExpectedSnapshot() = runBlocking {
         val row=row(); insert(row)
         val results=coroutineScope { List(4) { async { try { repo.execute(row,LifecycleCommand.Cancel(),now,day); true } catch (_: LifecycleConflict) { false } } }.awaitAll() }
-        assertEquals(1,results.count { it }); assertEquals(SubscriptionState.CANCELLED,read(row).state)
+        assertEquals(1,results.count { it }); assertEquals(SubscriptionState.ARCHIVED,read(row).state)
         assertEquals(day,read(row).cancelledAccessEndExclusive)
     }
-    @Test fun cancellationFreezesStartAndEditingEndNeverMovesIt() = runBlocking {
-        val s=row(); insert(s)
+    @Test fun cancellationFreezesStartAndDateAndArchivesExactlyOnce() = runBlocking {
+        val s=row().copy(anchorDay = day.dayOfMonth + 4); insert(s)
         val cancelled=repo.execute(s,LifecycleCommand.Cancel(),now,day)
-        val start=cancelled.frozenCancelledPeriodStart
-        assertEquals(day.minusMonths(1),start)
-        val edited=repo.execute(cancelled,LifecycleCommand.EditEnd(day.plusDays(4)),now.plusSeconds(1),day)
-        assertEquals(start,edited.frozenCancelledPeriodStart)
-        assertEquals(s.anchorDay,edited.anchorDay)
-        assertEquals(SubscriptionState.CANCELLED,read(edited).state)
+        val end = day.plusDays(4)
+        assertEquals(end.minusMonths(1),cancelled.frozenCancelledPeriodStart)
+        assertEquals(end,cancelled.cancelledAccessEndExclusive)
+        withContext(Dispatchers.IO) {
+            assertEquals(0,db.subscriptions().archiveExpiredCancellations(end.minusDays(1),now.plusSeconds(1)))
+            assertEquals(1,db.subscriptions().archiveExpiredCancellations(end,now.plusSeconds(2)))
+            assertEquals(0,db.subscriptions().archiveExpiredCancellations(end.plusYears(3),now.plusSeconds(3)))
+        }
+        assertEquals(cancelled.copy(state = SubscriptionState.ARCHIVED, archivedAt = end, updatedAt = now.plusSeconds(2)), read(s))
     }
     @Test fun archiveRestorePreservesIdAppearanceAndValidatesNewContract() = runBlocking {
-        val a=row(); val b=row(); insert(a); insert(b)
-        val cancelled=repo.execute(a,LifecycleCommand.Cancel(day.plusDays(5)),now,day)
+        val a=row().copy(anchorDay = day.dayOfMonth + 5); val b=row(); insert(a); insert(b)
+        val cancelled=repo.execute(a,LifecycleCommand.Cancel(CancellationReview(day.plusDays(5))),now,day)
         val archived=repo.execute(cancelled,LifecycleCommand.Archive,now,day)
         assertEquals(day,archived.archivedAt)
         val active=repo.execute(archived,LifecycleCommand.Reactivate(RubPrice(900),ScheduleEdit(day.plusDays(3),Frequency(FrequencyUnit.YEAR,1))),now.plusSeconds(1),day)
@@ -64,10 +67,20 @@ class LifecycleRepositoryTest {
     }
     @Test fun lifeT17ConcurrentCommandsAndStaleDeletionCannotOverwrite() = runBlocking {
         val s=row(); insert(s)
-        val outcomes=coroutineScope { listOf(LifecycleCommand.Cancel(day),LifecycleCommand.Archive).map { command ->
+        val outcomes=coroutineScope { listOf(LifecycleCommand.Cancel(CancellationReview(day)),LifecycleCommand.Archive).map { command ->
             async { try { repo.execute(s,command,now,day); true } catch (_: LifecycleConflict) { false } }
         }.awaitAll() }
         assertEquals(1,outcomes.count { it }); try { repo.delete(s,true); fail() } catch (_: LifecycleConflict) { }
+    }
+    @Test fun crossingMidnightRejectsTheReviewedDateWithoutWriting() = runBlocking {
+        val s = row(); insert(s)
+        try {
+            repo.execute(s,LifecycleCommand.Cancel(CancellationReview(day)),now.plusSeconds(12 * 3600),day.plusDays(1))
+            fail("Date changed during confirmation")
+        } catch (_: CancellationDateChanged) { }
+        assertEquals(s,read(s))
+        val confirmed = repo.execute(s,LifecycleCommand.Cancel(CancellationReview(day.plusMonths(1))),now.plusSeconds(12 * 3600),day.plusDays(1))
+        assertEquals(day.plusMonths(1),confirmed.cancelledAccessEndExclusive)
     }
     @Test fun injectedUpdateFailureRollsBackFullSnapshot() = runBlocking {
         val s=row(); insert(s)

@@ -14,6 +14,8 @@ import com.glebskorobogatov.subscriptiontracker.data.room.*
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
 import com.glebskorobogatov.subscriptiontracker.domain.subscription.*
 import com.glebskorobogatov.subscriptiontracker.domain.model.*
+import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerCalendarSheet
+import com.glebskorobogatov.subscriptiontracker.ui.design.readDraftDate
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme
 import com.glebskorobogatov.subscriptiontracker.ui.details.*
 import com.glebskorobogatov.subscriptiontracker.ui.editor.*
@@ -30,7 +32,7 @@ internal object DetailsEditorPreviewData {
         Instant.parse("2027-01-31T12:00:00Z"),Instant.parse("2027-03-01T12:00:00Z"),null)
     val details = DetailsUiState(day,DetailsPhase.Content,SubscriptionDetails(row,
         SubscriptionPeriod(LocalDate.of(2027,3,31),15,0.5)))
-    val editor = EditorState(loading = false,fields = mapOf("name" to row.name,"label" to "Семейный","amount" to "799,00",
+    val editor = EditorState(loading = false,today = day,fields = mapOf("name" to row.name,"label" to "Семейный","amount" to "799,00",
         "unit" to "MONTH","count" to "1","date" to "2027-03-31",
         "anchorDay" to "31","start" to "2027-03-01"))
 }
@@ -67,8 +69,10 @@ internal object DetailsEditorPreviewData {
         if (catalogOpen) CatalogPickerDialog(state.catalogLogoId, { catalogOpen = false }, { id -> onCatalog(id); catalogOpen = false },
             onPickImage = { catalogOpen = false; onPickImage() })
         dateKey?.let { key ->
-            EditorDateSheet(initialDateMillis(state.fields[key]), { dateKey = null }) { millis ->
-                onChange(key, epochDayDate(millis).toString())
+            val allowed = if (key == "date") editorPaymentDateRange(state.fields, state.today) else null
+            TrackerCalendarSheet(readDraftDate(state.fields[key]), editorDateFallback(state, key), { dateKey = null },
+                allowedDates = allowed) { date ->
+                onChange(key, date.toString())
             }
         }
     }
