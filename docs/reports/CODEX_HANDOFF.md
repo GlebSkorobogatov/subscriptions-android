@@ -4,6 +4,8 @@
 
 Рабочая ветка `codex/primary-release-1-0` создана от `main` `edc66ace841e2af5aeb23f9c4cc634ea26abf8c3`. Основной `release` использует `com.glebskorobogatov.subscriptiontracker`, версию `1.0.0` и `versionCode 2`. Изолированный `f04Owner` остаётся на `0.7-f04-test` / `7`. Оба варианта оптимизированы R8, устанавливаются как разные пакеты и имеют отдельные данные. Основной ключ `subscriptions-release.jks` создаёт и хранит владелец.
 
+Ревизия `d1c53b1da4b2d5a0dd78708c1448339060f9d3a3` прошла 1 210 выполнений обычной регрессии, 11 из 11 проверок точной основной APK и четыре вложенных UI-сценария. Обновление `0.1/1 → 1.0.0/2` с временным сертификатом сохранило Room 6, UUID, настройки, изображения и ожидающее напоминание. Независимость `f04Owner` и доставка уведомлений из фона подтверждены. Независимый аудит прошёл. [CI №48129435644](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/48129435644) · [Неподписанная APK и R8](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/48129435644/artifacts/16199107820)
+
 До ввода реальных данных владелец проверяет совместимое обновление с постоянной подписью и принимает эту APK на Galaxy A55. Резервное копирование пользовательских данных пока не реализовано. Готовность к публикации в RuStore требует отдельной проверки. [Draft PR №20](https://github.com/GlebSkorobogatov/subscriptions-android/pull/20) · [Отчёт основной Release](PRIMARY_RELEASE_REPORT.md) · [Сборка и локальная подпись](APK_SIGNING.md)
 
 ## Интеграция в `main` · 8 декабря 2026 года
