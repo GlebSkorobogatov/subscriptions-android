@@ -6,14 +6,14 @@ CI собирает unsigned APK и временно подписывает её
 
 ## Сборка и подпись в Android Studio
 
-1. Получите [ветку Draft PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/tree/codex/ui-redesign-r01-r07) и откройте отдельную рабочую копию на SHA кандидата из отчёта. Команды для новой копии приведены ниже. Замените `VERIFIED_SHA` на полный SHA сборки, указанный в отчёте.
+1. Получите `main` из GitHub. Для новой копии используйте `git clone --branch main https://github.com/GlebSkorobogatov/subscriptions-android.git`. Для существующего проекта сохраните локальные изменения, выполните команды ниже и откройте эту же папку в Android Studio. `--ff-only` сохраняет независимую локальную историю, если ветки разошлись. SHA слитой ревизии указан в PR интеграции, ссылка на него приведена в документе передачи. [Ветка main](https://github.com/GlebSkorobogatov/subscriptions-android/tree/main) · [Передача работы](CODEX_HANDOFF.md)
 
    ```sh
-   git clone --branch codex/ui-redesign-r01-r07 https://github.com/GlebSkorobogatov/subscriptions-android.git
-   cd subscriptions-android
-   git switch --detach VERIFIED_SHA
-   git rev-parse HEAD
    git status --short
+   git fetch origin refs/heads/main:refs/remotes/origin/main
+   git switch main
+   git merge --ff-only origin/main
+   git rev-parse HEAD
    ```
 
 2. В Android Studio с поддержкой AGP 8.11.1 откройте корень проекта с `settings.gradle.kts`. Установите JDK 21, выберите его как Gradle JDK в настройках Gradle. Через SDK Manager установите Android SDK Platform 36, Build Tools 35.0.0 для проверки подписи, Platform Tools и компоненты, которые потребует Gradle Sync.
@@ -53,7 +53,7 @@ UNSIGNED=app/build/outputs/apk/f04Owner/app-f04Owner-unsigned.apk
 
 ## Совместимое обновление с постоянным ключом
 
-1. В отдельной рабочей копии Git извлеките точную базу R4 `dbad242bd0b7e2b9c761d5664ce8d4256090600e`. Включите `f04DeviceTest` и соберите `f04Owner` из неё. Получится неоптимизированная неотладочная APK `0.6-f04-test` / `6`. Соберите оптимизированный `f04Owner` R5 из SHA в отчёте. Подпишите обе APK одним локальным ключом через Studio или `apksigner`, сохранив их под разными именами.
+1. В отдельной рабочей копии Git извлеките точную базу R4 `dbad242bd0b7e2b9c761d5664ce8d4256090600e`. Включите `f04DeviceTest` и соберите `f04Owner` из неё. Получится неоптимизированная неотладочная APK `0.6-f04-test` / `6`. Соберите оптимизированный `f04Owner` с интегрированной ревизии `main`, указанной в PR интеграции. Подпишите обе APK одним локальным ключом через Studio или `apksigner`, сохранив их под разными именами.
 2. Сверьте один `applicationId`, одинаковые SHA-256 сертификатов и увеличение `versionCode` с 6 до 7. Сначала установите 6 на чистый тестовый эмулятор или отдельное устройство без реальных данных. На Galaxy A55 используйте этот сценарий, если `.f04test` отсутствует во всех профилях или установлен с тем же постоянным сертификатом и содержит только синтетические данные. Android применяет сертификат пакета для всех профилей устройства. Создайте несколько синтетических подписок, включая активную с фото, отменённую с будущим концом доступа, архивную и подписку с ручной датой. Настройте тему и ближайшее фоновое напоминание. Зафиксируйте названия, статусы, даты, изображение и настройки. Для проверки конкретных исторических периодов и UUID используйте доказательства отдельного синтетического теста API 35 из отчёта R5.
 3. Установите `adb install -r /path/to/subscriptions-0.7-f04-test.apk` поверх 6. Проверьте, что команда завершилась `Success`, а `adb shell dumpsys package com.glebskorobogatov.subscriptiontracker.f04test` показывает `versionCode=7` и прежнее `firstInstallTime`. Проверьте созданные записи, фото, настройки и доставку напоминания. Откройте приложение из уведомления, перезагрузите устройство и повторите запуск. Запишите результаты на A55 и SHA-256 сертификата.
 4. Для следующих обновлений сохраните идентификатор `.f04test`, используйте тот же сертификат и увеличьте `versionCode`. Повторяйте проверку на синтетической копии с последнего принятого выпуска перед установкой обновления на устройство с реальными данными.
@@ -64,4 +64,4 @@ UNSIGNED=app/build/outputs/apk/f04Owner/app-f04Owner-unsigned.apk
 
 ## Необязательная защищённая подпись в GitHub
 
-Существующий `f04test-permanent-signing` остаётся отдельной возможностью для отдельно согласованного ключа. Для локального ключа владельца используйте процесс выше, сохраняя приватный ключ вне GitHub, Codex и чатов. Настройки исторического задания зафиксированы в [инструкции R4](https://github.com/GlebSkorobogatov/subscriptions-android/blob/dbad242bd0b7e2b9c761d5664ce8d4256090600e/docs/reports/APK_SIGNING.md). В R5 защищённое задание запускается после штатной регрессии и проверки временной оптимизированной APK. Оно использует `f04test-signing`, `F04_SIGNING_ENABLED` и закреплённый публичный SHA-256. Задание проверяет обновление двух неотладочных APK 6 → 7 на синтетических данных и публикует `subscriptions-r5-owner-acceptance-permanent` только после успешных проверок. Этот результат относится к сертификату, реально доступному заданию. [GitHub Environments](https://docs.github.com/actions/deployment/targeting-different-environments/managing-environments-for-deployment)
+Существующий `f04test-permanent-signing` остаётся отдельной возможностью для отдельно согласованного ключа. Для локального ключа владельца используйте процесс выше, сохраняя приватный ключ вне GitHub, Codex и чатов. Настройки исторического задания зафиксированы в [инструкции R4](https://github.com/GlebSkorobogatov/subscriptions-android/blob/dbad242bd0b7e2b9c761d5664ce8d4256090600e/docs/reports/APK_SIGNING.md). Workflow R5 привязывает защищённое задание к PR №18 и запускает его после штатной регрессии и проверки временной оптимизированной APK. Для сборки из `main` используется локальная инструкция выше. Оно использует `f04test-signing`, `F04_SIGNING_ENABLED` и закреплённый публичный SHA-256. Задание проверяет обновление двух неотладочных APK 6 → 7 на синтетических данных и публикует `subscriptions-r5-owner-acceptance-permanent` только после успешных проверок. Этот результат относится к сертификату, реально доступному заданию. [GitHub Environments](https://docs.github.com/actions/deployment/targeting-different-environments/managing-environments-for-deployment)
