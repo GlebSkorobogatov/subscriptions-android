@@ -1,5 +1,6 @@
 package com.glebskorobogatov.subscriptiontracker.data.assets
 
+import com.glebskorobogatov.subscriptiontracker.domain.subscription.*
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
@@ -15,13 +16,13 @@ import com.glebskorobogatov.subscriptiontracker.data.settings.Settings
 import com.glebskorobogatov.subscriptiontracker.data.settings.SettingsRepository
 import com.glebskorobogatov.subscriptiontracker.domain.calendar.*
 import com.glebskorobogatov.subscriptiontracker.domain.integration.CurrentDate
-import com.glebskorobogatov.subscriptiontracker.domain.lifecycle.RenewalMode
 import com.glebskorobogatov.subscriptiontracker.domain.model.*
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -52,12 +53,8 @@ class OfflineIconCatalogIntegrationTest {
                 assetStore = AssetStore(context, generation)), context)
         } finally { db.close(); root.deleteRecursively() }
     }
-    private fun draft(id: UUID, logo: UUID? = null, catalog: String? = null) = SubscriptionDraft(
-        id, "Тест $id", null, Money(100, CurrencyCode.of("RUB")), RenewalMode.AUTO,
-        RenewalSchedule(RenewalAnchor.from(LocalDate.of(2027, 2, 1)), Frequency(FrequencyUnit.MONTH, 1)),
-        logoAssetId = logo, catalogLogoId = catalog)
-    private fun edit(name: String, image: ImageEdit) = SubscriptionEdit(name, null,
-        Money(100, CurrencyCode.of("RUB")), RenewalMode.AUTO, image = image)
+    private fun draft(id: UUID, logo: UUID? = null, catalog: String? = null) = SubscriptionDraft(id = id, name = "Тест $id", accountLabel = null, price = RubPrice(100), schedule = ScheduleEdit(LocalDate.of(2027, 2, 1), Frequency(FrequencyUnit.MONTH, 1)), logoAssetId = logo, catalogLogoId = catalog)
+    private fun edit(name: String, image: ImageEdit) = SubscriptionEdit(name = name, accountLabel = null, price = RubPrice(100), image = image)
     private fun source(context: Context): Uri {
         val file = File(context.filesDir, "input.png")
         file.outputStream().use { Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
@@ -122,4 +119,22 @@ class OfflineIconCatalogIntegrationTest {
         assertEquals("generic-video", db.subscriptions().find(created.id)?.catalogLogoId)
         assertEquals(renamed.priceMinor, chosen.priceMinor)
     }
+    @Test fun confirmedDeletionPreservesSharedImageAndOtherHistoryUntilLastOwner() = fixture { db, use, context ->
+        val image = use.stageImage(source(context))
+        val first = use.createSubscription(draft(UUID.randomUUID(),logo = image),Instant.EPOCH)
+        val other = first.copy(id = UUID.randomUUID(),name = "Другой владелец")
+        db.subscriptions().insert(other)
+        val file = requireNotNull(use.assetFile(image))
+        try { use.deleteSubscription(first,false); fail() } catch (_: IllegalArgumentException) { }
+        assertTrue(file.exists())
+        val edited = use.editSubscription(first,SubscriptionEdit(name = first.name, accountLabel = "Обновлено", price = RubPrice(200)),Instant.ofEpochSecond(1))
+        try { use.deleteSubscription(first,true); fail() } catch (_: com.glebskorobogatov.subscriptiontracker.data.lifecycle.LifecycleConflict) { }
+        assertTrue(file.exists())
+        use.deleteSubscription(edited,true)
+        assertTrue(file.exists()); assertNotNull(use.assetFile(image))
+        assertFalse(use.forecasts.first().forecast!!.next30Days.charges.any { it.subscriptionId.value == first.id })
+        use.deleteSubscription(other,true)
+        assertFalse(file.exists()); assertNull(use.assetFile(image))
+    }
+
 }

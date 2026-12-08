@@ -10,7 +10,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.app.LargeFontReviewActivity
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
+import com.glebskorobogatov.subscriptiontracker.ui.design.formatTrackerRub
 import com.glebskorobogatov.subscriptiontracker.ui.openSettingsOffsets
+import com.glebskorobogatov.subscriptiontracker.ui.performScrollToIfScrollable
 import com.glebskorobogatov.subscriptiontracker.ui.editor.CatalogPickerDialog
 import com.glebskorobogatov.subscriptiontracker.ui.design.TrackerTheme
 import org.junit.*
@@ -36,27 +38,24 @@ class LargeFontWindowUiTest {
     @Test fun landscapeDialogsKeepConfirmationAndCancelReachableAtLargeFont() {
         orient(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,Configuration.ORIENTATION_LANDSCAPE)
         try {
-            val scene = mutableStateOf(ReviewScene.Payment);var density = 1f
+            val scene = mutableStateOf(ReviewScene.ReactivateDialog);var density = 1f
             compose.setContent { ReviewViewport(scene.value,Theme.DARK,2f,onDensity = { density = it }) }
             val artifacts = ReviewArtifacts("landscape-dark")
             for((s,action,cancel) in listOf(
-                Triple(ReviewScene.Payment,"Подтвердить","Отмена"),Triple(ReviewScene.RefundError,"Сохранить","Отмена"),
-                Triple(ReviewScene.TimeDialog,"Применить время","Отмена"),Triple(ReviewScene.DeleteDialog,"Подтвердить","Отмена"),
-                Triple(ReviewScene.MarkIssueDialog,"Подтвердить","Отмена"),Triple(ReviewScene.ResolveDateDialog,"Подтвердить","Отмена"),
-                Triple(ReviewScene.DisableDialog,"Подтвердить","Отмена"),Triple(ReviewScene.ReactivateDialog,"Подтвердить","Отмена"),
-                Triple(ReviewScene.ArchiveDialog,"Подтвердить","Отмена"),Triple(ReviewScene.DeletePaymentDialog,"Удалить","Отмена"),
-                Triple(ReviewScene.DeleteRefundDialog,"Удалить","Отмена"),
+
+                Triple(ReviewScene.DeleteDialog,"Удалить","Отмена"),
+                Triple(ReviewScene.DisableDialog,"Подтвердить отмену","Назад"),Triple(ReviewScene.ReactivateDialog,"Сохранить","Отмена"),
+                Triple(ReviewScene.ArchiveDialog,"Подтвердить","Отмена"),
+
                 Triple(ReviewScene.UnsavedDialog,text(R.string.editor_discard),text(R.string.editor_continue)))) {
                 compose.runOnIdle { scene.value = s }
-                if(s == ReviewScene.Payment) nativeScale(compose.onNodeWithText(text(R.string.details_pay)))
-                compose.onNodeWithText(action).assertIsDisplayed().assertHasClickAction()
-                compose.onNodeWithText(cancel).assertIsDisplayed().assertHasClickAction()
+                compose.onNodeWithText(action).performScrollToIfScrollable().assertIsDisplayed().assertHasClickAction()
+                val back = if (s == ReviewScene.DisableDialog) compose.onNodeWithContentDescription(cancel)
+                    else compose.onNodeWithText(cancel)
+                back.assertIsDisplayed().assertHasClickAction()
                 val field = when(s) {
-                    ReviewScene.Payment,ReviewScene.ReactivateDialog -> "details_field_amount"
-                    ReviewScene.ResolveDateDialog -> "details_field_date"
-                    ReviewScene.DisableDialog -> "details_field_end"
-                    ReviewScene.RefundError -> "history_field_amount"
-                    ReviewScene.TimeDialog -> "settings_hours"
+                    ReviewScene.ReactivateDialog -> "details_field_amount"
+                    ReviewScene.DisableDialog -> "details_submit"
                     else -> null
                 }
                 field?.let {
@@ -67,8 +66,8 @@ class LargeFontWindowUiTest {
                 artifacts.capture(compose,s,"dark",2f,density)
             }
             compose.runOnIdle { scene.value = ReviewScene.Settings }
-            compose.openSettingsOffsets(false)
-            val checkbox = compose.onNodeWithTag("settings_cancellation_0").performScrollTo().assertIsDisplayed().fetchSemanticsNode()
+            compose.openSettingsOffsets()
+            val checkbox = compose.onNodeWithTag("settings_payment_0").performScrollTo().assertIsDisplayed().fetchSemanticsNode()
             assertTrue("Cancellation checkbox must remain usable in landscape",checkbox.boundsInRoot.height >= 48 * density - 1)
             artifacts.capture(compose,ReviewScene.Settings,"dark",2f,density)
             compose.onNodeWithText("Готово").assertIsDisplayed().performClick()
@@ -88,8 +87,7 @@ class LargeFontWindowUiTest {
                     CatalogPickerDialog(selected, {}, { id -> selected = id })
                 }
             }
-            compose.onNodeWithTag("catalog_grid").performScrollToIndex(11)
-            val item = compose.onNodeWithTag("catalog_generic-other").assertIsDisplayed().assertHasClickAction()
+            val item = compose.onNodeWithTag("catalog_generic-other").performScrollTo().assertIsDisplayed().assertHasClickAction()
             assertTrue(item.fetchSemanticsNode().touchBoundsInRoot.width >= 48 * density - 1)
             assertTrue(item.fetchSemanticsNode().touchBoundsInRoot.height >= 48 * density - 1)
             item.performClick().assertIsSelected()
@@ -101,16 +99,15 @@ class LargeFontWindowUiTest {
         compose.setContent { ReviewViewport(scene.value,theme,font,onDensity = { density = it }) }
         val name = theme.name.lowercase();val artifacts = ReviewArtifacts("portrait-$name-f$font")
         val scenes = if(font == 1f) ReviewScene.entries else listOf(ReviewScene.SubscriptionsLong,ReviewScene.DetailsLong,
-            ReviewScene.EditorError,ReviewScene.Settings,ReviewScene.RefundError,ReviewScene.Archive)
+            ReviewScene.EditorError,ReviewScene.Settings,ReviewScene.Archive)
         for(s in scenes) {
             compose.runOnIdle { scene.value = s }
             when(s) {
                 ReviewScene.Settings -> compose.onNodeWithTag("settings_time").performScrollTo()
                 ReviewScene.EditorError -> compose.onNodeWithTag("field_amount").performScrollTo()
-                ReviewScene.DetailsLong -> compose.onNodeWithText("${Long.MAX_VALUE} JPY").performScrollTo()
+                ReviewScene.DetailsLong -> compose.onNodeWithText(formatTrackerRub(Long.MAX_VALUE)).performScrollTo()
                 else -> Unit
             }
-            if(s == ReviewScene.RefundError) nativeScale(compose.onNodeWithText(text(R.string.history_add_refund)))
             artifacts.capture(compose,s,name,font,density)
             if(s == ReviewScene.SubscriptionsLong) {
                 compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasTestTag("subscription_${ReviewData.longRow.id}"))

@@ -37,16 +37,16 @@ class ArchiveSettingsRedesignUiTest {
         val opened = mutableListOf<UUID>()
         compose.setContent { ArchiveDemo(onOpen = { opened += it }) }
         compose.onAllNodesWithText("Видеосервис").assertCountEquals(2)
-        compose.onNodeWithTag("archive_${data.personal.id}").assert(hasText("Личный")).assert(hasText("799,00 RUB")).performClick()
-        compose.onNodeWithTag("archive_${data.family.id}").assert(hasText("Семейный")).assert(hasText("12,99 USD")).performClick()
+        compose.onNodeWithTag("archive_${data.personal.id}").assert(hasText("Личный")).assert(hasText("799 ₽")).performClick()
+        compose.onNodeWithTag("archive_${data.family.id}").assert(hasText("Семейный")).assert(hasText("12,99 ₽")).performClick()
         compose.runOnIdle { assertEquals(listOf(data.personal.id,data.family.id),opened) }
     }
     @Test fun emptyArchiveIsMinimalAndIslandKeepsArchiveSelected() {
         compose.setContent { ArchiveDemo(ArchiveUiState(ArchivePhase.Empty)) }
         compose.onNodeWithText("В архиве пока пусто").assertIsDisplayed()
-        compose.onNodeWithText("Добавить первую подписку").assertDoesNotExist()
-        compose.onNodeWithTag("tab_archive").assertIsSelected()
-        compose.onNodeWithContentDescription("Открыть настройки").assertHasClickAction()
+        compose.onNodeWithText("Добавить подписку").assertDoesNotExist()
+        compose.onNodeWithTag("archive_screen").assertExists()
+        compose.onNodeWithContentDescription("Назад").assertHasClickAction()
     }
     @Test fun archiveLoadingErrorAndEmptyAreDistinctAndRetryWorks() {
         val state = mutableStateOf(ArchiveUiState())
@@ -62,10 +62,10 @@ class ArchiveSettingsRedesignUiTest {
     }
     @Test fun archiveShowsOnlyKnownAccessAndNoForecastOrRowReactivation() {
         compose.setContent { ArchiveDemo() }
-        compose.onNodeWithText("Доступ до 2027-02-28 включительно").assertExists()
-        compose.onNodeWithText("Дата окончания доступа неизвестна").assertExists()
-        compose.onNodeWithText("Возобновить подписку").assertDoesNotExist()
-        compose.onNodeWithText("Прогноз на 30 дней").assertDoesNotExist()
+        compose.onNodeWithText("В архиве с 28.02.27").assertExists()
+        compose.onNodeWithText("Дата архивирования неизвестна").assertDoesNotExist()
+        compose.onNodeWithText("Восстановить").assertDoesNotExist()
+        compose.onNodeWithText("Ближайшие 30 дней").assertDoesNotExist()
         compose.onNodeWithTag("subscription_progress").assertDoesNotExist()
     }
     @Test fun largeFontLongArchiveEntryAndNavigationStayAccessible() {
@@ -79,19 +79,19 @@ class ArchiveSettingsRedesignUiTest {
         compose.onNodeWithTag("archive_screen").performScrollToNode(hasTestTag("archive_${long.id}"))
         compose.onNodeWithTag("archive_${long.id}").assertHasClickAction()
         compose.onNodeWithText(long.name).assertExists()
-        compose.onNodeWithTag("tab_archive").assertIsDisplayed().assertIsSelected()
-        compose.onNodeWithContentDescription("Открыть настройки").assertIsDisplayed()
+        compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Назад").assertIsDisplayed()
     }
-    @Test fun normalTimeRowKeepsValueToRightAndAnnouncesCurrentTime() {
-        var opens = 0
-        compose.setContent { Box(Modifier.widthIn(max = 390.dp).fillMaxSize()) { SettingsDemo(onOpenTime = { opens++ }) } }
+    @Test fun timeCardKeepsExactTimeAndExposesEditingAction() {
+        compose.setContent { Box(Modifier.widthIn(max = 390.dp).fillMaxSize()) { SettingsDemo() } }
         compose.onNodeWithTag("settings_time").performScrollTo().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription,"Общее время: 09:00"))
         val label = compose.onNodeWithTag("settings_time_label",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         val value = compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertTrue("Time must be to the right of the label",value.left >= label.right)
-        compose.onNodeWithTag("settings_time").performClick()
-        compose.runOnIdle { assertEquals(1,opens) }
+        assertTrue(value.left >= label.right || value.top >= label.bottom)
+        compose.onNodeWithTag("settings_time").assertHasClickAction()
+        compose.onNodeWithTag("settings_time_dialog").assertDoesNotExist()
     }
+
     @Test fun narrowLargeFontTimeLabelNeverBecomesVerticalColumn() {
         compose.setContent {
             val density = LocalDensity.current
@@ -107,8 +107,14 @@ class ArchiveSettingsRedesignUiTest {
         assertFalse("The entire time label must fit without overflow",layouts.single().hasVisualOverflow)
         assertTrue("Label uses at most two natural lines",layouts.single().lineCount <= 2)
         assertTrue("Label retains meaningful horizontal width",label.fetchSemanticsNode().size.width >= 180 * compose.density.density)
-        compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).assertIsDisplayed().assertTextEquals("09:00")
-        compose.onNodeWithContentDescription("Назад").assertIsDisplayed()
+        compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("settings_time").assertClockTime("09:00")
+        val screen = compose.onNodeWithTag("settings_screen")
+        val offset = screen.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+        if(offset > 1f) screen.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f,-offset) }
+        compose.onNodeWithText("Настройки").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Назад").assertDoesNotExist()
+        compose.onNodeWithTag("tab_settings").assertIsSelected()
     }
     @Test fun threeThemeChoicesApplyAndKeepAccessibleSelection() {
         val state = mutableStateOf(data.settings)
@@ -119,40 +125,32 @@ class ArchiveSettingsRedesignUiTest {
             if(theme != Theme.SYSTEM) compose.onNodeWithTag(if(theme == Theme.DARK) "theme_dark" else "theme_light").assertExists()
         }
     }
-    @Test fun independentOffsetDialogsUseExistingCommandsAndAllowEmptySet() {
-        val state = mutableStateOf(data.settings)
-        val calls = mutableListOf<Triple<Boolean,Int,Boolean>>()
-        compose.setContent { SettingsDemo(state.value,onOffset = { payment,day,on ->
-            calls += Triple(payment,day,on)
-            val settings = state.value.data!!
-            val old = if(payment) settings.paymentOffsetsDefault else settings.cancellationOffsetsDefault
-            val selected = if(on) old + day else old - day
-            state.value = state.value.copy(data = if(payment) settings.copy(paymentOffsetsDefault = selected) else settings.copy(cancellationOffsetsDefault = selected))
+    @Test fun oneGlobalOffsetDialogAllowsArbitrarySelectionAndEmptySet() {
+        val state = mutableStateOf(data.settings); val calls = mutableListOf<Pair<Int,Boolean>>()
+        compose.setContent { SettingsDemo(state.value,onOffset = { day,on ->
+            calls += day to on; val settings = state.value.data!!
+            state.value = state.value.copy(data = settings.copy(renewalOffsets =
+                if(on) settings.renewalOffsets + day else settings.renewalOffsets - day))
         }) }
-        compose.openSettingsOffsets(true)
+        compose.openSettingsOffsets()
         compose.onNodeWithTag("settings_payment_7").assertIsOff().performClick().assertIsOn()
-        compose.openSettingsOffsets(false)
-        compose.onNodeWithTag("settings_cancellation_7").assertIsOn().performClick().assertIsOff()
-        compose.openSettingsOffsets(true)
         for(day in listOf(7,3,1)) compose.onNodeWithTag("settings_payment_$day").performScrollTo().performClick().assertIsOff()
-        compose.onNode(hasText("Все интервалы этого вида отключены.") and hasAnyAncestor(hasTestTag("settings_offsets_dialog"))).assertExists()
+        compose.onNode(hasText("Напоминания отключены.") and hasAnyAncestor(hasTestTag("settings_offsets_dialog"))).assertExists()
         compose.onNodeWithText("Готово").performClick()
-        compose.onNodeWithTag("settings_payment_offsets").assert(hasText("Все интервалы этого вида отключены."))
-        compose.runOnIdle {
-            assertEquals(Triple(true,7,true),calls.first())
-            assertEquals(setOf(3),state.value.data!!.cancellationOffsetsDefault)
-            assertTrue(state.value.data!!.paymentOffsetsDefault.isEmpty())
-        }
+        compose.onNodeWithTag("settings_payment_offsets").assert(hasText("Напоминания отключены."))
+        compose.onNodeWithTag("settings_cancellation_offsets").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(7 to true,calls.first()); assertTrue(state.value.data!!.renewalOffsets.isEmpty()) }
     }
+
     @Test fun offsetDialogRestoresWithoutAutomaticallySendingAnotherChange() {
         val restoration = StateRestorationTester(compose)
         var changes = 0
-        restoration.setContent { SettingsDemo(onOffset = {_,_,_ -> changes++ }) }
-        compose.openSettingsOffsets(false)
-        compose.onNodeWithTag("settings_cancellation_7").assertIsOn()
+        restoration.setContent { SettingsDemo(onOffset = {_,_ -> changes++ }) }
+        compose.openSettingsOffsets()
+        compose.onNodeWithTag("settings_payment_3").assertIsOn()
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithTag("settings_offsets_dialog").assertExists()
-        compose.onNodeWithTag("settings_cancellation_7").assertIsOn()
+        compose.onNodeWithTag("settings_payment_3").assertIsOn()
         compose.runOnIdle { assertEquals(0,changes) }
     }
     @Test fun settingsLoadingAndReadErrorDoNotInventPreferencesAndRetryWorks() {
@@ -179,23 +177,42 @@ class ArchiveSettingsRedesignUiTest {
     }
     @Test fun aboutShowsVersionAndDataInfoWithoutFakeBackupActionOrIsland() {
         var backs = 0
-        compose.setContent { SettingsDemo(onBack = { backs++ }) }
+        val diagnostics = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let {
+            NavigationDiagnostics(
+                compose, "settings-about", setOf("settings_screen", "settings_version", "bottom_navigation"),
+                setOf("Данные"), artifactGroup = "f8a",
+            )
+        }
+        compose.setContent {
+            Box(Modifier.heightIn(max = 480.dp)) {
+                SettingsDemo(onBack = { backs++ })
+            }
+        }
+        val screen = compose.onNodeWithTag("settings_screen")
+        val navigation = compose.onNodeWithTag("bottom_navigation")
+        navigation.assertIsDisplayed()
+        screen.performTouchInput {
+            swipeUp(startY = height * 0.7f, endY = height * 0.25f, durationMillis = 1_000)
+        }
+        navigation.assertIsNotDisplayed()
+        compose.onNodeWithTag("settings_version").performScrollTo()
+            .assertIsDisplayed().assertTextEquals("Версия 0.1")
         compose.onNodeWithText("Данные").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Подписки и история хранятся на этом устройстве. Экспорт и импорт появятся на этапе резервного копирования.")
+        compose.onNodeWithText("Подписки, настройки и изображения хранятся на этом устройстве.")
+            .performScrollTo().assertIsDisplayed()
             .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
-        compose.onNodeWithTag("settings_version").performScrollTo().assertTextEquals("Версия 0.1")
-        compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Назад").assertIsDisplayed().performClick()
+        navigation.assertIsNotDisplayed()
+        diagnostics?.capture("navigation-hidden")
+        screen.performTouchInput {
+            swipeDown(startY = height * 0.25f, endY = height * 0.7f, durationMillis = 1_000)
+        }
+        compose.waitUntil(5_000) { navigation.isDisplayed() }
+        navigation.assertIsDisplayed()
+        diagnostics?.capture("navigation-restored")
+        compose.onNodeWithTag("tab_subscriptions").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1,backs) }
     }
-    @Test fun timeDialogPreservesFieldErrorsAndBusyBlocksConfirmation() {
-        val state = mutableStateOf(data.settings.copy(timeOpen = true,timeError = R.string.settings_invalid_time,hourInput = "25"))
-        compose.setContent { TrackerTheme { SettingsTimeDialog(state.value,{_,_ ->},{},{}) } }
-        compose.onNodeWithTag("settings_hours").assertTextContains("25").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
-        compose.runOnIdle { state.value = state.value.copy(phase = SettingsPhase.Saving,pending = true) }
-        compose.onNodeWithText("Применить время").assertIsNotEnabled()
-        compose.onNodeWithTag("settings_minutes").assertIsNotEnabled()
-    }
+
     @Test fun captureLightArchiveEmptyAndSettingsBothScales() = capture(Theme.LIGHT,"light")
     @Test fun captureDarkArchiveEmptyAndSettingsBothScales() = capture(Theme.DARK,"dark")
     private fun capture(theme: Theme,name: String) {

@@ -40,11 +40,14 @@ class ReminderRuntime(
     private val acquireSettings: suspend (Context, UUID) -> DatasetSettingsFactory.Lease = DatasetSettingsFactory::acquire,
 ) {
     private val context = context.applicationContext
-    private fun gate(id: UUID) = ReminderChanges.gate(context.getDatabasePath("subscriptions-$id.db").canonicalPath)
+    private fun datasetPath(id: UUID) = context.getDatabasePath("subscriptions-$id.db").canonicalPath
+    private fun gate(id: UUID) = ReminderChanges.gate(datasetPath(id))
 
     private suspend fun <T> session(id: UUID, action: suspend (TrackerDatabase, DatasetSettingsFactory.Lease) -> T): T? {
         if (generation.current() != id) return null
-        val db = openDatabase(context, id)
+        val db = gate(id).withLock {
+            generation.ifCurrent(id) { openDatabase(context, id) } ?: return null
+        }
         var lease: DatasetSettingsFactory.Lease? = null
         try {
             lease = acquireSettings(context, id)
@@ -55,6 +58,8 @@ class ReminderRuntime(
         }
     }
 
+    suspend fun requestCurrentReconcile() = scheduler.requestReconcile()
+
     suspend fun reconcile(expected: UUID? = null) = withContext(Dispatchers.IO) {
         val id = generation.current()
         if (expected != null && expected != id) {
@@ -62,11 +67,15 @@ class ReminderRuntime(
             return@withContext
         }
         session(id) { db, lease ->
-            ReminderReconciliation.run(context.getDatabasePath("subscriptions-$id.db").canonicalPath,
+            val path = datasetPath(id)
+            ReminderReconciliation.run(path,
                 snapshot = { gate(id).withLock {
                     val settings = lease.repository.settings.first()
                     val instant = now(); val localZone = zone()
                     generation.ifCurrent(id) {
+                        if (db.subscriptions().archiveExpiredCancellations(instant.atZone(localZone).toLocalDate(), instant) > 0) {
+                            BackgroundArchiveChanges.committed(path)
+                        }
                         val ledger = ReminderLedger(db, id)
                         ledger.reconcile(settings, instant, localZone, publisher)
                             .filter { it.failureCount < ReminderScheduling.MAX_FAILURES }

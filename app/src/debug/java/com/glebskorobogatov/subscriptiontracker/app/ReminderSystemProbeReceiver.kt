@@ -8,10 +8,10 @@ import android.app.NotificationManager
 import androidx.work.WorkManager
 import com.glebskorobogatov.subscriptiontracker.background.*
 import com.glebskorobogatov.subscriptiontracker.data.reminders.*
-import com.glebskorobogatov.subscriptiontracker.data.payment.toDomain
+import com.glebskorobogatov.subscriptiontracker.data.mapping.toDomain
 import com.glebskorobogatov.subscriptiontracker.data.room.*
 import com.glebskorobogatov.subscriptiontracker.data.settings.*
-import com.glebskorobogatov.subscriptiontracker.domain.lifecycle.*
+import com.glebskorobogatov.subscriptiontracker.domain.subscription.*
 import com.glebskorobogatov.subscriptiontracker.domain.model.*
 import com.glebskorobogatov.subscriptiontracker.domain.reminders.ReminderRules
 import java.io.File
@@ -59,20 +59,19 @@ class ReminderSystemProbeReceiver : BroadcastReceiver() {
                 // CI reuses only this freshly installed disposable package. No production datasets.
                 check(db.subscriptions().all().isEmpty()) { "Fixture requires an empty isolated app" }
                 val now = Instant.now(); val zone = ZoneId.systemDefault()
-                val planned = now.atZone(zone).toLocalDateTime().minusMinutes(1).withSecond(0).withNano(0)
+                val planned = now.atZone(zone).toLocalDate().minusDays(1).atTime(9,0)
                 val target = planned.toLocalDate().plusDays(1)
                 val subscription = UUID.randomUUID()
-                val row = SubscriptionEntity(subscription,"F04 Test Service","Only fake data",39900,CurrencyCode.of("RUB"),
-                    FrequencyUnit.MONTH,1,RenewalMode.MANUAL,LifecycleState.ACTIVE,target.year,target.monthValue,target.dayOfMonth,
-                    0,null,null,null,null,0,null,null,now,now)
+                val row = SubscriptionEntity(subscription,"F04 Test Service","Only fake data",39900,
+                    FrequencyUnit.MONTH,1,SubscriptionState.ACTIVE,target.year,target.monthValue,target.dayOfMonth,
+                    null,null,null,null,null,null,now,now,null)
                 db.subscriptions().insert(row)
-                settingsLease.repository.update { it.copy(reminderLocalTime = planned.toLocalTime(),
-                    paymentOffsetsDefault = setOf(1),cancellationOffsetsDefault = setOf(1)) }
+                settingsLease.repository.update { it.copy(renewalOffsets = setOf(1)) }
                 val settings = settingsLease.repository.settings.first()
                 val ledger = ReminderLedger(db,generation)
                 val earlier = ReminderRules().resolveLocal(planned,zone).toInstant().minusSeconds(60)
                 val records = ledger.reconcile(settings,earlier,zone)
-                check(records.size == 2)
+                check(records.size == 1)
                 val fingerprint = ReminderScheduling.fingerprint(ledger.events(records),zone)
                 // Persist a genuinely delayed WorkRequest; host recovery explicitly reconciles it.
                 scheduler.apply(generation,listOf(ScheduledReminder(subscription,fingerprint,now.plusSeconds(86400))),now.plusSeconds(172800))
@@ -86,14 +85,14 @@ class ReminderSystemProbeReceiver : BroadcastReceiver() {
             val works = manager.getWorkInfosByTag(WorkManagerReminderScheduler.ROOT).get(10,TimeUnit.SECONDS)
             return JSONObject().put("fixture",fixture).put("pid",android.os.Process.myPid()).put("zone",ZoneId.systemDefault().id)
                 .put("time",settingsLease.repository.settings.first().reminderLocalTime.toString())
-                .put("currentTarget",db.subscriptions().all().singleOrNull()?.let {
-                    com.glebskorobogatov.subscriptiontracker.domain.calendar.DefaultRenewalCalendar().nextScheduledDate(it.toDomain().schedule).toString() })
+                .put("currentTarget",db.subscriptions().all().singleOrNull {
+                    it.id.toString() == fixture.optString("subscription")
+                }?.let { SubscriptionDomain().nextDue(it.toDomain().schedule, LocalDate.now())?.toString() })
                 .put("rows",JSONArray(db.deliveries().all().map { JSONObject().put("id",it.id.toString())
                     .put("state",it.state.name).put("type",it.eventType.name).put("target",it.eventDate.toString())
                     .put("offset",it.offsetDays).put("claim",it.claimToken?.toString()) }))
                 .put("work",JSONArray(works.map { JSONObject().put("id",it.id.toString()).put("state",it.state.name)
                     .put("delivery",WorkManagerReminderScheduler.DELIVERY in it.tags).put("control",WorkManagerReminderScheduler.RECONCILE in it.tags) }))
-                .put("payments",db.subscriptions().all().sumOf { db.payments().forSubscription(it.id).size })
                 .put("notifications",JSONArray(context.getSystemService(NotificationManager::class.java).activeNotifications.map {
                     JSONObject().put("tag",it.tag).put("id",it.id).put("title",it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE))
                         .put("text",it.notification.extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT)) }))

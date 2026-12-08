@@ -1,5 +1,6 @@
 package com.glebskorobogatov.subscriptiontracker.ui.settings
 
+import com.glebskorobogatov.subscriptiontracker.fixtures.*
 import android.content.Context
 import androidx.lifecycle.*
 import androidx.test.core.app.ApplicationProvider
@@ -10,6 +11,7 @@ import com.glebskorobogatov.subscriptiontracker.data.settings.*
 import com.glebskorobogatov.subscriptiontracker.data.lifecycle.LifecycleConflict
 import com.glebskorobogatov.subscriptiontracker.domain.calendar.*
 import com.glebskorobogatov.subscriptiontracker.domain.integration.CurrentDate
+import com.glebskorobogatov.subscriptiontracker.domain.subscription.*
 import com.glebskorobogatov.subscriptiontracker.domain.lifecycle.*
 import com.glebskorobogatov.subscriptiontracker.domain.model.*
 import com.glebskorobogatov.subscriptiontracker.ui.archive.*
@@ -28,16 +30,15 @@ class ArchiveSettingsIntegrationTest {
     private val dataset = UUID.randomUUID(); private val store = ViewModelStore(); private val jobs = mutableListOf<Job>()
     private lateinit var db: TrackerDatabase; private lateinit var lease: DatasetSettingsFactory.Lease; private lateinit var use: SubscriptionUseCases
     private val day = LocalDate.of(2027,1,31); private val now = Instant.parse("2027-01-31T12:00:00Z"); private val rub = CurrencyCode.of("RUB")
-    @Before fun open() = runBlocking { reopen() }
+    @Before fun open() = runBlocking { com.glebskorobogatov.subscriptiontracker.fixtures.authorizeFreshFixture(context, dataset); reopen() }
     private suspend fun reopen() { db = TrackerDatabaseFactory.open(context,dataset); lease = DatasetSettingsFactory.acquire(context,dataset); use = SubscriptionUseCases(db,lease.repository,CurrentDate(day)) }
     private suspend fun clear() { withContext(Dispatchers.Main) { store.clear() }; jobs.forEach { it.join() }; jobs.clear() }
-    @After fun close() = runBlocking { clear(); db.close(); lease.close(); context.deleteDatabase("subscriptions-$dataset.db"); File(context.filesDir,"datastore/settings-$dataset.preferences_pb").delete(); Unit }
-    private suspend fun create(label: String = "Личный",overrides: Boolean = false): SubscriptionEntity {
+    @After fun close() = runBlocking { clear(); db.close(); lease.close(); context.deleteDatabase("subscriptions-$dataset.db").also { _ -> com.glebskorobogatov.subscriptiontracker.fixtures.forgetFixtureInitialization(context, "subscriptions-$dataset.db") }; File(context.filesDir,"datastore/settings-$dataset.preferences_pb").delete(); Unit }
+    private suspend fun create(label: String = "Личный"): SubscriptionEntity {
         val id = UUID.randomUUID()
-        val rules = if(overrides) listOf(ReminderOverrideEntity(id,ReminderEventType.PAYMENT,ReminderMode.CUSTOM,setOf(0)),
-            ReminderOverrideEntity(id,ReminderEventType.CANCELLATION,ReminderMode.INHERIT_GLOBAL,emptySet())) else emptyList()
-        return use.createSubscription(SubscriptionDraft(id,"Одинаковое имя",label,Money(49900,rub),RenewalMode.AUTO,
-            RenewalSchedule(RenewalAnchor.from(day.plusDays(2)),Frequency(FrequencyUnit.MONTH,1)),reminders = rules),now)
+
+        val row = use.createSubscription(SubscriptionDraft(id = id, name = "Одинаковое имя", accountLabel = label, price = RubPrice(49900), schedule = ScheduleEdit(day.plusDays(2), Frequency(FrequencyUnit.MONTH,1))),now)
+        return row
     }
     private fun source() = object: SubscriptionsSource {
         override fun today() = day
@@ -57,46 +58,36 @@ class ArchiveSettingsIntegrationTest {
     private suspend fun details(id: UUID) = withTimeout(5000) { use.details(id).first() }!!
     @Test fun archiveProjectionReactivationPreservesHistoryAndUuidAndRecomputesForecast() = runBlocking {
         val a = create(); val b = create("Семейный")
-        val p = use.addHistoricalPayment(OperationId.random(),SubscriptionId(a.id),day,Money(99900,rub),now)
-        val r = use.addRefund(RefundEntity(UUID.randomUUID(),p.id,day,30000,rub))
         val archived = use.changeLifecycle(a,LifecycleCommand.Archive,now); use.changeLifecycle(b,LifecycleCommand.Archive,now)
         val owner = owner(source()); val vm = withContext(Dispatchers.Main) { ArchiveViewModel(owner).also { store.put("archive",it) } }
         withTimeout(5000) { vm.state.first { it.rows.size == 2 } }
         assertEquals(setOf(a.id,b.id),vm.state.value.rows.map { it.id }.toSet())
-        val command = LifecycleCommand.Reactivate(day.plusDays(5),Frequency(FrequencyUnit.MONTH,3),RenewalMode.MANUAL,Money(59900,CurrencyCode.of("USD")))
+        val command = LifecycleCommand.Reactivate(RubPrice(59900), ScheduleEdit(day.plusDays(5),Frequency(FrequencyUnit.MONTH,3)))
         val restored = use.changeLifecycle(archived,command,now.plusSeconds(1))
         withTimeout(5000) { vm.state.first { it.rows.map { row -> row.id } == listOf(b.id) } }
-        // Classification and forecast are independent reactive streams: await both updates.
+        // Home classification and the separate finance projection both react to the committed restore.
         val active = withTimeout(5000) { owner.state.first {
-            it is SubscriptionsUiState.Content && it.active.singleOrNull()?.id == a.id && it.forecast.isNotEmpty()
+            it is SubscriptionsUiState.Content && it.active.singleOrNull()?.id == a.id
         } } as SubscriptionsUiState.Content
-        assertEquals("Reactivated subscription must have one forecast currency",1,active.forecast.size)
-        assertEquals(a.id,restored.id); assertEquals("USD",active.forecast.single().currency.value); assertEquals(59900L,active.forecast.single().amountMinor)
-        val preserved = details(a.id).history
-        assertEquals("Reactivation must preserve the historical payment",1,preserved.size)
-        val history = preserved.single(); assertEquals(p,history.payment); assertEquals(listOf(r),history.refunds)
+        assertEquals("Reactivated subscription contributes its current price",59900L,use.forecasts.first().forecast!!.next30Days.totalMinor)
+        assertEquals(a.id,restored.id); assertEquals(59900L,active.active.single().price.amountMinor)
         try { use.changeLifecycle(archived,command,now); fail() } catch(_: LifecycleConflict) { }
         assertEquals(restored,details(a.id).subscription)
     }
-    @Test fun settingsCommandsPersistAcrossReopenWithoutOverwritingCustomOrOtherFields() = runBlocking {
-        val row = create(overrides = true); val before = details(row.id)
+    @Test fun globalSettingsPersistAcrossReopenWithoutReadingOrOverwritingLegacyRules() = runBlocking {
+        val row = create(); val before = details(row.id)
         val owner = owner(source()); val vm = settings(owner); loaded(vm)
         suspend fun change(block: () -> Unit) { withContext(Dispatchers.Main) { block() }; loaded(vm) }
-        change { vm.setTheme(Theme.DARK) }; change { vm.confirmTime(18,45) }
-        change { vm.setOffset(true,7,true) }; change { vm.setOffset(false,7,false) }; change { vm.setOffset(false,1,true) }
-        val actual = use.settings.first(); assertEquals(Theme.DARK,actual.theme); assertEquals(LocalTime.of(18,45),actual.reminderLocalTime)
-        assertEquals(setOf(7,3,1),actual.paymentOffsetsDefault); assertEquals(setOf(3,1),actual.cancellationOffsetsDefault)
-        val after = details(row.id); assertEquals(before,after)
-        assertEquals(setOf(0),effectiveOffsets(actual,ReminderEventType.PAYMENT,after.reminders.first { it.eventType == ReminderEventType.PAYMENT }))
-        assertEquals(setOf(3,1),effectiveOffsets(actual,ReminderEventType.CANCELLATION,after.reminders.first { it.eventType == ReminderEventType.CANCELLATION }))
-        assertEquals(setOf(7,3,1),effectiveOffsets(actual,ReminderEventType.PAYMENT,null))
-        val disabled = ReminderOverrideEntity(row.id,ReminderEventType.CANCELLATION,ReminderMode.CUSTOM,emptySet())
-        assertTrue(effectiveOffsets(actual,ReminderEventType.CANCELLATION,disabled).isEmpty())
+        change { vm.setTheme(Theme.DARK) }; change { vm.setOffset(7,true) }; change { vm.setOffset(0,true) }
+        val actual = use.settings.first(); assertEquals(Theme.DARK,actual.theme)
+        assertEquals(LocalTime.of(9,0),actual.reminderLocalTime); assertEquals(setOf(7,3,1,0),actual.renewalOffsets)
+        assertEquals(before,details(row.id))
         clear(); db.close(); lease.close(); reopen()
         assertEquals(actual,use.settings.first()); assertEquals(before,details(row.id))
     }
+
     @Test fun failedReadAndLostWriteResponsePreservePreferencesAndRestoreWithoutAutomaticWrite() = runBlocking {
-        use.updateSettings { it.copy(theme = Theme.DARK,reminderLocalTime = LocalTime.of(18,45)) }
+        use.updateSettings { it.copy(theme = Theme.DARK) }
         val baseline = use.settings.first(); var badRead = true; var lose = true; var writes = 0
         val src = object: SubscriptionsSource {
             override fun observe(refreshes: Flow<Unit>) = subscriptionStates(use)
@@ -108,13 +99,13 @@ class ArchiveSettingsIntegrationTest {
         val owner = owner(src); val saved = SavedStateHandle(); val vm = settings(owner,saved)
         withTimeout(5000) { vm.state.first { it.phase == SettingsPhase.Error } }; assertEquals(baseline,use.settings.first())
         badRead = false; withContext(Dispatchers.Main) { vm.retryRead() }; loaded(vm); assertEquals(baseline,vm.state.value.data)
-        withContext(Dispatchers.Main) { vm.setOffset(true,7,true) }
+        withContext(Dispatchers.Main) { vm.setOffset(7,true) }
         withTimeout(5000) { vm.state.first { it.phase == SettingsPhase.Content && it.pending && it.error != null } }
         assertEquals(1,writes)
         val next = settings(owner,SavedStateHandle(mapOf("intent" to saved.get<HashMap<String,String>>("intent"))))
         withTimeout(5000) { next.state.first { it.phase == SettingsPhase.Content } }; assertEquals(1,writes)
         withContext(Dispatchers.Main) { next.retryWrite() }; loaded(next); assertEquals(2,writes)
-        assertEquals(baseline.copy(paymentOffsetsDefault = setOf(7,3,1)),use.settings.first())
+        assertEquals(baseline.copy(renewalOffsets = setOf(7,3,1)),use.settings.first())
     }
     @Test fun productionSessionRetryKeepsSameDatasetAndReconnectsArchiveAndSettingsBeforeFinalRelease() = runBlocking {
         db.close(); lease.close()
@@ -128,8 +119,7 @@ class ArchiveSettingsIntegrationTest {
         }
         val owner = owner(src); val preferences = settings(owner); loaded(preferences)
         val archived = owner.perform { use ->
-            val s = use.createSubscription(SubscriptionDraft(UUID.randomUUID(),"Сессия",null,Money(49900,rub),RenewalMode.AUTO,
-                RenewalSchedule(RenewalAnchor.from(LocalDate.now()),Frequency(FrequencyUnit.MONTH,1))),Instant.now())
+            val s = use.createSubscription(SubscriptionDraft(id = UUID.randomUUID(), name = "Сессия", accountLabel = null, price = RubPrice(49900), schedule = ScheduleEdit(LocalDate.now(), Frequency(FrequencyUnit.MONTH,1))),Instant.now())
             use.changeLifecycle(s,LifecycleCommand.Archive,Instant.now())
         }
         val archive = withContext(Dispatchers.Main) { ArchiveViewModel(owner).also { store.put("archive",it) } }

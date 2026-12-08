@@ -1,212 +1,439 @@
 package com.glebskorobogatov.subscriptiontracker.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
+import com.glebskorobogatov.subscriptiontracker.data.settings.MinutesPerDay
+import com.glebskorobogatov.subscriptiontracker.data.settings.minuteOfDay
+import com.glebskorobogatov.subscriptiontracker.data.settings.reminderTimeAtMinute
+import com.glebskorobogatov.subscriptiontracker.notifications.NotificationAccess
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
-import java.time.format.DateTimeFormatter
-import java.util.Locale
+import java.time.LocalTime
+
+/** Explicit saver for the whole state: the old nullable Boolean MutableState must never be
+ * restored by the new non-null MutableState saver (which could retain a null value). */
+internal val renewalOffsetsDialogSaver = Saver<MutableState<Boolean>,Any>(
+    save = { if(it.value) "renewal-offsets" else "closed" },
+    restore = { mutableStateOf(it == "renewal-offsets") },
+)
 
 @Composable
-fun SettingsScreen(vm: SettingsViewModel, notifications: com.glebskorobogatov.subscriptiontracker.notifications.NotificationAccess? = null,
-    onNotificationSettings: () -> Unit = {}) {
+fun SettingsScreen(vm: SettingsViewModel, notifications: NotificationAccess? = null,
+    onNotificationSettings: () -> Unit = {},onArchive: () -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val version = remember(context) {
         @Suppress("DEPRECATION")
         context.packageManager.getPackageInfo(context.packageName,0).versionName.orEmpty()
     }
-    SettingsPane(state,version,vm::setTheme,vm::openTime,vm::setOffset,vm::retryRead,vm::retryWrite,notifications,onNotificationSettings)
-    if(state.timeOpen) SettingsTimeDialog(state,vm::changeTimeInput,vm::confirmTimeInput,vm::dismissTime)
+    SettingsPane(state,version,vm::setTheme,vm::setOffset,vm::retryRead,vm::retryWrite,notifications,
+        onNotificationSettings,onArchive,vm::setAnimations,vm::setReminderTime)
 }
 
 /** UI-only dialog selection. Preference writes and retry identity still belong to SettingsViewModel. */
 @Composable
-internal fun SettingsPane(state: SettingsUiState,version: String,onTheme: (Theme) -> Unit,onOpenTime: () -> Unit,
-    onOffset: (Boolean,Int,Boolean) -> Unit,onRetryRead: () -> Unit,onRetryWrite: () -> Unit,
-    notifications: com.glebskorobogatov.subscriptiontracker.notifications.NotificationAccess? = null,
-    onNotificationSettings: () -> Unit = {}) {
-    var paymentDialog by rememberSaveable { mutableStateOf<Boolean?>(null) }
+internal fun SettingsPane(state: SettingsUiState,version: String,onTheme: (Theme) -> Unit,
+    onOffset: (Int,Boolean) -> Unit,onRetryRead: () -> Unit,onRetryWrite: () -> Unit,
+    notifications: NotificationAccess? = null,
+    onNotificationSettings: () -> Unit = {},onArchive: () -> Unit = {},onAnimations: (Boolean) -> Unit = {},
+    onReminderTime: (LocalTime) -> Boolean = { false }) {
+    val scroll = rememberScrollState()
+    BindRootScroll(TrackerTab.Settings, scroll, canHide = state.data != null)
+    val chrome = LocalRootContentPadding.current
+    var offsetsOpen by rememberSaveable(saver = renewalOffsetsDialogSaver) { mutableStateOf(false) }
+    var reminderTimeInitial by rememberSaveable { mutableStateOf<Int?>(null) }
+    var reminderTimeSubmitted by rememberSaveable { mutableStateOf<Int?>(null) }
     val enabled = state.phase == SettingsPhase.Content && !state.pending
-    val title = stringResource(R.string.settings_time_title)
-    val scrollTitle = scrollDialogHeading()
+    val savedTime = state.data?.reminderLocalTime?.minuteOfDay()
+    LaunchedEffect(reminderTimeSubmitted, savedTime, enabled) {
+        if (reminderTimeSubmitted != null && reminderTimeSubmitted == savedTime && enabled) {
+            reminderTimeInitial = null
+            reminderTimeSubmitted = null
+        }
+    }
     ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(lineHeightStyle =
         LineHeightStyle(LineHeightStyle.Alignment.Center,LineHeightStyle.Trim.None))) {
-        Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = TrackerDimensions.screenPadding)
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).imePadding().verticalScroll(scroll)
+            .padding(top = chrome.calculateTopPadding(),bottom = chrome.calculateBottomPadding())
+            .padding(horizontal = trackerPageHorizontalPadding())
             .testTag("settings_screen")) {
-            if(paymentDialog == null) SettingsFeedback(state,onRetryRead,onRetryWrite)
+            if (!offsetsOpen && reminderTimeInitial == null) SettingsFeedback(state,onRetryRead,onRetryWrite)
             state.data?.let { settings ->
-                SettingsHeading(R.string.settings_appearance)
-                Column(Modifier.selectableGroup()) {
-                    listOf(Theme.SYSTEM to R.string.settings_theme_system,Theme.LIGHT to R.string.settings_theme_light,Theme.DARK to R.string.settings_theme_dark).forEach { (theme,label) ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = TrackerDimensions.minimumTouchTarget)
-                            .selectable(settings.theme == theme,enabled = enabled,role = Role.RadioButton,onClick = { onTheme(theme) })
-                            .testTag("settings_theme_${theme.name}"),horizontalArrangement = Arrangement.spacedBy(12.dp),verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(settings.theme == theme,onClick = null,enabled = enabled)
-                            Text(stringResource(label),Modifier.weight(1f).padding(vertical = 12.dp))
-                        }
-                    }
+                SettingsCard(R.string.settings_appearance) {
+                    ThemeChoices(settings.theme,enabled,onTheme)
+                    AnimationSwitch(settings.animationsEnabled,enabled,onAnimations)
                 }
-                SettingsHeading(R.string.settings_reminders)
-                ReminderTimeRow(settings.reminderLocalTime.format(DateTimeFormatter.ofPattern("HH:mm",Locale.ROOT)),enabled,onOpenTime)
+                NotificationSettings(
+                    time = settings.reminderLocalTime,
+                    offsets = settings.renewalOffsets,
+                    offsetsEnabled = enabled,
+                    onOffsets = { offsetsOpen = true },
+                    onTime = { reminderTimeInitial = settings.reminderLocalTime.minuteOfDay() },
+                    access = notifications,
+                    onNotificationSettings = onNotificationSettings,
+                )
+                HorizontalDivider(Modifier.padding(top = TrackerDimensions.sectionSpacing), color = TrackerDesign.colors.divider)
+                TrackerListRow(
+                    title = stringResource(R.string.archive),
+                    modifier = Modifier.testTag("settings_archive").semantics {
+                        heading()
+                        role = Role.Button
+                    },
+                    leading = { Icon(ImageVector.vectorResource(R.drawable.ic_archive), null, tint = TrackerDesign.colors.textSecondary) },
+                    trailing = { Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = TrackerDesign.colors.textSecondary) },
+                    onClick = onArchive,
+                )
                 HorizontalDivider(color = TrackerDesign.colors.divider)
-                listOf(true to R.string.settings_payment_offsets,false to R.string.settings_cancel_offsets).forEach { (payment,label) ->
-                    val summary = offsetSummary(if(payment) settings.paymentOffsetsDefault else settings.cancellationOffsetsDefault,payment)
-                    Row(Modifier.fillMaxWidth().heightIn(min = TrackerDimensions.minimumTouchTarget)
-                        .clickable(enabled = enabled,role = Role.Button) { paymentDialog = payment }
-                        .testTag(if(payment) "settings_payment_offsets" else "settings_cancellation_offsets").padding(vertical = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(stringResource(label),style = MaterialTheme.typography.titleSmall)
-                            Text(summary,color = TrackerDesign.colors.textSecondary,style = MaterialTheme.typography.bodySmall)
-                        }
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward,null,tint = TrackerDesign.colors.textSecondary)
-                    }
-                    HorizontalDivider(color = TrackerDesign.colors.divider)
-                }
-                notifications?.let { access ->
-                    SettingsHeading(R.string.notifications_heading)
-                    Text(stringResource(when {
-                        !access.runtimeGranted -> R.string.notifications_permission_required
-                        !access.appEnabled -> R.string.notifications_system_disabled
-                        else -> R.string.notifications_allowed
-                    }))
-                    if (!access.paymentsEnabled) Text(stringResource(R.string.notifications_payment_disabled))
-                    if (!access.cancellationsEnabled) Text(stringResource(R.string.notifications_cancel_disabled))
-                    TextButton(onClick = onNotificationSettings) { Text(stringResource(R.string.notifications_settings)) }
-                }
-                Text(stringResource(R.string.notifications_best_effort),Modifier.padding(top = 16.dp),color = TrackerDesign.colors.textSecondary,style = MaterialTheme.typography.bodySmall)
-                SettingsHeading(R.string.settings_data)
-                Text(stringResource(R.string.settings_data_note),color = TrackerDesign.colors.textSecondary)
-                SettingsHeading(R.string.settings_about)
-                Text(stringResource(if(version.isBlank()) R.string.settings_version_unknown else R.string.settings_version,version),Modifier.testTag("settings_version"),style = MaterialTheme.typography.titleSmall)
-                Text(stringResource(R.string.settings_local_note),Modifier.padding(top = 8.dp),color = TrackerDesign.colors.textSecondary)
+                SettingsAbout(version)
                 Spacer(Modifier.height(32.dp))
             }
         }
-        paymentDialog?.let { payment ->
-            val selected = if(payment) state.data?.paymentOffsetsDefault.orEmpty() else state.data?.cancellationOffsetsDefault.orEmpty()
-            val title = stringResource(if(payment) R.string.settings_payment_offsets else R.string.settings_cancel_offsets)
+        if (offsetsOpen) {
+            val selected = state.data?.renewalOffsets.orEmpty()
+            val title = stringResource(R.string.settings_reminders_dialog_title)
             val scrollTitle = scrollDialogHeading()
-            AlertDialog(onDismissRequest = { paymentDialog = null },modifier = Modifier.imePadding().testTag("settings_offsets_dialog").semantics { paneTitle = title },
+            AlertDialog(onDismissRequest = { offsetsOpen = false },modifier = Modifier.imePadding().testTag("settings_offsets_dialog").semantics { paneTitle = title },
                 shape = TrackerShapes.card,containerColor = TrackerDesign.colors.surfaceRaised,tonalElevation = 0.dp,
-                title = if(scrollTitle) null else ({ Text(title) }),text = {
-                    Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                title = if(scrollTitle) null else ({ TrackerDialogHeading(title) }),text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if(scrollTitle) TrackerDialogHeading(title)
                         SettingsFeedback(state,onRetryRead,onRetryWrite)
-                        Text(stringResource(R.string.settings_offsets_immediate),color = TrackerDesign.colors.textSecondary)
+                        Text(stringResource(R.string.settings_reminders_before_renewal),style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.settings_reminders_all_active),color = TrackerDesign.colors.textSecondary)
+                        Text(stringResource(R.string.settings_reminders_autosave),color = TrackerDesign.colors.textSecondary,
+                            style = MaterialTheme.typography.bodySmall)
                         listOf(7,3,1,0).forEach { day ->
-                            val text = offsetText(day,payment)
-                            val description = stringResource(R.string.settings_offset_description,stringResource(if(payment) R.string.settings_payment_offsets else R.string.settings_cancel_offsets),text)
+                            val text = offsetText(day)
+                            val description = stringResource(R.string.settings_offset_description,stringResource(R.string.settings_payment_offsets),text)
                             Row(Modifier.fillMaxWidth().heightIn(min = TrackerDimensions.minimumTouchTarget)
-                                .toggleable(day in selected,enabled = enabled,role = Role.Checkbox,onValueChange = { onOffset(payment,day,it) })
-                                .semantics { contentDescription = description }.testTag("settings_${if(payment) "payment" else "cancellation"}_$day"),
+                                .toggleable(day in selected,enabled = enabled,role = Role.Checkbox,onValueChange = { onOffset(day,it) })
+                                .semantics { contentDescription = description }.testTag("settings_payment_$day"),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(day in selected,onCheckedChange = null,enabled = enabled)
-                                Text(text,Modifier.weight(1f).padding(vertical = 12.dp))
+                                Text(text,Modifier.weight(1f).padding(vertical = 6.dp))
                             }
                         }
                         if(selected.isEmpty() && state.data != null) Text(stringResource(R.string.settings_offsets_empty))
                     }
-                },confirmButton = { TrackerSecondaryButton(stringResource(R.string.settings_done),{ paymentDialog = null }) })
+                },confirmButton = { TrackerSecondaryButton(stringResource(R.string.settings_done),{ offsetsOpen = false }) })
+        }
+        reminderTimeInitial?.takeIf { it in 0 until MinutesPerDay }?.let { minute ->
+            val submitted = reminderTimeSubmitted != null
+            val saveError = state.error.takeIf { submitted }
+            ReminderTimeDialog(
+                time = reminderTimeAtMinute(minute),
+                enabled = enabled && !submitted,
+                saving = submitted && saveError == null,
+                error = saveError,
+                onDismiss = {
+                    if (reminderTimeSubmitted == null || saveError != null) {
+                        reminderTimeInitial = null
+                        reminderTimeSubmitted = null
+                    }
+                },
+                onConfirm = { time ->
+                    if (enabled && reminderTimeSubmitted == null && onReminderTime(time)) {
+                        reminderTimeSubmitted = time.minuteOfDay()
+                    }
+                },
+                onRetry = {
+                    if (state.pending && state.phase == SettingsPhase.Content) onRetryWrite()
+                    else {
+                        reminderTimeSubmitted = null
+                        onRetryRead()
+                    }
+                },
+            )
         }
     }
 }
 
-@Composable private fun SettingsHeading(label: Int) {
-    Text(stringResource(label),Modifier.padding(top = 24.dp,bottom = 8.dp).semantics { heading() },style = MaterialTheme.typography.titleSmall)
+@Composable
+private fun NotificationSettings(
+    time: LocalTime,
+    offsets: Set<Int>,
+    offsetsEnabled: Boolean,
+    onOffsets: () -> Unit,
+    onTime: () -> Unit,
+    access: NotificationAccess?,
+    onNotificationSettings: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = TrackerDimensions.sectionSpacing),
+        verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
+    ) {
+        Text(
+            stringResource(R.string.settings_section_notifications),
+            Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleSmall,
+        )
+        ReminderTimeRow(time, offsetsEnabled, onTime)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = TrackerDimensions.minimumTouchTarget)
+                .clickable(enabled = offsetsEnabled, role = Role.Button, onClick = onOffsets)
+                .testTag("settings_payment_offsets").padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.settings_payment_offsets), style = MaterialTheme.typography.titleSmall)
+                Text(offsetSummary(offsets), color = TrackerDesign.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+            SettingsNavigationArrow()
+        }
+        if (access != null) {
+            NotificationAccessCard(access, onNotificationSettings)
+        }
+        Text(
+            stringResource(R.string.notifications_best_effort),
+            color = TrackerDesign.colors.textSecondary,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
 }
 
-@Composable private fun offsetText(day: Int,payment: Boolean) = stringResource(
-    if(day == 0) { if(payment) R.string.settings_payment_day else R.string.settings_event_day } else R.string.settings_days_before,day)
+@Composable
+private fun SettingsNavigationArrow() {
+    Icon(
+        Icons.AutoMirrored.Filled.ArrowForward,
+        contentDescription = null,
+        modifier = Modifier.size(30.dp),
+        tint = TrackerDesign.colors.textSecondary,
+    )
+}
 
-@Composable private fun offsetSummary(offsets: Set<Int>,payment: Boolean): String =
-    if(offsets.isEmpty()) stringResource(R.string.settings_offsets_empty)
-    else offsets.sortedDescending().map { offsetText(it,payment) }.joinToString(", ")
+@Composable
+private fun NotificationAccessCard(access: NotificationAccess, onOpenSettings: () -> Unit) {
+    val allowed = access.runtimeGranted && access.appEnabled
+    val colors = TrackerDesign.colors
+    val icon = if (allowed) R.drawable.ic_notifications_enabled else R.drawable.ic_notifications_blocked
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = TrackerShapes.field,
+        color = if (allowed) colors.surfaceSubtle else colors.error.copy(alpha = 0.1f).compositeOver(colors.surface),
+    ) {
+        if (allowed) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = TrackerDimensions.minimumTouchTarget)
+                    .clickable(role = Role.Button, onClick = onOpenSettings)
+                    .testTag("settings_android_notifications").padding(TrackerDimensions.itemSpacing),
+                horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(ImageVector.vectorResource(icon), null, tint = colors.statusCalm)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(stringResource(R.string.notifications_heading), style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        stringResource(R.string.settings_notifications_allowed),
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = colors.textSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (!access.renewalsEnabled) {
+                        Text(stringResource(R.string.notifications_payment_disabled), color = colors.textSecondary,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                SettingsNavigationArrow()
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().padding(TrackerDimensions.contentSpacing),
+                verticalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
+            ) {
+                Row(
+                    Modifier.testTag("settings_notification_status").semantics(mergeDescendants = true) {
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(TrackerDimensions.itemSpacing),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Icon(ImageVector.vectorResource(icon), null, tint = colors.error)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.notifications_heading), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.settings_notifications_denied), color = colors.error,
+                            style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.settings_notifications_denied_explanation), color = colors.textSecondary,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                TrackerOutlineButton(
+                    stringResource(R.string.settings_notifications_allow),
+                    onOpenSettings,
+                    Modifier.testTag("settings_android_notifications"),
+                )
+            }
+        }
+    }
+}
 
-/** Preserve the label's width: the large-font layout gives the value its own horizontal line. */
-@Composable internal fun ReminderTimeRow(value: String,enabled: Boolean,onClick: () -> Unit) {
-    val description = stringResource(R.string.settings_time,value)
-    val titleStyle = MaterialTheme.typography.titleSmall.copy(lineHeightStyle =
-        LineHeightStyle(LineHeightStyle.Alignment.Center,LineHeightStyle.Trim.None))
-    val clockWidth = with(LocalDensity.current) { titleStyle.fontSize.toDp() } * 4
-    val captionStyle = MaterialTheme.typography.bodySmall.copy(lineHeightStyle =
-        LineHeightStyle(LineHeightStyle.Alignment.Center,LineHeightStyle.Trim.None))
+@Composable
+private fun SettingsAbout(version: String) {
+    Column(
+        Modifier.fillMaxWidth().padding(top = TrackerDimensions.sectionSpacing),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            stringResource(R.string.settings_about),
+            Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Text(
+            if (version.isBlank()) stringResource(R.string.settings_version_unknown) else stringResource(R.string.settings_version, version),
+            Modifier.testTag("settings_version"),
+            color = TrackerDesign.colors.textSecondary,
+        )
+        Text(stringResource(R.string.settings_data), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.settings_data_note), color = TrackerDesign.colors.textSecondary)
+        Text(stringResource(R.string.settings_local_note), color = TrackerDesign.colors.textSecondary)
+    }
+}
+
+@Composable private fun SettingsCard(title: Int,content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(title),Modifier.semantics { heading() },style = MaterialTheme.typography.titleSmall)
+        Surface(shape = TrackerShapes.card,color = TrackerDesign.colors.surfaceSubtle,tonalElevation = 0.dp) {
+            Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement = Arrangement.spacedBy(12.dp),content = content)
+        }
+    }
+}
+
+@Composable private fun ThemeChoices(selected: Theme,enabled: Boolean,onTheme: (Theme) -> Unit) {
+    val options = listOf(
+        Theme.LIGHT to stringResource(R.string.settings_theme_light),
+        Theme.DARK to stringResource(R.string.settings_theme_dark),
+        Theme.SYSTEM to stringResource(R.string.settings_theme_system),
+    )
+    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+        val spacing = TrackerDimensions.itemSpacing
+        val density = LocalDensity.current
+        val cellWidth = with(density) { (constraints.maxWidth - spacing.roundToPx() * (options.size - 1)) / options.size }
+        val minimumWidth = with(density) { TrackerDimensions.minimumTouchTarget.roundToPx() }
+        val measurer = rememberTextMeasurer()
+        val style = MaterialTheme.typography.bodyMedium
+        val fitsInRow = cellWidth >= minimumWidth && options.all { (_, label) ->
+            // Let the system label wrap at spaces, while keeping each word intact.
+            label.split(' ').all { word -> measurer.measure(word, style, softWrap = false).size.width <= cellWidth } &&
+                !measurer.measure(label, style, maxLines = 2, constraints = Constraints(maxWidth = cellWidth)).hasVisualOverflow
+        }
+        if (fitsInRow) Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
+            options.forEach { (theme, label) ->
+                ThemeChoice(theme, label, selected == theme, enabled, stacked = false, onTheme, Modifier.weight(1f))
+            }
+        } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (theme, label) -> ThemeChoice(theme, label, selected == theme, enabled, stacked = true, onTheme) }
+        }
+    }
+}
+
+@Composable private fun ThemeChoice(theme: Theme,label: String,selected: Boolean,enabled: Boolean,stacked: Boolean,
+    onTheme: (Theme) -> Unit,modifier: Modifier = Modifier) {
+    val description = stringResource(if(selected) R.string.tracker_selected else R.string.tracker_not_selected)
+    val reveal = rememberThemeRevealClick(theme, onTheme)
+    val revealOrigin = Modifier.testTag("settings_thumbnail_${theme.name}").onGloballyPositioned(reveal::positionThumbnail)
+    val choice = modifier.fillMaxWidth().heightIn(min = TrackerDimensions.minimumTouchTarget)
+        .selectable(selected, enabled = enabled, role = Role.RadioButton) { if (!selected) reveal.select() }
+        .semantics { stateDescription = description }.testTag("settings_theme_${theme.name}")
+    if(stacked) Row(choice,horizontalArrangement = Arrangement.spacedBy(12.dp),verticalAlignment = Alignment.CenterVertically) {
+        ThemeThumbnail(theme,selected,revealOrigin.size(width = 72.dp,height = 84.dp))
+        Text(label,Modifier.weight(1f),style = MaterialTheme.typography.bodyMedium)
+    } else Column(choice,horizontalAlignment = Alignment.CenterHorizontally) {
+        ThemeThumbnail(theme,selected,revealOrigin.fillMaxWidth().height(84.dp))
+        Text(label,Modifier.fillMaxWidth().padding(top = 8.dp),style = MaterialTheme.typography.bodyMedium,textAlign = TextAlign.Center)
+    }
+}
+
+@Composable private fun ThemeThumbnail(theme: Theme,selected: Boolean,modifier: Modifier) {
+    Box(modifier.then(if(selected) Modifier.border(2.dp,TrackerDesign.colors.textPrimary,TrackerShapes.field) else Modifier).clip(TrackerShapes.field)) {
+        ThemePreview(theme,Modifier.fillMaxSize())
+        if(selected) Box(Modifier.align(Alignment.TopEnd).padding(4.dp).testTag("settings_theme_check")) {
+            Box(Modifier.size(20.dp).background(TrackerDesign.colors.surface,CircleShape).clearAndSetSemantics {},
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Check,null,Modifier.size(14.dp),tint = TrackerDesign.colors.textPrimary)
+            }
+        }
+    }
+}
+
+@Composable private fun ThemePreview(theme: Theme,modifier: Modifier) {
+    if(theme == Theme.SYSTEM) Row(modifier) {
+        ThemePreviewFace(LightTrackerColors,Modifier.weight(1f).fillMaxHeight())
+        ThemePreviewFace(DarkTrackerColors,Modifier.weight(1f).fillMaxHeight())
+    } else ThemePreviewFace(if(theme == Theme.DARK) DarkTrackerColors else LightTrackerColors,modifier)
+}
+
+@Composable private fun ThemePreviewFace(colors: TrackerColors,modifier: Modifier) {
+    Column(modifier.background(colors.background).padding(horizontal = 6.dp,vertical = 8.dp),verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.fillMaxWidth(0.7f).height(6.dp).background(colors.textPrimary,CircleShape))
+        Box(Modifier.fillMaxWidth().height(5.dp).background(colors.surfaceSubtle,CircleShape))
+        Box(Modifier.fillMaxWidth(0.62f).height(5.dp).background(colors.textSecondary.copy(alpha = 0.55f),CircleShape))
+        Spacer(Modifier.weight(1f))
+        Box(Modifier.align(Alignment.CenterHorizontally).width(26.dp).height(8.dp).background(colors.surfaceRaised,CircleShape))
+    }
+}
+
+@Composable private fun AnimationSwitch(enabledValue: Boolean,enabled: Boolean,onChange: (Boolean) -> Unit) {
+    val value = stringResource(if(enabledValue) R.string.settings_animations_on else R.string.settings_animations_off)
     Row(Modifier.fillMaxWidth().heightIn(min = TrackerDimensions.minimumTouchTarget)
-        .clickable(enabled = enabled,role = Role.Button,onClick = onClick).semantics { stateDescription = description }
-        .testTag("settings_time").padding(vertical = 16.dp),horizontalArrangement = Arrangement.spacedBy(12.dp),verticalAlignment = Alignment.CenterVertically) {
-        Icon(ImageVector.vectorResource(R.drawable.ic_clock),null,Modifier.size(24.dp),tint = TrackerDesign.colors.textSecondary)
-        BoxWithConstraints(Modifier.weight(1f)) {
-            @Composable fun label(modifier: Modifier = Modifier) { Column(modifier,verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(R.string.settings_notification_time),Modifier.fillMaxWidth().testTag("settings_time_label"),style = titleStyle)
-                Text(stringResource(R.string.settings_time_subtitle),Modifier.fillMaxWidth().testTag("settings_time_subtitle"),color = TrackerDesign.colors.textSecondary,style = captionStyle)
-            } }
-            @Composable fun time() {
-                Text(value,Modifier.width(clockWidth).testTag("settings_time_value"),style = titleStyle,maxLines = 1,textAlign = TextAlign.End)
-                Icon(Icons.AutoMirrored.Filled.ArrowForward,null,tint = TrackerDesign.colors.textSecondary)
-            }
-            if(maxWidth < 240.dp || LocalDensity.current.fontScale >= 1.5f) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                label()
-                Row(Modifier.align(Alignment.End),horizontalArrangement = Arrangement.spacedBy(12.dp),verticalAlignment = Alignment.CenterVertically) { time() }
-            } else Row(horizontalArrangement = Arrangement.spacedBy(12.dp),verticalAlignment = Alignment.CenterVertically) {
-                label(Modifier.weight(1f)); time()
-            }
+        .toggleable(enabledValue,enabled = enabled,role = Role.Switch,onValueChange = onChange)
+        .testTag("settings_animations"),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(R.string.settings_animations),style = MaterialTheme.typography.titleSmall)
+            Text(value,color = TrackerDesign.colors.textSecondary,style = MaterialTheme.typography.bodySmall)
         }
+        Switch(enabledValue,onCheckedChange = null,enabled = enabled,
+            modifier = Modifier.testTag("settings_animation_switch").clearAndSetSemantics {},
+            colors = SwitchDefaults.colors(checkedThumbColor = TrackerDesign.colors.primaryButtonText,checkedTrackColor = TrackerDesign.colors.primaryButtonBg,
+                uncheckedThumbColor = TrackerDesign.colors.surface,uncheckedTrackColor = TrackerDesign.colors.divider,uncheckedBorderColor = TrackerDesign.colors.textSecondary))
     }
 }
+
+@Composable private fun offsetText(day: Int) = stringResource(
+    if(day == 0) R.string.settings_payment_day else R.string.settings_days_before,day)
+
+@Composable private fun offsetSummary(offsets: Set<Int>): String =
+    if(offsets.isEmpty()) stringResource(R.string.settings_offsets_empty)
+    else offsets.sortedDescending().map { offsetText(it) }.joinToString(", ")
 
 @Composable private fun SettingsFeedback(state: SettingsUiState,onRetryRead: () -> Unit,onRetryWrite: () -> Unit) {
-    if(state.phase == SettingsPhase.Loading || state.phase == SettingsPhase.Saving) {
+    if(state.phase == SettingsPhase.Loading || (state.phase == SettingsPhase.Saving && state.data == null)) {
         CircularProgressIndicator(Modifier.padding(top = 12.dp)); Text(stringResource(if(state.phase == SettingsPhase.Loading) R.string.settings_loading else R.string.settings_saving))
     }
     state.error?.let { Text(stringResource(it),color = TrackerDesign.colors.error,modifier = Modifier.padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }) }
     if(state.phase == SettingsPhase.Error || state.pending && state.phase != SettingsPhase.Saving) {
         TrackerSecondaryButton(stringResource(R.string.retry_loading),onRetryRead)
         if(state.pending && state.phase == SettingsPhase.Content) TrackerSecondaryButton(stringResource(R.string.settings_retry_write),onRetryWrite)
-    }
-}
-
-@Composable internal fun SettingsTimeDialog(state: SettingsUiState,onChange: (Boolean,String) -> Unit,onConfirm: () -> Unit,onDismiss: () -> Unit) {
-    val enabled = state.phase == SettingsPhase.Content && !state.pending
-    val title = stringResource(R.string.settings_time_title)
-    val scrollTitle = scrollDialogHeading()
-    ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(lineHeightStyle =
-        LineHeightStyle(LineHeightStyle.Alignment.Center,LineHeightStyle.Trim.None))) {
-        AlertDialog(onDismissRequest = onDismiss,modifier = Modifier.imePadding().testTag("settings_time_dialog").semantics { paneTitle = title },shape = TrackerShapes.card,
-            containerColor = TrackerDesign.colors.surfaceRaised,tonalElevation = 0.dp,title = if(scrollTitle) null else ({ Text(title) }),text = {
-            Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if(scrollTitle) TrackerDialogHeading(title)
-                Text(stringResource(R.string.settings_time_format),color = TrackerDesign.colors.textSecondary)
-                TrackerTextField(state.hourInput,{ onChange(true,it) },stringResource(R.string.settings_hours),inputModifier = Modifier.testTag("settings_hours"),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),enabled = enabled,errorMessage = state.timeError?.let { stringResource(it) })
-                TrackerTextField(state.minuteInput,{ onChange(false,it) },stringResource(R.string.settings_minutes),inputModifier = Modifier.testTag("settings_minutes"),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),enabled = enabled,errorMessage = state.timeError?.let { stringResource(it) })
-            }
-        },confirmButton = { TrackerPrimaryButton(stringResource(R.string.settings_apply_time),onConfirm,enabled = enabled) },
-            dismissButton = { TrackerSecondaryButton(stringResource(R.string.details_cancel),onDismiss) })
     }
 }

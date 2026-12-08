@@ -1,8 +1,8 @@
 package com.glebskorobogatov.subscriptiontracker.notifications
 
+import com.glebskorobogatov.subscriptiontracker.presentation.formatCalendarDate
 import com.glebskorobogatov.subscriptiontracker.data.reminders.ReminderPresentation
 import com.glebskorobogatov.subscriptiontracker.domain.reminders.*
-import java.time.format.DateTimeFormatter
 
 interface ReminderWords {
     fun text(key: String, vararg arguments: Any): String
@@ -14,19 +14,17 @@ data class ReminderCopy(val title: String, val body: String)
 object ReminderText {
     fun render(presentation: ReminderPresentation, message: ReminderMessage, words: ReminderWords): ReminderCopy {
         require(message.reasons.isNotEmpty())
-        val cancellation = message.reasons.any { it.eventType == ReminderEventType.CANCELLATION }
-        val title = words.text(if (cancellation) "cancel_title" else "payment_title", presentation.name)
-        val body = message.reasons.sortedBy { it.eventType.name }.joinToString("\n") { reason ->
+        val title = words.text("payment_title", presentation.name)
+        val body = message.reasons.sortedWith(compareBy({ it.targetDate },{ it.eventType.name })).joinToString("\n") { reason ->
             require(reason.daysRemaining >= 0)
             val whenText = when (reason.daysRemaining) {
                 0L -> words.text("today")
                 1L -> words.text("tomorrow")
                 else -> words.text("in_days", words.days(reason.daysRemaining))
             }
-            val date = reason.targetDate.format(DateTimeFormatter.ofPattern("dd.MM.uuuu"))
-            if (reason.eventType == ReminderEventType.PAYMENT) words.text("payment_body", whenText,
+            val date = reason.targetDate.formatCalendarDate()
+            words.text("payment_body", whenText,
                 presentation.price.format(), presentation.price.currency.value, date)
-            else words.text("cancel_body", whenText, date)
         }
         return ReminderCopy(title, body)
     }

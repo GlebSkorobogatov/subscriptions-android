@@ -8,17 +8,36 @@ import java.time.LocalTime
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
+private const val COST_RANKING = "costRankingPeriod"
+private const val RENEWAL_TIME = "renewalTime"
+
 enum class SettingsPhase { Loading, Content, Saving, Error }
 data class SettingsUiState(val phase: SettingsPhase = SettingsPhase.Loading,val data: Settings? = null,
-    val error: Int? = null,val pending: Boolean = false,val timeOpen: Boolean = false,val hour: Int = 9,val minute: Int = 0,
-    val timeError: Int? = null,val hourInput: String = "09",val minuteInput: String = "00")
+    val error: Int? = null,val pending: Boolean = false, val rankingPending: Boolean = false)
 
 /** Activity owner: one settings reader supplies both the theme and the settings route. */
-class SettingsViewModel(private val saved: SavedStateHandle,private val owner: SubscriptionsViewModel): ViewModel() {
-    private val mutable = MutableStateFlow(SettingsUiState(pending = saved.contains("intent"),timeOpen = saved["timeOpen"] ?: false,
-        hour = saved["hour"] ?: 9,minute = saved["minute"] ?: 0,
-        hourInput = saved["hourInput"] ?: (saved.get<Int>("hour") ?: 9).toString().padStart(2,'0'),
-        minuteInput = saved["minuteInput"] ?: (saved.get<Int>("minute") ?: 0).toString().padStart(2,'0')))
+class SettingsViewModel(
+    private val saved: SavedStateHandle,
+    private val owner: SubscriptionsViewModel,
+    private val onThemePersisted: (Theme) -> Unit = {},
+): ViewModel() {
+    private fun restorePending(): Boolean {
+        listOf("timeOpen","hour","minute","hourInput","minuteInput").forEach { saved.remove<Any>(it) }
+        val intent = saved.get<HashMap<String,String>>("intent")
+        if (intent != null && !runCatching {
+            applySetting(Settings(),intent)
+        }.isSuccess) saved.remove<Any>("intent")
+        return saved.contains("intent")
+    }
+    private val mutable = MutableStateFlow(SettingsUiState(
+        pending = restorePending(),
+        rankingPending = saved.get<HashMap<String,String>>("intent")?.get("kind") == COST_RANKING,
+    ))
+
+    private fun isCurrent(intent: Map<String,String>): Boolean = when (intent["kind"]) {
+        COST_RANKING, RENEWAL_TIME -> intent["dataset"] == owner.activeDatasetId()?.toString().orEmpty()
+        else -> true
+    }
     val state = mutable.asStateFlow()
     private val attempts = MutableStateFlow(0)
     private var discardPendingAfterRead = false
@@ -27,12 +46,19 @@ class SettingsViewModel(private val saved: SavedStateHandle,private val owner: S
         combine(owner.generation,attempts) { generation,attempt -> generation to attempt }.collectLatest {
             mutable.value = state.value.copy(phase = SettingsPhase.Loading,error = null)
             try {
-                check(owner.state.first { it !is SubscriptionsUiState.Loading } !is SubscriptionsUiState.Error)
+                check(owner.state.first { it !is SubscriptionsUiState.Loading } .let { it !is SubscriptionsUiState.Error && it !is SubscriptionsUiState.StorageBlocked })
                 owner.settings().collect { value ->
+                    onThemePersisted(value.theme)
                     if(discardPendingAfterRead) { saved.remove<HashMap<String,String>>("intent"); discardPendingAfterRead = false }
+                    val intent = saved.get<HashMap<String,String>>("intent")
+                    val obsolete = intent != null && !isCurrent(intent)
+                    if (obsolete) saved.remove<HashMap<String,String>>("intent")
                     val pending = saved.contains("intent")
-                    mutable.value = state.value.copy(data = value,phase = if(state.value.phase == SettingsPhase.Saving) SettingsPhase.Saving else SettingsPhase.Content,
-                        pending = pending,error = if(pending && state.value.phase != SettingsPhase.Saving) R.string.settings_uncertain else null)
+                    val saving = state.value.phase == SettingsPhase.Saving && !obsolete
+                    val uncertain = pending && !saving || obsolete && intent?.get("kind") == RENEWAL_TIME
+                    mutable.value = state.value.copy(data = value,phase = if(saving) SettingsPhase.Saving else SettingsPhase.Content,
+                        pending = pending, rankingPending = pending && intent?.get("kind") == COST_RANKING,
+                        error = if (uncertain) R.string.settings_uncertain else null)
                 }
             } catch(e: CancellationException) { throw e }
             catch(_: Exception) { mutable.value = state.value.copy(phase = SettingsPhase.Error,error = R.string.settings_load_error) }
@@ -46,39 +72,23 @@ class SettingsViewModel(private val saved: SavedStateHandle,private val owner: S
         attempts.value++
     }
     fun setTheme(value: Theme) = start(hashMapOf("kind" to "theme","value" to value.name))
-    fun setOffset(payment: Boolean,day: Int,enabled: Boolean) {
+    fun setCostRankingPeriod(period: CostRankingPeriod) {
+        if (state.value.data?.costRankingPeriod == period) return
+        start(hashMapOf("kind" to COST_RANKING, "value" to period.name,
+            "dataset" to owner.activeDatasetId()?.toString().orEmpty()))
+    }
+    fun setAnimations(enabled: Boolean) = start(hashMapOf("kind" to "animations","value" to enabled.toString()))
+    fun setReminderTime(value: LocalTime): Boolean {
+        require(value.second == 0 && value.nano == 0)
+        if (state.value.phase != SettingsPhase.Content || state.value.pending) return false
+        if (state.value.data?.reminderLocalTime == value) return true
+        start(hashMapOf("kind" to RENEWAL_TIME, "value" to value.minuteOfDay().toString(),
+            "dataset" to owner.activeDatasetId()?.toString().orEmpty()))
+        return true
+    }
+    fun setOffset(day: Int,enabled: Boolean) {
         require(day in setOf(7,3,1,0))
-        start(hashMapOf("kind" to if(payment) "payment" else "cancellation","day" to day.toString(),"enabled" to enabled.toString()))
-    }
-    fun openTime() {
-        val data = state.value.data ?: return
-        if(state.value.phase != SettingsPhase.Content || state.value.pending) return
-        saved["timeOpen"] = true; timeDraft(data.reminderLocalTime.hour,data.reminderLocalTime.minute)
-        mutable.value = state.value.copy(timeOpen = true,timeError = null)
-    }
-    fun timeDraft(hour: Int,minute: Int) {
-        saved["hour"] = hour; saved["minute"] = minute
-        saved["hourInput"] = hour.toString().padStart(2,'0'); saved["minuteInput"] = minute.toString().padStart(2,'0')
-        mutable.value = state.value.copy(hour = hour,minute = minute,timeError = null,
-            hourInput = hour.toString().padStart(2,'0'),minuteInput = minute.toString().padStart(2,'0'))
-    }
-    fun changeTimeInput(hour: Boolean,value: String) {
-        saved[if(hour) "hourInput" else "minuteInput"] = value
-        mutable.value = if(hour) state.value.copy(hourInput = value,timeError = null) else state.value.copy(minuteInput = value,timeError = null)
-    }
-    fun confirmTimeInput() {
-        val hour = state.value.hourInput; val minute = state.value.minuteInput
-        if(!hour.matches(Regex("[0-9]{1,2}")) || !minute.matches(Regex("[0-9]{1,2}"))) {
-            mutable.value = state.value.copy(timeError = R.string.settings_invalid_time); return
-        }
-        confirmTime(hour.toInt(),minute.toInt())
-    }
-    fun dismissTime() { saved["timeOpen"] = false; mutable.value = state.value.copy(timeOpen = false,timeError = null) }
-    fun confirmTime(hour: Int,minute: Int) {
-        val time = try { LocalTime.of(hour,minute) } catch(_: Exception) {
-            mutable.value = state.value.copy(timeError = R.string.settings_invalid_time); return
-        }
-        dismissTime(); start(hashMapOf("kind" to "time","value" to time.toString()))
+        start(hashMapOf("kind" to "payment","day" to day.toString(),"enabled" to enabled.toString()))
     }
     private fun start(intent: HashMap<String,String>) {
         if(state.value.phase != SettingsPhase.Content || state.value.pending) return
@@ -86,17 +96,47 @@ class SettingsViewModel(private val saved: SavedStateHandle,private val owner: S
     }
     fun retryWrite() {
         if(state.value.phase != SettingsPhase.Content) return
-        saved.get<HashMap<String,String>>("intent")?.let(::write)
+        val intent = saved.get<HashMap<String,String>>("intent") ?: return
+        if (isCurrent(intent)) write(intent) else retryRead()
     }
     private fun write(intent: Map<String,String>) {
-        mutable.value = state.value.copy(phase = SettingsPhase.Saving,error = null,pending = true)
+        val ranking = intent["kind"] == COST_RANKING
+        mutable.value = state.value.copy(phase = SettingsPhase.Saving,error = null,pending = true, rankingPending = ranking)
         operation = owner.viewModelScope.launch {
             try {
-                owner.perform { it.updateSettings { current -> applySetting(current,intent) } }
+                val persistedTimeSettings = owner.perform { use ->
+                    check(isCurrent(intent)) { "Preference belongs to a different dataset" }
+                    use.updateSettings { current -> applySetting(current,intent) }
+                    // Finish the time edit with the committed value even when the reader's
+                    // previous emission is still on screen.
+                    if (intent["kind"] == RENEWAL_TIME) use.settings.first() else null
+                }
+                if (saved.get<HashMap<String,String>>("intent") != intent) return@launch
+                check(isCurrent(intent)) { "Preference belongs to a different dataset" }
+                if (intent["kind"] == "theme") onThemePersisted(Theme.valueOf(intent.getValue("value")))
                 saved.remove<HashMap<String,String>>("intent")
-                mutable.value = state.value.copy(phase = SettingsPhase.Content,error = null,pending = false)
+                mutable.value = state.value.copy(
+                    phase = if (state.value.phase == SettingsPhase.Saving) SettingsPhase.Content else state.value.phase,
+                    data = persistedTimeSettings ?: state.value.data,
+                    error = state.value.error, pending = false, rankingPending = false,
+                )
             } catch(e: CancellationException) { throw e }
-            catch(_: Exception) { mutable.value = state.value.copy(phase = SettingsPhase.Content,error = R.string.settings_uncertain,pending = true) }
+            catch(_: Exception) {
+                if (saved.get<HashMap<String,String>>("intent") != intent) return@launch
+                if (!isCurrent(intent)) {
+                    saved.remove<HashMap<String,String>>("intent")
+                    val current = state.value
+                    mutable.value = current.copy(
+                        phase = if (current.phase == SettingsPhase.Saving) SettingsPhase.Content else current.phase,
+                        error = if (intent["kind"] == RENEWAL_TIME) R.string.settings_uncertain else current.error,
+                        pending = false, rankingPending = false,
+                    )
+                    return@launch
+                }
+                if (state.value.phase == SettingsPhase.Saving || state.value.phase == SettingsPhase.Content) {
+                    mutable.value = state.value.copy(phase = SettingsPhase.Content,error = R.string.settings_uncertain,pending = true)
+                }
+            }
         }
     }
 }
@@ -109,9 +149,10 @@ internal fun applySetting(current: Settings,intent: Map<String,String>): Setting
     }
     return when(intent.getValue("kind")) {
         "theme" -> current.copy(theme = Theme.valueOf(intent.getValue("value")))
-        "time" -> current.copy(reminderLocalTime = LocalTime.parse(intent.getValue("value")))
-        "payment" -> current.copy(paymentOffsetsDefault = offsets(current.paymentOffsetsDefault))
-        "cancellation" -> current.copy(cancellationOffsetsDefault = offsets(current.cancellationOffsetsDefault))
+        "payment" -> current.copy(renewalOffsets = offsets(current.renewalOffsets))
+        RENEWAL_TIME -> current.copy(reminderLocalTime = reminderTimeAtMinute(intent.getValue("value").toInt()))
+        COST_RANKING -> current.copy(costRankingPeriod = CostRankingPeriod.valueOf(intent.getValue("value")))
+        "animations" -> current.copy(animationsEnabled = intent.getValue("value").toBooleanStrict())
         else -> error("Unknown preference")
     }
 }

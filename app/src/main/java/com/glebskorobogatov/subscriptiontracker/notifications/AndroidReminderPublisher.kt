@@ -18,22 +18,20 @@ import java.util.UUID
 
 /** OS state is authoritative; a stored permission flag would become stale. */
 data class NotificationAccess(val runtimeGranted: Boolean, val appEnabled: Boolean,
-    val paymentsEnabled: Boolean, val cancellationsEnabled: Boolean) {
-    val usable get() = runtimeGranted && appEnabled && (paymentsEnabled || cancellationsEnabled)
+    val renewalsEnabled: Boolean) {
+    val usable get() = runtimeGranted && appEnabled && renewalsEnabled
     fun allows(message: ReminderMessage) = runtimeGranted && appEnabled && message.reasons.all {
-        if (it.eventType == ReminderEventType.PAYMENT) paymentsEnabled else cancellationsEnabled
+        it.eventType == ReminderEventType.RENEWAL && renewalsEnabled
     }
 }
 class AndroidReminderWords(context: Context) : ReminderWords {
     private val context = context.applicationContext
     override fun text(key: String, vararg arguments: Any) = context.getString(when (key) {
         "payment_title" -> R.string.notification_payment_title
-        "cancel_title" -> R.string.notification_cancel_title
         "today" -> R.string.notification_today
         "tomorrow" -> R.string.notification_tomorrow
         "in_days" -> R.string.notification_in_days
         "payment_body" -> R.string.notification_payment_body
-        "cancel_body" -> R.string.notification_cancel_body
         else -> error("Unknown notification resource")
     }, *arguments)
     override fun days(value: Long): String = context.getString(when (russianDayForm(value)) {
@@ -49,7 +47,6 @@ class AndroidReminderPublisher(context: Context) : ReminderPublisher {
     private val manager = this.context.getSystemService(NotificationManager::class.java)
     companion object {
         const val PAYMENTS = "subscription_payments_v1"
-        const val CANCELLATIONS = "subscription_cancellations_v1"
         private val gate = Any()
         private const val META = "tracker.reminder."
         const val DISMISS_GROUP = "com.glebskorobogatov.subscriptiontracker.DISMISS_REMINDER_GROUP"
@@ -62,14 +59,12 @@ class AndroidReminderPublisher(context: Context) : ReminderPublisher {
     }
     fun createChannels() {
         manager.createNotificationChannels(listOf(
-            NotificationChannel(PAYMENTS, context.getString(R.string.notification_channel_payments), NotificationManager.IMPORTANCE_DEFAULT),
-            NotificationChannel(CANCELLATIONS, context.getString(R.string.notification_channel_cancellations), NotificationManager.IMPORTANCE_DEFAULT)))
+            NotificationChannel(PAYMENTS, context.getString(R.string.notification_channel_payments), NotificationManager.IMPORTANCE_DEFAULT)))
     }
     fun access(): NotificationAccess {
         createChannels() // Recreating an existing channel does not replace user importance/sound choices.
         return NotificationAccess(Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
-            manager.areNotificationsEnabled(), manager.getNotificationChannel(PAYMENTS).importance != NotificationManager.IMPORTANCE_NONE,
-            manager.getNotificationChannel(CANCELLATIONS).importance != NotificationManager.IMPORTANCE_NONE)
+            manager.areNotificationsEnabled(), manager.getNotificationChannel(PAYMENTS).importance != NotificationManager.IMPORTANCE_NONE)
     }
     override val available get() = access().usable
     override fun publish(identity: NotificationIdentity, message: ReminderMessage) = PublicationResult.UNAVAILABLE
@@ -80,16 +75,19 @@ class AndroidReminderPublisher(context: Context) : ReminderPublisher {
             val route = route(identity.tag) ?: return@synchronized PublicationResult.PERMANENT_SKIP
             require(route.subscription == message.subscriptionId.value && identity.id == 0)
             if (!access().allows(message)) return@synchronized PublicationResult.UNAVAILABLE
-            val cancellation = message.reasons.any { it.eventType == ReminderEventType.CANCELLATION }
-            val channel = if (cancellation) CANCELLATIONS else PAYMENTS
+            val channel = PAYMENTS
             val copy = ReminderText.render(presentation, message, AndroidReminderWords(context))
+            val occurrences = message.reasons.flatMap { it.occurrences }.distinct()
+            require(occurrences.size in 1..ReminderRules.MAX_MESSAGE_OCCURRENCES)
+            val encoded = occurrences.map { "${it.eventType}|${it.targetDate}|${it.offsetDays}|${it.plannedLocalDateTime}" }
+            // 15 bounded calendar occurrences; reject malformed/oversized payload explicitly.
+            // Keep metadata well below Binder's limit, even for extended ISO years.
+            require(encoded.sumOf { it.toByteArray(Charsets.UTF_8).size } <= 4096)
             val metadata = Bundle().apply {
                 putString(META + "route", route.identity)
                 putString(META + "day", message.asOfLocalDate.toString())
                 putString(META + "presentation", signature(presentation))
-                putStringArray(META + "events", message.reasons.flatMap { it.occurrences }.distinct().map {
-                    "${it.eventType}|${it.targetDate}|${it.offsetDays}|${it.plannedLocalDateTime}"
-                }.toTypedArray())
+                putStringArray(META + "events", encoded.toTypedArray())
             }
             val notification = NotificationCompat.Builder(context, channel)
                 .setSmallIcon(R.drawable.ic_notification).setContentTitle(copy.title).setContentText(copy.body)
@@ -130,7 +128,8 @@ class AndroidReminderPublisher(context: Context) : ReminderPublisher {
                 require(extras.getString(META + "day") == snapshot.now.atZone(snapshot.zone).toLocalDate().toString())
                 require(extras.getString(META + "presentation") == signature(snapshot.presentations.getValue(previous.subscription)))
                 val payload = requireNotNull(extras.getStringArray(META + "events"))
-                require(payload.size in 1..8)
+                require(payload.size in 1..ReminderRules.MAX_MESSAGE_OCCURRENCES)
+                require(payload.sumOf { it.toByteArray(Charsets.UTF_8).size } <= 4096)
                 payload.all { encoded ->
                     val parts = encoded.split('|'); require(parts.size == 4)
                     rules.matchesCurrentSchedule(PlannedReminder(SubscriptionId(previous.subscription), ReminderEventType.valueOf(parts[0]),
@@ -200,9 +199,9 @@ class AndroidReminderPublisher(context: Context) : ReminderPublisher {
         // Cancelling a group summary can cascade to the surviving child. Keep a one-child
         // summary after a group existed, and remove it only when the group is empty.
         if (children.size == 1 && previous == null) return
-        val channel = if (children.values.any { it.channelId == CANCELLATIONS }) CANCELLATIONS else PAYMENTS
+        val channel = PAYMENTS
         if (!manager.areNotificationsEnabled() || manager.getNotificationChannel(channel).importance == NotificationManager.IMPORTANCE_NONE) return
-        val members = children.toSortedMap().map { (key, child) -> "$key|${child.extras.getCharSequence(Notification.EXTRA_TITLE)}" }.joinToString("\n")
+        val members = digest(children.toSortedMap().map { (key, child) -> "$key|${child.extras.getCharSequence(Notification.EXTRA_TITLE)}" }.joinToString("\n"))
         if (previous?.channelId == channel && previous.extras.getString(META + "members") == members) return
         post(tag, NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_notification).setContentTitle(context.getString(R.string.notification_group_title))
@@ -219,7 +218,9 @@ class AndroidReminderPublisher(context: Context) : ReminderPublisher {
             .setGroup(group(generation)).setGroupSummary(true).setOnlyAlertOnce(true)
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build())
     }
-    private fun signature(p: ReminderPresentation) = "${p.name}|${p.price.amountMinor}|${p.price.currency.value}"
+    private fun signature(p: ReminderPresentation) = digest("${p.name}|${p.price.amountMinor}|${p.price.currency.value}")
+    private fun digest(value: String) = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     private fun route(tag: String?): NotificationRoute? {
         if (tag == null || !tag.startsWith("reminder:v1:")) return null
         val parts = tag.split(':')

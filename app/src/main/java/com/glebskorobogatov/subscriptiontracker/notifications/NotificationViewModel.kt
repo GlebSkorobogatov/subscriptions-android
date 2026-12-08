@@ -48,7 +48,7 @@ class AndroidNotificationEnvironment(context: Context,
     override fun dismiss(route: NotificationRoute) = publisher.dismiss(route)
     companion object { private val offerGate = Any() }
 }
-data class NotificationNavigation(val sequence: Long, val subscription: UUID?)
+data class NotificationNavigation(val sequence: Long, val subscription: UUID?, val generation: UUID? = null)
 data class NotificationUiState(val access: NotificationAccess? = null, val explanation: Boolean = false,
     val navigation: NotificationNavigation? = null)
 
@@ -65,7 +65,12 @@ class NotificationViewModel(private val saved: SavedStateHandle, private val own
     val state = mutable.asStateFlow()
     private var navigationJob: Job? = null
     private var visibleSubscription: UUID? = null
-    fun visibleSubscription(id: UUID?) { visibleSubscription = id }
+    private var visibleDetailsStable: () -> Boolean = { true }
+
+    fun visibleSubscription(id: UUID?, stable: () -> Boolean = { true }) {
+        visibleSubscription = id
+        visibleDetailsStable = stable
+    }
     init {
         refresh()
         if (saved.contains("pendingRoute")) open(saved["pendingRoute"])
@@ -75,7 +80,12 @@ class NotificationViewModel(private val saved: SavedStateHandle, private val own
         val access = runCatching { environment.access() }.getOrNull()
         mutable.value = state.value.copy(access = access)
         if (access?.usable == true && access != before) viewModelScope.launch {
-            runCatching { environment.reconcile() }
+            // A scheduler request is also deferred until the shared storage session is verified.
+            val ready = owner.state.first { it !is SubscriptionsUiState.Loading }
+            if (ready !is SubscriptionsUiState.StorageBlocked && ready !is SubscriptionsUiState.Error) {
+                try { environment.reconcile() } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { /* The durable wake can retry later. */ }
+            }
         }
     }
     fun afterSaved(id: UUID) { viewModelScope.launch {
@@ -84,8 +94,8 @@ class NotificationViewModel(private val saved: SavedStateHandle, private val own
             val eligible = owner.perform { cases ->
                 val detail = cases.details(id).first() ?: return@perform false
                 val settings = cases.settings.first()
-                ReminderRules().plan(reminderInputs(listOf(detail.subscription), detail.reminders, settings),
-                    settings.reminderLocalTime, now(), zone()).isNotEmpty()
+                ReminderRules().eligibleForPermission(reminderInputs(listOf(detail.subscription), settings).single(),
+                    now().atZone(zone()).toLocalDate())
             }
             if (eligible && withContext(io) { environment.claimAutomaticOffer() }) {
                 saved["explanation"] = true
@@ -108,7 +118,9 @@ class NotificationViewModel(private val saved: SavedStateHandle, private val own
         navigationJob?.cancel()
         saved["pendingRoute"] = raw ?: ""
         val incoming = NotificationRoute.parse(raw)
-        val alreadyVisible = incoming != null && incoming.subscription == visibleSubscription && owner.activeDatasetId() == incoming.generation
+        val stillStable = visibleDetailsStable
+        val alreadyVisible = incoming != null && incoming.subscription == visibleSubscription &&
+            owner.activeDatasetId() == incoming.generation && stillStable()
         navigationJob = viewModelScope.launch {
             val route = NotificationRoute.parse(raw)
             val subscription = try {
@@ -128,13 +140,13 @@ class NotificationViewModel(private val saved: SavedStateHandle, private val own
             route?.let { runCatching { environment.dismiss(it) } }
             // A repeated tap on the visible target must not reopen it after the user pressed Back
             // while Room was being checked. Missing/stale targets still get the safe fallback.
-            if (alreadyVisible && subscription != null) {
+            if (alreadyVisible && subscription != null && stillStable()) {
                 saved.remove<String>("pendingRoute")
                 return@launch
             }
             val sequence = (saved.get<Long>("navigationSequence") ?: 0) + 1
             saved["navigationSequence"] = sequence
-            mutable.value = state.value.copy(navigation = NotificationNavigation(sequence, subscription))
+            mutable.value = state.value.copy(navigation = NotificationNavigation(sequence, subscription, route?.generation))
         }
     }
     fun consumed(sequence: Long) {

@@ -10,7 +10,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.glebskorobogatov.subscriptiontracker.R
 import com.glebskorobogatov.subscriptiontracker.data.settings.Settings
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
-import com.glebskorobogatov.subscriptiontracker.domain.lifecycle.LifecycleState
+import com.glebskorobogatov.subscriptiontracker.domain.subscription.SubscriptionState
 import com.glebskorobogatov.subscriptiontracker.domain.model.CurrencyCode
 import com.glebskorobogatov.subscriptiontracker.ui.archive.*
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
@@ -20,30 +20,32 @@ import java.util.UUID
 
 /** Fictional debug-only renderer data: no Room/DataStore or production dataset access. */
 internal object ArchiveSettingsPreviewData {
-    val personal = DetailsEditorPreviewData.row.copy(id = UUID(0,61),lifecycleState = LifecycleState.ARCHIVED,
-        accountLabel = "Личный",paidAccessEndDate = LocalDate.of(2027,2,28))
-    val family = personal.copy(id = UUID(0,62),accountLabel = "Семейный",paidAccessEndDate = null,currencyCode = CurrencyCode.of("USD"),priceMinor = 1299)
+    val personal = DetailsEditorPreviewData.row.copy(id = UUID(0,61),state = SubscriptionState.ARCHIVED,
+        accountLabel = "Личный",archivedAt = LocalDate.of(2027,2,28))
+    val family = personal.copy(id = UUID(0,62),accountLabel = "Семейный",archivedAt = null,priceMinor = 1299)
     val archive = ArchiveUiState(ArchivePhase.Content,listOf(personal,family))
     val settings = SettingsUiState(SettingsPhase.Content,Settings())
 }
 
 @Composable internal fun ArchiveDemo(state: ArchiveUiState = ArchiveSettingsPreviewData.archive,theme: Theme = Theme.SYSTEM,
-    onOpen: (UUID) -> Unit = {},onRetry: () -> Unit = {},onSettings: () -> Unit = {}) {
+    onOpen: (UUID) -> Unit = {},onRetry: () -> Unit = {},onBack: () -> Unit = {}) {
     TrackerTheme(theme) {
-        Scaffold(topBar = { TrackerPageHeader(stringResource(R.string.archive),onSettings = onSettings) },
-            bottomBar = { TrackerBottomNavigation(TrackerTab.Archive,{}) }) { padding ->
+        Scaffold(topBar = { TrackerPageHeader(stringResource(R.string.archive),onBack = onBack) }) { padding ->
             Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) { ArchivePane(state,onOpen,onRetry) }
         }
     }
 }
 @Composable internal fun SettingsDemo(state: SettingsUiState = ArchiveSettingsPreviewData.settings,theme: Theme = Theme.SYSTEM,
-    onTheme: (Theme) -> Unit = {},onOpenTime: () -> Unit = {},onOffset: (Boolean,Int,Boolean) -> Unit = {_,_,_ ->},
+    onTheme: (Theme) -> Unit = {},onOffset: (Int,Boolean) -> Unit = {_,_ ->},
+    onAnimations: (Boolean) -> Unit = {},
+    notifications: com.glebskorobogatov.subscriptiontracker.notifications.NotificationAccess? = null,
+    onNotificationSettings: () -> Unit = {},onArchive: () -> Unit = {},
     onRetryRead: () -> Unit = {},onRetryWrite: () -> Unit = {},onBack: () -> Unit = {}) {
-    TrackerTheme(theme) { Scaffold(topBar = { TrackerPageHeader(stringResource(R.string.settings),onBack = onBack) }) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
-            SettingsPane(state,"0.1",onTheme,onOpenTime,onOffset,onRetryRead,onRetryWrite)
+    TrackerTheme(theme) {
+        TrackerRootChrome(TrackerTab.Settings,{ if(it != TrackerTab.Settings) onBack() },{}) {
+            SettingsPane(state,"0.1",onTheme,onOffset,onRetryRead,onRetryWrite,notifications,onNotificationSettings,onArchive,onAnimations)
         }
-    } }
+    }
 }
 
 @Preview(name = "Архив • светлая",widthDp = 390,heightDp = 844,uiMode = Configuration.UI_MODE_NIGHT_NO)

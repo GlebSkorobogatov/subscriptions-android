@@ -1,6 +1,8 @@
 package com.glebskorobogatov.subscriptiontracker.data.room
 
 import androidx.room.*
+import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /** Blocking DAO: invoke off the main thread; inserts and updates abort on conflicts. */
@@ -8,7 +10,7 @@ import java.util.UUID
 interface SubscriptionDao {
     @Transaction
     @Query("SELECT * FROM subscriptions WHERE id = :id")
-    fun observeHistory(id: UUID): kotlinx.coroutines.flow.Flow<SubscriptionHistory?>
+    fun observeDetails(id: UUID): kotlinx.coroutines.flow.Flow<SubscriptionEntity?>
     @Query("SELECT * FROM subscriptions ORDER BY id")
     fun observeAll(): kotlinx.coroutines.flow.Flow<List<SubscriptionEntity>>
     @Insert fun insert(value: SubscriptionEntity)
@@ -16,35 +18,15 @@ interface SubscriptionDao {
     @Query("SELECT * FROM subscriptions ORDER BY id") fun all(): List<SubscriptionEntity>
     @Query("SELECT * FROM subscriptions WHERE id = :id") fun find(id: UUID): SubscriptionEntity?
     @Query("DELETE FROM subscriptions WHERE id = :id") fun delete(id: UUID): Int
+
+    @Query("""
+        UPDATE subscriptions SET state = 'ARCHIVED', archivedAt = :today, updatedAt = :changedAt
+        WHERE state = 'CANCELLED' AND cancelledAccessEndExclusive <= :today
+    """)
+    fun archiveExpiredCancellations(today: LocalDate, changedAt: Instant): Int
 }
 
-/** Blocking DAO: invoke off the main thread; inserts and updates abort on conflicts. */
-@Dao
-interface PaymentDao {
-    @Query("SELECT * FROM payments WHERE subscriptionId = :id ORDER BY paidOn, id")
-    fun forSubscription(id: UUID): List<PaymentEntity>
-    @Query("SELECT * FROM payments WHERE operationId = :id")
-    fun findByOperation(id: UUID): PaymentEntity?
-    @Insert fun insert(value: PaymentEntity)
-    @Update fun update(value: PaymentEntity): Int
-    @Query("SELECT * FROM payments ORDER BY id") fun all(): List<PaymentEntity>
-    @Query("SELECT * FROM payments WHERE id = :id") fun find(id: UUID): PaymentEntity?
-    @Query("DELETE FROM payments WHERE id = :id") fun delete(id: UUID): Int
-}
-
-/** Blocking DAO: invoke off the main thread; inserts and updates abort on conflicts. */
-@Dao
-interface RefundDao {
-    @Query("SELECT * FROM refunds WHERE paymentId = :id ORDER BY refundedOn, id")
-    fun forPayment(id: UUID): List<RefundEntity>
-    @Insert fun insert(value: RefundEntity)
-    @Update fun update(value: RefundEntity): Int
-    @Query("SELECT * FROM refunds ORDER BY id") fun all(): List<RefundEntity>
-    @Query("SELECT * FROM refunds WHERE id = :id") fun find(id: UUID): RefundEntity?
-    @Query("DELETE FROM refunds WHERE id = :id") fun delete(id: UUID): Int
-}
-
-/** Blocking DAO: invoke off the main thread; inserts and updates abort on conflicts. */
+/** Blocking DAO: invoke off the main thread. */
 @Dao
 interface AssetDao {
     @Insert fun insert(value: AssetEntity)
@@ -63,16 +45,16 @@ interface NotificationDeliveryDao {
     @Query("SELECT * FROM notification_delivery_ledger ORDER BY id") fun all(): List<NotificationDeliveryEntity>
     @Query("SELECT * FROM notification_delivery_ledger WHERE id = :id") fun find(id: UUID): NotificationDeliveryEntity?
     @Query("DELETE FROM notification_delivery_ledger WHERE id = :id") fun delete(id: UUID): Int
-}
+    /** Read only the current calendar window; tombstones outside it remain durable dedup keys. */
+    @Query("SELECT * FROM notification_delivery_ledger WHERE generation = :generation AND eventDate >= :from AND eventDate < :until ORDER BY id")
+    fun inWindow(generation: UUID, from: java.time.LocalDate, until: java.time.LocalDate): List<NotificationDeliveryEntity>
+    @Query("SELECT * FROM notification_delivery_ledger WHERE generation = :generation AND subscriptionId = :subscription AND state = 'PROCESSING' ORDER BY id")
+    fun processing(generation: UUID, subscription: UUID): List<NotificationDeliveryEntity>
+    @Query("SELECT * FROM notification_delivery_ledger WHERE claimToken = :token ORDER BY id")
+    fun claimed(token: UUID): List<NotificationDeliveryEntity>
+    @Query("SELECT * FROM notification_delivery_ledger WHERE generation = :generation AND eventDate < :today AND " +
+        "(state NOT IN ('DELIVERED','SKIPPED') OR claimToken IS NOT NULL OR leaseUntil IS NOT NULL OR failureCount != 0 OR notBefore IS NOT NULL) " +
+        "AND (leaseUntil IS NULL OR leaseUntil <= :now) ORDER BY eventDate, id LIMIT :limit")
+    fun cleanupBatch(generation: UUID, today: java.time.LocalDate, now: java.time.Instant, limit: Int): List<NotificationDeliveryEntity>
 
-@Dao
-interface ReminderOverrideDao {
-    @Query("SELECT * FROM reminder_overrides ORDER BY subscriptionId, eventType")
-    fun all(): List<ReminderOverrideEntity>
-    @Insert fun insert(value: ReminderOverrideEntity)
-    @Update fun update(value: ReminderOverrideEntity): Int
-    @Query("SELECT * FROM reminder_overrides WHERE subscriptionId = :id ORDER BY eventType")
-    fun forSubscription(id: UUID): List<ReminderOverrideEntity>
-    @Query("DELETE FROM reminder_overrides WHERE subscriptionId = :id AND eventType = :type")
-    fun delete(id: UUID, type: ReminderEventType): Int
 }

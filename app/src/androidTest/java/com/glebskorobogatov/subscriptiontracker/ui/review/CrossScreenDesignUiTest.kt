@@ -12,7 +12,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.graphics.ColorUtils
 import com.glebskorobogatov.subscriptiontracker.R
+import com.glebskorobogatov.subscriptiontracker.ui.assertClockTime
 import com.glebskorobogatov.subscriptiontracker.ui.openSettingsOffsets
+import com.glebskorobogatov.subscriptiontracker.ui.performScrollToIfScrollable
 import com.glebskorobogatov.subscriptiontracker.data.settings.Theme
 import com.glebskorobogatov.subscriptiontracker.ui.design.*
 import com.glebskorobogatov.subscriptiontracker.ui.editor.*
@@ -47,26 +49,19 @@ class CrossScreenDesignUiTest {
         val picked = mutableListOf<String>()
         compose.setContent { TrackerTheme { EditorForm(DetailsEditorPreviewData.editor,{_,_ ->},{},{},{},{},{ picked += it }) } }
         compose.onNodeWithTag("editor_extra").performScrollTo().performClick()
-        for((key,label) in listOf("date" to R.string.editor_date,"start" to R.string.editor_start,"end" to R.string.editor_end)) {
+        for((key,label) in listOf("date" to R.string.editor_date,"start" to R.string.editor_start)) {
             val description = compose.activity.getString(R.string.editor_pick_date_for,text(label))
             compose.onNodeWithTag("date_picker_$key").performScrollTo().assertContentDescriptionEquals(description).performClick()
         }
-        compose.runOnIdle { assertEquals(listOf("date","start","end"),picked) }
+        compose.runOnIdle { assertEquals(listOf("date","start"),picked) }
     }
     @Test fun independentOverrideControlsAnnounceEventAndDayWithoutChangingOtherSet() {
         val state = mutableStateOf(DetailsEditorPreviewData.editor)
         compose.setContent { EditorDemo(state.value,onChange = { key,value -> state.value = state.value.copy(fields = state.value.fields + (key to value)) }) }
         compose.onNodeWithTag("editor_extra").performScrollTo().performClick()
-        for((key,label) in listOf("PAYMENT" to R.string.editor_payment_rules,"CANCELLATION" to R.string.editor_cancel_rules)) {
-            compose.onNodeWithTag("editor_inherit_$key").performScrollTo().assertContentDescriptionEquals(
-                compose.activity.getString(R.string.settings_offset_description,text(label),text(R.string.editor_inherit)))
-        }
-        compose.onNodeWithTag("editor_inherit_PAYMENT").performScrollTo().performClick()
-        val paymentDay = compose.activity.getString(R.string.settings_offset_description,text(R.string.editor_payment_rules),text(R.string.settings_payment_day))
-        val cancellationDay = compose.activity.getString(R.string.settings_offset_description,text(R.string.editor_cancel_rules),text(R.string.settings_event_day))
-        compose.onNodeWithContentDescription(paymentDay).performScrollTo().assertHasClickAction().performClick()
-        compose.onNodeWithContentDescription(cancellationDay).performScrollTo().assertHasClickAction()
-        compose.runOnIdle { assertEquals("0",state.value.fields["PAYMENT"]);assertEquals("7,3",state.value.fields["CANCELLATION"]) }
+        compose.onNodeWithTag("editor_inherit_PAYMENT").assertDoesNotExist()
+        compose.onNodeWithTag("editor_inherit_CANCELLATION").assertDoesNotExist()
+        compose.onNodeWithTag("field_currency").assertDoesNotExist()
     }
     @Test fun timeRowWidthFontAndThemeMatrixKeepsHorizontalWordsAndCurrentValue() {
         data class Case(val width: Int,val font: Float,val theme: Theme)
@@ -78,13 +73,21 @@ class CrossScreenDesignUiTest {
             compose.onNodeWithTag("settings_time").performScrollTo().assertIsDisplayed()
             noOverflow(compose.onNodeWithTag("settings_time_label",useUnmergedTree = true),"time $width/$font/$theme",2)
             noOverflow(compose.onNodeWithTag("settings_time_subtitle",useUnmergedTree = true),"time subtitle $width/$font/$theme")
-            noOverflow(compose.onNodeWithTag("settings_time_value",useUnmergedTree = true),"time value $width/$font/$theme",1)
-            compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).assertTextEquals("09:00")
+            compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithTag("settings_time").assertClockTime("09:00")
             val label = compose.onNodeWithTag("settings_time_label",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
             val value = compose.onNodeWithTag("settings_time_value",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-            if(font == 1f) assertTrue("Time on right $width",value.left >= label.right)
+            val subtitle = compose.onNodeWithTag("settings_time_subtitle",useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertTrue("The time must be between the centered labels at $width/$font", label.bottom <= value.top && value.bottom <= subtitle.top)
+            assertTrue("The time and labels must share a horizontal center at $width/$font",
+                kotlin.math.abs(label.center.x - value.center.x) <= 1f && kotlin.math.abs(value.center.x - subtitle.center.x) <= 1f)
             targets(density,"time $width/$font/$theme")
-            compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
+            // Scrolling to the row hides the island. R-UI-07 shows it again at the top.
+            val settings = compose.onNodeWithTag("settings_screen")
+            val offset = settings.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+            if(offset > 1f) settings.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -offset) }
+            compose.waitForIdle()
+            compose.onNodeWithTag("bottom_navigation").assertIsDisplayed()
         }
     }
     @Test fun longAmountsKeepZeroTwoAndThreeFractionDigitsAcrossWidthsAndFonts() {
@@ -93,18 +96,29 @@ class CrossScreenDesignUiTest {
         compose.setContent { val c = case.value;ReviewViewport(c.scene,c.theme,c.font,c.width) }
         for(width in listOf(320,360,390,412)) for(font in listOf(1f,1.5f,2f)) for(theme in listOf(Theme.LIGHT,Theme.DARK)) {
             compose.runOnIdle { case.value = Case(width,font,theme,ReviewScene.SubscriptionsLong) }
-            for(money in ReviewData.amounts) {
-                val node = compose.onNodeWithTag("forecast_${money.currency.value}",useUnmergedTree = true)
-                node.assertTextEquals("${money.format()} ${money.currency.value}")
-                noOverflow(node,"money $width/$font/$theme/${money.currency.value}")
+            compose.onNodeWithTag("forecast_summary").assertDoesNotExist()
+            for(row in ReviewData.longContent.active) {
+                compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasTestTag("subscription_${row.id}"))
+                val price = compose.onNode(hasText(com.glebskorobogatov.subscriptiontracker.ui.design.formatTrackerRub(row.price.amountMinor)) and
+                    hasAnyAncestor(hasTestTag("subscription_${row.id}")),useUnmergedTree = true)
+                price.assertTextEquals(com.glebskorobogatov.subscriptiontracker.ui.design.formatTrackerRub(row.price.amountMinor))
+                noOverflow(price,"money $width/$font/$theme/${row.id}")
             }
             compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasTestTag("subscription_${ReviewData.longRow.id}"))
             noOverflow(compose.onNodeWithText(ReviewData.longName,useUnmergedTree = true),"subscription name $width/$font/$theme")
+            // Vertical travel hides the island. Measure it at the top, where R-UI-07 shows it.
+            val screen = compose.onNodeWithTag("subscriptions_screen")
+            val offset = screen.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
+            if(offset > 1f) screen.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -offset) }
+            compose.waitForIdle()
             val island = compose.onNodeWithTag("bottom_navigation").fetchSemanticsNode().boundsInRoot
-            val list = compose.onNodeWithTag("subscriptions_screen").fetchSemanticsNode().boundsInRoot
-            assertTrue("Content must end above island",list.bottom <= island.top)
+            val list = screen.fetchSemanticsNode().boundsInRoot
+            assertTrue("Viewport extends behind island",list.bottom > island.top)
+            screen.performScrollToIndex(ReviewData.longContent.active.lastIndex)
+            val last = compose.onNodeWithTag("subscription_${ReviewData.longContent.active.last().id}").fetchSemanticsNode().boundsInRoot
+            assertTrue("Last row remains above the island resting place",last.bottom <= island.top)
             compose.runOnIdle { case.value = Case(width,font,theme,ReviewScene.DetailsLong) }
-            val price = compose.onNodeWithText("${Long.MAX_VALUE} JPY",useUnmergedTree = true)
+            val price = compose.onNodeWithText(formatTrackerRub(Long.MAX_VALUE),useUnmergedTree = true)
             price.performScrollTo();noOverflow(price,"details money $width/$font/$theme")
             val name = compose.onNodeWithText(ReviewData.longName,useUnmergedTree = true)
             name.performScrollTo();noOverflow(name,"details name $width/$font/$theme")
@@ -119,7 +133,7 @@ class CrossScreenDesignUiTest {
             compose.runOnIdle { case.value = Case(width,font) }
             compose.onNodeWithTag("field_amount").performScrollTo().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Error))
             targets(density,"editor $width/$font")
-            compose.onNodeWithText("Сохранить").performScrollTo().assertIsDisplayed().assertHasClickAction()
+            compose.onNodeWithText("Сохранить").performScrollToIfScrollable().assertIsDisplayed().assertHasClickAction()
         }
     }
     @Test fun systemThemeChangesConfigurationWithoutChangingExplicitThemes() {
@@ -148,16 +162,19 @@ class CrossScreenDesignUiTest {
             val artifacts = ReviewArtifacts("landscape-roots-light")
             for(s in listOf(ReviewScene.SubscriptionsEmpty,ReviewScene.ArchiveEmpty,ReviewScene.FinancePlaceholder)) {
                 compose.runOnIdle { scene.value = s }
-                compose.onNodeWithTag("bottom_navigation").assertIsDisplayed()
+                if(s == ReviewScene.ArchiveEmpty) compose.onNodeWithTag("bottom_navigation").assertDoesNotExist()
+                else compose.onNodeWithTag("bottom_navigation").assertIsDisplayed()
                 if(s == ReviewScene.SubscriptionsEmpty) {
-                    compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText("Добавить первую подписку"))
-                    compose.onNodeWithText("Добавить первую подписку").assertIsDisplayed().assertHasClickAction()
+                    compose.onNodeWithTag("subscriptions_screen").performScrollToNode(hasText("Добавить подписку"))
+                    compose.onNodeWithText("Добавить подписку").assertIsDisplayed().assertHasClickAction()
                 }
-                if(s != ReviewScene.FinancePlaceholder) {
+                if(s == ReviewScene.SubscriptionsEmpty) {
                     val tag = if(s == ReviewScene.SubscriptionsEmpty) "subscriptions_screen" else "archive_screen"
                     val content = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
                     val island = compose.onNodeWithTag("bottom_navigation").fetchSemanticsNode().boundsInRoot
-                    assertTrue("Landscape content must not overlap island: $s",content.bottom <= island.top)
+                    assertTrue("Root viewport extends behind translucent island: $s",content.bottom > island.top)
+                    val action = compose.onNodeWithText("Добавить подписку").fetchSemanticsNode().boundsInRoot
+                    assertTrue("CTA stays above island",action.bottom <= island.top)
                 }
                 targets(density,"landscape root $s")
                 artifacts.capture(compose,s,"light",2f,density)
@@ -172,13 +189,13 @@ class CrossScreenDesignUiTest {
         compose.setContent { ReviewViewport(scene.value,theme,font,onDensity = { density = it }) }
         val name = theme.name.lowercase();val artifacts = ReviewArtifacts("portrait-$name-f$font")
         val scenes = if(font == 1f) ReviewScene.entries else listOf(ReviewScene.SubscriptionsLong,ReviewScene.DetailsLong,
-            ReviewScene.EditorError,ReviewScene.Settings,ReviewScene.RefundError,ReviewScene.Archive)
+            ReviewScene.EditorError,ReviewScene.Settings,ReviewScene.Archive)
         for(s in scenes) {
             compose.runOnIdle { scene.value = s }
             when(s) {
                 ReviewScene.Settings -> compose.onNodeWithTag("settings_time").performScrollTo()
                 ReviewScene.EditorError -> compose.onNodeWithTag("field_amount").performScrollTo()
-                ReviewScene.DetailsLong -> compose.onNodeWithText("${Long.MAX_VALUE} JPY").performScrollTo()
+                ReviewScene.DetailsLong -> compose.onNodeWithText(formatTrackerRub(Long.MAX_VALUE)).performScrollTo()
                 else -> Unit
             }
             artifacts.capture(compose,s,name,font,density)

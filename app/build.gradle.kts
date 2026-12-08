@@ -8,6 +8,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val isolatedDeviceTest = providers.gradleProperty("f04DeviceTest").orNull == "true"
+
 android {
     namespace = "com.glebskorobogatov.subscriptiontracker"
     compileSdk = 36
@@ -23,12 +25,28 @@ android {
 
     // Optional separate sandbox for F-04 system/device testing; release identity is unchanged.
     buildTypes.getByName("debug") {
-        val isolated = providers.gradleProperty("f04DeviceTest").orNull == "true"
-        if (isolated) {
+        if (isolatedDeviceTest) {
             applicationIdSuffix = ".f04test"
-            versionNameSuffix = "-f04-test"
+            manifestPlaceholders["debugAppLabel"] = "@string/f04_test_app_name"
+        } else {
+            manifestPlaceholders["debugAppLabel"] = "@string/app_name"
         }
-        manifestPlaceholders["debugAppLabel"] = if (isolated) "@string/f04_test_app_name" else "@string/app_name"
+    }
+    buildTypes.getByName("release") {
+        isMinifyEnabled = true
+        isShrinkResources = true
+        proguardFiles(
+            getDefaultProguardFile("proguard-android-optimize.txt"),
+            "proguard-rules.pro",
+        )
+    }
+    if (isolatedDeviceTest) {
+        buildTypes.create("f04Owner") {
+            initWith(buildTypes.getByName("release"))
+            applicationIdSuffix = ".f04test"
+            isDebuggable = false
+            matchingFallbacks += "release"
+        }
     }
 
     compileOptions {
@@ -40,12 +58,28 @@ android {
         compose = true
     }
 
+    // Read-only preflight uses the unchanged Room snapshots as its historical source of truth.
+    sourceSets.getByName("main").assets.srcDir("schemas")
     sourceSets.getByName("androidTest").assets.srcDir("schemas")
+    sourceSets.getByName("debug").res.srcDir("src/f04Shared/res")
+    if (isolatedDeviceTest) sourceSets.getByName("f04Owner").res.srcDir("src/f04Shared/res")
 
     // Give the JVM smoke test the actual manifest and string resources.
     sourceSets.getByName("test").resources.apply {
         srcDir("src/main")
         include("AndroidManifest.xml", "res/values/strings.xml", "res/values/notifications.xml")
+    }
+}
+
+androidComponents {
+    if (isolatedDeviceTest) {
+        onVariants(selector().all()) { variant ->
+            if (variant.buildType != "debug" && variant.buildType != "f04Owner") return@onVariants
+            variant.outputs.forEach { output ->
+                output.versionName.set("0.7-f04-test")
+                output.versionCode.set(7)
+            }
+        }
     }
 }
 
@@ -70,6 +104,8 @@ dependencies {
     implementation(libs.androidx.compose.icons)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.test)
+    // Override Compose UI Test's Espresso version for Android 17 input initialization.
+    androidTestImplementation(libs.androidx.test.espresso.core)
     debugImplementation(libs.androidx.compose.test.manifest)
     implementation(libs.datastore.preferences)
     implementation(libs.coroutines.android)

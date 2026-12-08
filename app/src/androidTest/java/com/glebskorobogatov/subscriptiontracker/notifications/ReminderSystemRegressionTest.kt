@@ -1,6 +1,7 @@
 package com.glebskorobogatov.subscriptiontracker.notifications
 
-import com.glebskorobogatov.subscriptiontracker.data.payment.toDomain
+import com.glebskorobogatov.subscriptiontracker.domain.calendar.*
+import com.glebskorobogatov.subscriptiontracker.data.mapping.toDomain
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
@@ -11,6 +12,7 @@ import com.glebskorobogatov.subscriptiontracker.background.*
 import com.glebskorobogatov.subscriptiontracker.data.reminders.*
 import com.glebskorobogatov.subscriptiontracker.data.room.*
 import com.glebskorobogatov.subscriptiontracker.data.settings.*
+import com.glebskorobogatov.subscriptiontracker.domain.subscription.*
 import com.glebskorobogatov.subscriptiontracker.domain.lifecycle.*
 import com.glebskorobogatov.subscriptiontracker.domain.model.*
 import java.time.*
@@ -41,16 +43,15 @@ class ReminderSystemRegressionTest {
             .grantRuntimePermission(context.packageName,Manifest.permission.POST_NOTIFICATIONS)
         id = UUID.randomUUID(); generation = ReminderInfrastructureTest.TestGeneration(id)
         scheduler = ReminderInfrastructureTest.RecordingScheduler()
-        db = TrackerDatabaseFactory.open(context,id); lease = DatasetSettingsFactory.acquire(context,id)
-        sub = SubscriptionEntity(UUID.randomUUID(),"Вымышленный сервис","Тест",39900,CurrencyCode.of("RUB"),
-            FrequencyUnit.MONTH,1,RenewalMode.MANUAL,LifecycleState.ACTIVE,2027,1,5,0,null,null,null,null,0,null,null,now,now)
+        com.glebskorobogatov.subscriptiontracker.fixtures.authorizeFreshFixture(context, id); db = TrackerDatabaseFactory.open(context,id); lease = DatasetSettingsFactory.acquire(context,id)
+        sub = SubscriptionEntity(id = UUID.randomUUID(), name = "Вымышленный сервис", accountLabel = "Тест", priceMinor = 39900, intervalUnit = FrequencyUnit.MONTH, intervalCount = 1, state = SubscriptionState.ACTIVE, anchorYear = 2027, anchorMonth = 1, anchorDay = 5, currentPeriodStartOverride = null, currentPeriodEnd = null, cancelledAccessEndExclusive = null, frozenCancelledPeriodStart = null, logoAssetId = null, catalogLogoId = null, createdAt = now, updatedAt = now, archivedAt = null)
         withContext(Dispatchers.IO) { db.subscriptions().insert(sub) }
         publisher.createChannels()
     }
     @After fun close(): Unit = runBlocking {
         manager.activeNotifications.filter { it.tag?.contains(id.toString()) == true }.forEach { manager.cancel(it.tag,it.id) }
         withContext(Dispatchers.IO) { db.close() }; lease.close()
-        context.deleteDatabase("subscriptions-$id.db")
+        context.deleteDatabase("subscriptions-$id.db").also { _ -> com.glebskorobogatov.subscriptiontracker.fixtures.forgetFixtureInitialization(context, "subscriptions-$id.db") }
         java.io.File(context.filesDir,"datastore/settings-$id.preferences_pb").delete()
     }
     private fun runtime(hook: suspend () -> Unit = {}) = ReminderRuntime(context,scheduler,generation,publisher,{ now },{ zone },hook)
@@ -72,18 +73,22 @@ class ReminderSystemRegressionTest {
         await("One real mixed message") { child() != null }
         val text = child()!!.notification.extras.getCharSequence(android.app.Notification.EXTRA_BIG_TEXT).toString()
         assertTrue(text.contains("Завтра ожидается")); assertFalse(text.contains("Через 3"))
-        assertTrue(text.contains("крайний срок"))
+        assertFalse(text.contains("крайний срок"))
         val rows = db.deliveries().all()
-        assertEquals(3,rows.size); assertTrue(rows.all { it.state == DeliveryState.DELIVERED })
+        assertEquals(2,rows.size); assertTrue(rows.all { it.state == DeliveryState.DELIVERED })
         run.process(id,sub.id,task.fingerprint)
         assertEquals(1,manager.activeNotifications.count { it.tag == ReminderScheduling.identity(id,sub.id) })
-        assertTrue(db.payments().forSubscription(sub.id).isEmpty())
     }
     @Test fun expiredManualPaymentAndDeadlineNeverCreateCatchUpNotification(): Unit = runBlocking {
         val run = runtime(); run.reconcile(); val task = scheduler.tasks.single()
         now = Instant.parse("2027-01-06T10:00:00Z")
         assertNull(run.process(id,sub.id,task.fingerprint)); assertNull(child())
-        assertTrue(db.deliveries().all().isEmpty()); assertTrue(scheduler.tasks.isEmpty())
+        // The renewal date is already past. R-NOT-03 does not send that expired event, and the ledger
+        // keeps a SKIPPED tombstone so a later pass cannot turn it into a catch-up notification.
+        val rows = db.deliveries().all()
+        assertEquals(setOf(DeliveryState.SKIPPED), rows.map { it.state }.toSet())
+        assertTrue(rows.isNotEmpty())
+        assertTrue(scheduler.tasks.isEmpty())
     }
     @Test fun nameChangeRemovesStaleNativeCopy(): Unit = runBlocking {
         published(); db.subscriptions().update(sub.copy(name = "Другое имя")); runtime().reconcile()
@@ -93,13 +98,14 @@ class ReminderSystemRegressionTest {
         published(); db.subscriptions().update(sub.copy(priceMinor = 59900)); runtime().reconcile()
         await("Old price is removed") { child() == null }
     }
-    @Test fun changingGlobalTimeRemovesStaleNativeCopyWithoutResettingDeliveredKeys(): Unit = runBlocking {
+    @Test fun disablingGlobalDaysRemovesStaleNativeCopyWithoutResettingDeliveredKeys() = runBlocking {
         published(); val delivered = db.deliveries().all().map { it.id }.toSet()
-        lease.repository.update { it.copy(reminderLocalTime = LocalTime.of(18,15)) }; runtime().reconcile()
-        await("Old time copy is removed") { child() == null }
+        lease.repository.update { it.copy(renewalOffsets = emptySet()) }; runtime().reconcile()
+        await("Disabled reminder is removed") { child() == null }
         assertEquals(delivered,db.deliveries().all().map { it.id }.toSet())
         assertTrue(db.deliveries().all().all { it.state == DeliveryState.DELIVERED })
     }
+
     @Test fun nextCalendarDayRemovesYesterdayCopy(): Unit = runBlocking {
         published(); now = Instant.parse("2027-01-05T10:00:00Z"); runtime().reconcile()
         await("Yesterday wording is removed") { child() == null }
@@ -129,7 +135,7 @@ class ReminderSystemRegressionTest {
         assertEquals(1,manager.activeNotifications.count { it.tag == ReminderScheduling.identity(id,sub.id) })
         assertTrue(db.deliveries().all().all { it.state == DeliveryState.DELIVERED && it.claimToken == null })
     }
-    @Test fun transactionalDateAndOverrideEditCannotPublishPartialOrOldSnapshot(): Unit = runBlocking {
+    @Test fun transactionalDateAndPriceEditCannotPublishPartialOrOldSnapshot(): Unit = runBlocking {
         val claimed = CompletableDeferred<Unit>(); val publish = CompletableDeferred<Unit>()
         val run = runtime { claimed.complete(Unit); publish.await() }; run.reconcile()
         val task = scheduler.tasks.single(); now = Instant.parse("2027-01-04T10:00:00Z")
@@ -144,7 +150,7 @@ class ReminderSystemRegressionTest {
                     other.subscriptions().update(sub.copy(anchorDay = 9))
                     halfWritten.countDown()
                     check(commit.await(10,TimeUnit.SECONDS))
-                    other.reminders().insert(ReminderOverrideEntity(sub.id,ReminderEventType.PAYMENT,ReminderMode.CUSTOM,emptySet()))
+                    other.subscriptions().update(sub.copy(anchorDay = 9,priceMinor = 59900))
                 }
             } }
             assertTrue(withContext(Dispatchers.IO) { halfWritten.await(10,TimeUnit.SECONDS) })
@@ -152,27 +158,27 @@ class ReminderSystemRegressionTest {
             commit.countDown(); writer.await()
             assertNull(withTimeout(10_000) { work.await() }); assertNull(child())
             assertEquals(9,db.subscriptions().find(sub.id)!!.anchorDay)
-            assertEquals(emptySet<Int>(),db.reminders().forSubscription(sub.id).single().offsets)
-            assertTrue(db.deliveries().all().none { it.state == DeliveryState.DELIVERED || it.state == DeliveryState.SKIPPED })
+            assertEquals(59900L,db.subscriptions().find(sub.id)!!.priceMinor)
+            assertTrue(db.deliveries().all().none { it.state == DeliveryState.DELIVERED })
+            assertTrue(db.deliveries().all().isNotEmpty())
             db.openHelper.readableDatabase.query("PRAGMA integrity_check").use { assertTrue(it.moveToFirst()); assertEquals("ok",it.getString(0)) }
             db.openHelper.readableDatabase.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
-            assertTrue(db.payments().forSubscription(sub.id).isEmpty())
         } finally { commit.countDown(); publish.complete(Unit); withContext(Dispatchers.IO) { other.close() } }
     }
-    @Test fun concurrentSettingsUpdatesKeepIndependentRulesAndCustomOverrides(): Unit = runBlocking {
-        db.reminders().insert(ReminderOverrideEntity(sub.id,ReminderEventType.PAYMENT,ReminderMode.CUSTOM,setOf(0)))
+    @Test fun concurrentThemeAndGlobalOffsetsRemainIndependent() = runBlocking {
         coroutineScope {
-            launch { lease.repository.update { it.copy(paymentOffsetsDefault = setOf(7,3)) } }
-            launch { lease.repository.update { it.copy(cancellationOffsetsDefault = setOf(1,0)) } }
+            launch { lease.repository.update { it.copy(renewalOffsets = setOf(7,3)) } }
+            launch { lease.repository.update { it.copy(theme = com.glebskorobogatov.subscriptiontracker.data.settings.Theme.DARK) } }
         }
         runtime().reconcile()
         val settings = lease.repository.settings.first()
-        assertEquals(setOf(7,3),settings.paymentOffsetsDefault); assertEquals(setOf(1,0),settings.cancellationOffsetsDefault)
-        assertEquals(setOf(0),db.reminders().forSubscription(sub.id).single().offsets)
+        assertEquals(setOf(7,3),settings.renewalOffsets)
+        assertEquals(com.glebskorobogatov.subscriptiontracker.data.settings.Theme.DARK,settings.theme)
         val rows = db.deliveries().all()
-        assertEquals(setOf(0),rows.filter { it.eventType == ReminderEventType.PAYMENT }.map { it.offsetDays }.toSet())
-        assertEquals(setOf(1,0),rows.filter { it.eventType == ReminderEventType.CANCELLATION }.map { it.offsetDays }.toSet())
+        assertEquals(setOf(3),rows.map { it.offsetDays }.toSet()) // offset 7 is already past at initial planning.
+        assertTrue(rows.all { it.eventType == ReminderEventType.RENEWAL })
     }
+
     @Test fun changingZoneBothDirectionsPreservesDateAndHandledKeys(): Unit = runBlocking {
         runtime().reconcile(); val original = db.deliveries().all()
         zone = ZoneId.of("Asia/Yekaterinburg"); runtime().reconcile()
@@ -185,30 +191,29 @@ class ReminderSystemRegressionTest {
         zone = ZoneId.of("Asia/Yekaterinburg"); runtime().reconcile()
         assertEquals(handled,db.deliveries().all().map { it.id }.toSet()); assertTrue(scheduler.tasks.isEmpty())
     }
-    @Test fun emptyCustomSetsSuppressBothKindsWithoutChangingGlobalDefaults(): Unit = runBlocking {
-        ReminderEventType.entries.forEach { db.reminders().insert(ReminderOverrideEntity(sub.id,it,ReminderMode.CUSTOM,emptySet())) }
+    @Test fun globalRenewalsReconcileIdempotentlyAndEmptyDisablesThem() = runBlocking {
         repeat(3) { runtime().reconcile() }
-        assertTrue(db.deliveries().all().isEmpty()); assertTrue(scheduler.tasks.isEmpty())
+        assertEquals(setOf(3,1),db.deliveries().all().map { it.offsetDays }.toSet())
+        assertEquals(1,scheduler.tasks.size)
         assertEquals(Settings(),lease.repository.settings.first())
+        lease.repository.update { it.copy(renewalOffsets = emptySet()) }; runtime().reconcile()
+        assertTrue(scheduler.tasks.isEmpty()); assertTrue(db.deliveries().all().all { it.state == DeliveryState.PENDING })
     }
-    @Test fun confirmedPaymentWhileWorkerWaitsInvalidatesOldReminderWithoutDoublePayment(): Unit = runBlocking {
+
+    @Test fun explicitDateEditWhileWorkerWaitsInvalidatesOldReminderWithoutPayment(): Unit = runBlocking {
         val claimed = CompletableDeferred<Unit>(); val resume = CompletableDeferred<Unit>()
         val run = runtime { claimed.complete(Unit); resume.await() }; run.reconcile()
         val task = scheduler.tasks.single(); now = Instant.parse("2027-01-04T10:00:00Z")
         val worker = async(Dispatchers.IO) { run.process(id,sub.id,task.fingerprint) }
         withTimeout(10_000) { claimed.await() }
         val cases = useCases()
-        val command = com.glebskorobogatov.subscriptiontracker.domain.payment.PaymentCommand(
-            OperationId(UUID.randomUUID()),SubscriptionId(sub.id),LocalDate.of(2027,1,4),Money(sub.priceMinor,sub.currencyCode),
-            PaymentSource.CONFIRMED_RENEWAL,expectedSchedule = sub.toDomain().schedule,expectedMode = sub.renewalMode,
-            selectedNext = LocalDate.of(2027,2,4))
         try {
-            val payment = cases.confirmPayment(sub,command,now)
-            assertEquals(payment,cases.confirmPayment(sub,command,now)) // same operation replay
-            resume.complete(Unit); assertNull(withTimeout(10_000) { worker.await() })
-            assertNull(child()); assertEquals(1,db.payments().forSubscription(sub.id).size)
-            assertEquals(LocalDate.of(2027,2,4),db.subscriptions().find(sub.id)!!.toDomain().schedule.let { com.glebskorobogatov.subscriptiontracker.domain.calendar.DefaultRenewalCalendar().nextScheduledDate(it) })
-            assertTrue(db.deliveries().all().none { it.eventDate == LocalDate.of(2027,1,5) })
+            cases.editSubscription(sub,com.glebskorobogatov.subscriptiontracker.data.integration.SubscriptionEdit(name = sub.name, accountLabel = sub.accountLabel, price = RubPrice(sub.priceMinor), schedule = com.glebskorobogatov.subscriptiontracker.domain.subscription.ScheduleEdit(
+                    LocalDate.of(2027,2,4),Frequency(FrequencyUnit.MONTH,1))),now)
+            resume.complete(Unit); assertNull(withTimeout(10_000) { worker.await() }); assertNull(child())
+            val schedule = db.subscriptions().find(sub.id)!!.toDomain().schedule as RecurringSchedule
+            assertEquals(LocalDate.of(2027,2,4),com.glebskorobogatov.subscriptiontracker.domain.calendar.DefaultRenewalCalendar().plannedCycleDate(schedule,0))
+            assertTrue(db.deliveries().all().filter { it.eventDate == LocalDate.of(2027,1,5) }.all { it.state == DeliveryState.PENDING })
         } finally { resume.complete(Unit) }
     }
     private fun useCases() = com.glebskorobogatov.subscriptiontracker.data.integration.SubscriptionUseCases(db,lease.repository,
@@ -217,21 +222,21 @@ class ReminderSystemRegressionTest {
 
     @Test fun lifecycleWritesRemoveAndRestoreOnlyEligiblePendingReasons(): Unit = runBlocking {
         val cases = useCases(); val run = runtime()
-        val automatic = sub.copy(renewalMode = RenewalMode.AUTO)
+        val automatic = sub.copy()
         db.subscriptions().update(automatic); run.reconcile(); assertTrue(scheduler.tasks.isNotEmpty())
-        val issue = cases.changeLifecycle(automatic,LifecycleCommand.MarkPaymentIssue,now)
-        run.reconcile(); assertTrue(scheduler.tasks.isEmpty()); assertTrue(db.payments().all().isEmpty())
-        val archived = cases.changeLifecycle(issue,LifecycleCommand.Archive,now)
+        val cancelled = automatic.copy(state = SubscriptionState.CANCELLED)
+        db.subscriptions().update(cancelled)
+        run.reconcile(); assertTrue(scheduler.tasks.isEmpty()); assertNull(child())
+        val archived = cases.changeLifecycle(cancelled,LifecycleCommand.Archive,now)
         run.reconcile(); assertTrue(scheduler.tasks.isEmpty())
-        val restored = cases.changeLifecycle(archived,LifecycleCommand.Reactivate(LocalDate.of(2027,1,6),
-            Frequency(FrequencyUnit.MONTH,1),RenewalMode.MANUAL,
-            Money(sub.priceMinor,sub.currencyCode)),now)
+        val restored = cases.changeLifecycle(archived,LifecycleCommand.Reactivate(RubPrice(sub.priceMinor), ScheduleEdit(LocalDate.of(2027,1,6),Frequency(FrequencyUnit.MONTH,1))),now)
         run.reconcile(); assertEquals(sub.id,restored.id); assertTrue(scheduler.tasks.isNotEmpty())
-        assertTrue(db.deliveries().all().all { it.eventDate == LocalDate.of(2027,1,6) })
-        val disabled = cases.changeLifecycle(restored,LifecycleCommand.DisableRenewal(),now)
+        assertTrue(scheduler.tasks.all { it.subscription == restored.id })
+        assertTrue(db.deliveries().all().any { it.eventDate == LocalDate.of(2027,1,6) })
+        val disabled = cases.changeLifecycle(restored,LifecycleCommand.Cancel(),now)
         run.reconcile(); assertTrue(scheduler.tasks.isEmpty())
         cases.deleteSubscription(disabled,true); run.reconcile()
-        assertTrue(db.deliveries().all().isEmpty()); assertTrue(scheduler.tasks.isEmpty())
+        assertTrue(db.deliveries().all().all { it.state == DeliveryState.PENDING }); assertTrue(scheduler.tasks.isEmpty())
     }
 
     @Test fun realActiveDatasetGuardRejectsOldGenerationAfterAtomicPointerReplacement(): Unit = runBlocking {

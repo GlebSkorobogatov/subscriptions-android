@@ -1,9 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path android:fillColor="#374151" android:pathData="M32,30h44v48h-44z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M40,40h28v4h-28zM40,52h28v4h-28zM40,64h18v4h-18z" />
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="432" android:viewportHeight="432">
+    <path android:pathData="@string/launcher_path_progress_remainder"
+        android:strokeWidth="22.2" android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:startX="214" android:startY="103" android:endX="327" android:endY="201"
+                android:startColor="#D6D4D4" android:endColor="#CAC6C6" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="@string/launcher_path_progress_elapsed"
+        android:strokeWidth="22.2" android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:startX="107" android:startY="103" android:endX="314" android:endY="328"
+                android:startColor="#2A2A29" android:endColor="#1E1E1D" />
+        </aapt:attr>
+    </path>
+    <path android:pathData="@string/launcher_path_bell">
+        <aapt:attr name="android:fillColor">
+            <gradient android:startX="185" android:startY="162" android:endX="257" android:endY="252">
+                <item android:color="#404140" android:offset="0" />
+                <item android:color="#303030" android:offset="0.57" />
+                <item android:color="#1E1E1E" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="@string/launcher_path_clapper" android:fillColor="#222121" />
 </vector>
