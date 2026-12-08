@@ -19,14 +19,14 @@ Android 12+ · Kotlin · Jetpack Compose · локальный менеджер 
 | [docs/redesign/assets/launcher-approved.png](docs/redesign/assets/launcher-approved.png) | Утверждённая иконка №126 без метаданных |
 | [docs/redesign/CONSISTENCY_AUDIT.md](docs/redesign/CONSISTENCY_AUDIT.md) | Проверка комплекта и оговорки |
 | [docs/reports/CODEX_HANDOFF.md](docs/reports/CODEX_HANDOFF.md) | Итог интеграции, проверенные ревизии и CI |
-| [docs/reports/APK_SIGNING.md](docs/reports/APK_SIGNING.md) | Локальная сборка и подпись `f04Owner` |
+| [docs/reports/APK_SIGNING.md](docs/reports/APK_SIGNING.md) | Локальная сборка и подпись `release` и `f04Owner` |
 | [docs/reports/RELEASE_OPTIMIZATION_REPORT.md](docs/reports/RELEASE_OPTIMIZATION_REPORT.md) | Замеры и проверка оптимизированной APK R5 |
 
 Прежняя история разработки и отчёты не перенесены. Сохранены исходники, тесты, Room schema snapshots и атрибуция ресурсов. Приоритет у настоящего комплекта и последующих явно согласованных решений.
 
 ## Базовое состояние и сборка
 
-Основная ветка `main` содержит исходники принятого редизайна и проверенную конфигурацию R5. Для локальной установки владельца используется `f04Owner` версии `0.7-f04-test` / `7` с R8 и удалением неиспользуемых ресурсов. Порядок обновления проекта, подписи и проверки совместимого обновления приведён в инструкции. [Подпись `f04Owner`](docs/reports/APK_SIGNING.md)
+Для установки с реальными данными предусмотрен основной `release` версии `1.0.0` / `2`. Для синтетической проверки обновлений используется изолированный `f04Owner` версии `0.7-f04-test` / `7`. Оба варианта собираются с R8 и удалением ресурсов. Перед вводом реальных данных владелец подписывает основной Release своим ключом и проверяет обновление и работу приложения на Galaxy A55. [Сборка и локальная подпись](docs/reports/APK_SIGNING.md) · [Отчёт основной Release](docs/reports/PRIMARY_RELEASE_REPORT.md)
 
 Существующий стек: JDK21 LTS (javac), Java/Kotlin target17, SDK Platform36/Build Tools35.0.0, Gradle Wrapper8.13, AGP8.11.1, Kotlin/Compose Compiler2.2.21, Compose BOM2025.10.01, min31/compile36/target36. Версии закреплены в gradle/libs.versions.toml, проверить фактический код. Не менять версии без обоснования и согласования.
 

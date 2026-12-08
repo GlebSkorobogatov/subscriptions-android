@@ -1,5 +1,13 @@
 # Передача работы Codex
 
+## Основной Release 1.0.0
+
+Рабочая ветка `codex/primary-release-1-0` создана от `main` `edc66ace841e2af5aeb23f9c4cc634ea26abf8c3`. Основной `release` использует `com.glebskorobogatov.subscriptiontracker`, версию `1.0.0` и `versionCode 2`. Изолированный `f04Owner` остаётся на `0.7-f04-test` / `7`. Оба варианта оптимизированы R8, устанавливаются как разные пакеты и имеют отдельные данные. Основной ключ `subscriptions-release.jks` создаёт и хранит владелец.
+
+Ревизия `d1c53b1da4b2d5a0dd78708c1448339060f9d3a3` прошла 1 210 выполнений обычной регрессии, 11 из 11 проверок точной основной APK и четыре вложенных UI-сценария. Обновление `0.1/1 → 1.0.0/2` с временным сертификатом сохранило Room 6, UUID, настройки, изображения и ожидающее напоминание. Независимость `f04Owner` и доставка уведомлений из фона подтверждены. Независимый аудит прошёл. [CI №48129435644](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/48129435644) · [Неподписанная APK и R8](https://github.com/GlebSkorobogatov/subscriptions-android/actions/runs/48129435644/artifacts/16199107820)
+
+До ввода реальных данных владелец проверяет совместимое обновление с постоянной подписью и принимает эту APK на Galaxy A55. Резервное копирование пользовательских данных пока не реализовано. Готовность к публикации в RuStore требует отдельной проверки. [Draft PR №20](https://github.com/GlebSkorobogatov/subscriptions-android/pull/20) · [Отчёт основной Release](PRIMARY_RELEASE_REPORT.md) · [Сборка и локальная подпись](APK_SIGNING.md)
+
 ## Интеграция в `main` · 8 декабря 2026 года
 
 Согласованный редизайн и R5 интегрированы в два шага. PR №18 сохранил прежнюю цель `codex/post-regression-baseline` и был объединён коммитом `7d82f87d07e07d7af9eb9e2764c3bb4d0170f378` после перевода в Ready for Review. Затем базовая ветка и этот документ вошли в `main` через PR интеграции. Ревизия `main` до слияния `2134b8ade12be7b1fe7b8637b0fe85b5d22778f3`, исходная база `c8c4f7d16f8d867b7bed8dd9a7f3cdd9f2f123d9`, проверенный HEAD PR №18 `3197db9a22826bb90c376278d597461e1ed07c5c`. Точный merge SHA основной ветки указан в PR интеграции. [PR №18](https://github.com/GlebSkorobogatov/subscriptions-android/pull/18) · [PR интеграции](https://github.com/GlebSkorobogatov/subscriptions-android/pull/19)

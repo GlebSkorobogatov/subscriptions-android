@@ -15,8 +15,8 @@ from hashlib import sha256
 from zoneinfo import ZoneInfo
 import f04_upgrade_data
 
-PACKAGE = 'com.glebskorobogatov.subscriptiontracker.f04test'
-NAMESPACE = 'com.glebskorobogatov.subscriptiontracker'
+PACKAGE = f04_upgrade_data.PACKAGE
+NAMESPACE = f04_upgrade_data.PRIMARY_PACKAGE
 UPGRADE_FROM = (6, '0.6-f04-test')
 UPGRADE_TO = (7, '0.7-f04-test')
 REMINDER_WORKER = NAMESPACE + '.background.ReminderWorker'
@@ -47,9 +47,13 @@ def until(label, read, valid, timeout=30):
     raise AssertionError(f'{label}: deadline exceeded; last={value}')
 
 
-def probe(command='inspect'):
+def probe(command='inspect', *, package=PACKAGE):
+    assert package in (PACKAGE, NAMESPACE)
+    if package == NAMESPACE:
+        assert shell('getprop', 'ro.kernel.qemu') == '1'
+
     def read():
-        out = shell('am', 'broadcast', '-f', '0x10000000', '-n', f'{PACKAGE}/{NAMESPACE}.app.ReminderSystemProbeReceiver',
+        out = shell('am', 'broadcast', '-f', '0x10000000', '-n', f'{package}/{NAMESPACE}.app.ReminderSystemProbeReceiver',
                     '--es', 'command', command)
         match = re.search(r'Broadcast completed: result=(\d+), data="(.*)"', out)
         assert match, f'No ordered probe result: {out}'
@@ -70,11 +74,11 @@ def probe(command='inspect'):
     return payload
 
 
-def start():
+def start(package=PACKAGE):
     shell('input', 'keyevent', 'KEYCODE_WAKEUP')
     shell('wm', 'dismiss-keyguard')
     result = shell('am', 'start', '-W', '-a', 'android.intent.action.MAIN',
-                   '-c', 'android.intent.category.LAUNCHER', '-n', f'{PACKAGE}/{NAMESPACE}.app.MainActivity')
+                   '-c', 'android.intent.category.LAUNCHER', '-n', f'{package}/{NAMESPACE}.app.MainActivity')
     assert re.search(r'^Status: ok$', result, re.M), result
     return result
 
@@ -117,8 +121,8 @@ def close_pixel_launcher_anr(xml):
     shell('input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
 
 
-def home_xml(xml):
-    return any(node.get('package') == PACKAGE and 'Подписки' in node.get('text', '')
+def home_xml(xml, package=PACKAGE):
+    return any(node.get('package') == package and 'Подписки' in node.get('text', '')
                for node in ET.fromstring(xml).iter('node'))
 
 
@@ -152,15 +156,15 @@ def fixture():
     return prepare_fixture()
 
 
-def prepare_fixture():
-    start()
-    until('Main screen loaded', ui_xml, home_xml)
-    until('Startup reconciliation completed', probe,
+def prepare_fixture(package=PACKAGE):
+    start(package)
+    until('Main screen loaded', ui_xml, lambda xml: home_xml(xml, package))
+    until('Startup reconciliation completed', lambda: probe(package=package),
           lambda s: all(w['state'] not in ('RUNNING', 'ENQUEUED', 'BLOCKED') for w in s['work'] if w['control']))
     shell('input', 'keyevent', 'KEYCODE_BACK')
     until('Activity finished', lambda: shell('dumpsys', 'activity', 'activities'),
-          lambda x: not any(PACKAGE in line and 'mResumedActivity' in line for line in x.splitlines()))
-    state = probe('prepare')
+          lambda x: not any(f'{package}/' in line and 'mResumedActivity' in line for line in x.splitlines()))
+    state = probe('prepare', package=package)
     assert_fixture_delivery(state, state, 'PENDING')
     assert not state['notifications'] and state['currentTarget'] == state['fixture']['target'], state
     return state
@@ -188,8 +192,8 @@ def assert_owner_apk(apk, tools):
     assert 'ReminderSystemProbeReceiver' not in manifest and 'IsolatedMainActivity' not in manifest, apk
 
 
-def assert_non_debuggable_install():
-    run_as = shell('run-as', PACKAGE, 'true', check=False, include_stderr=True)
+def assert_non_debuggable_install(package=PACKAGE):
+    run_as = shell('run-as', package, 'true', check=False, include_stderr=True)
     assert 'not debuggable' in run_as, f'Owner APK permitted run-as or returned an unrelated error: {run_as}'
 
 
@@ -204,10 +208,10 @@ def installed_build(package_id=PACKAGE):
     return {'version_code': int(version[1]), 'version_name': name[1].strip(), 'first_install_time': first_install[1].strip()}
 
 
-def settings_sha256(generation, *, rooted=False):
+def settings_sha256(generation, *, rooted=False, package=PACKAGE):
     assert re.fullmatch(r'[0-9a-f-]{36}', generation), generation
     path = f'files/datastore/settings-{generation}.preferences_pb'
-    settings = f04_upgrade_data.open_app_file(path, rooted)
+    settings = f04_upgrade_data.open_app_file(path, rooted, package=package)
     assert settings, 'Missing persisted preferences'
     return sha256(settings).hexdigest()
 
@@ -461,28 +465,28 @@ def kill_cached():
     return old
 
 
-def kill_owner_background_process():
+def kill_owner_background_process(package=PACKAGE):
     assert shell('getprop', 'ro.kernel.qemu') == '1'
-    assert PACKAGE == 'com.glebskorobogatov.subscriptiontracker.f04test'
+    assert package in (PACKAGE, NAMESPACE)
     assert shell('id', '-u') == '0'
     shell('input', 'keyevent', 'KEYCODE_HOME')
 
     def app_in_foreground():
         activities = shell('dumpsys', 'activity', 'activities')
-        return any(PACKAGE in line and ('topResumedActivity' in line or 'mResumedActivity' in line)
+        return any(f'{package}/' in line and ('topResumedActivity' in line or 'mResumedActivity' in line)
                    for line in activities.splitlines())
 
     until('Android moved the owner app to the background', app_in_foreground, lambda current: not current)
-    pid = shell('pidof', PACKAGE)
+    pid = shell('pidof', package)
     assert re.fullmatch(r'[1-9]\d*', pid), f'Expected one owner process, got {pid!r}'
-    assert shell('cat', f'/proc/{pid}/cmdline').rstrip('\x00') == PACKAGE
+    assert shell('cat', f'/proc/{pid}/cmdline').rstrip('\x00') == package
     # LAST_ACTIVITY is background, but Android may retain it through am kill.
     shell('kill', '-KILL', pid)
-    until('Owner process terminated', lambda: shell('pidof', PACKAGE, check=False), lambda current: not current)
-    assert 'stopped=true' not in shell('dumpsys', 'package', PACKAGE)
+    until('Owner process terminated', lambda: shell('pidof', package, check=False), lambda current: not current)
+    assert 'stopped=true' not in shell('dumpsys', 'package', package)
 
 
-def cold_launcher():
+def cold_launcher(package=PACKAGE):
     # The launcher path owns the process in both palettes after the install or upgrade.
     initial = shell('cmd', 'uimode', 'night').split(':', 1)[-1].strip()
     assert initial in ('auto', 'yes', 'no', 'custom_schedule', 'custom_bedtime'), initial
@@ -490,17 +494,17 @@ def cold_launcher():
     try:
         for theme, night in (('light', 'no'), ('dark', 'yes')):
             shell('cmd', 'uimode', 'night', night)
-            shell('am', 'force-stop', PACKAGE)
-            assert not shell('pidof', PACKAGE, check=False)
-            previous_anrs = shell('logcat', '-b', 'events', '-d', '-s', 'am_anr').count(PACKAGE)
-            launch = start()
+            shell('am', 'force-stop', package)
+            assert not shell('pidof', package, check=False)
+            failures = package_failures(package)
+            launch = start(package)
             assert re.search(r'^LaunchState: COLD$', launch, re.M), launch
-            xml = until(f'{theme} cold launch renders the home screen', ui_xml, home_xml)
-            pid = shell('pidof', PACKAGE)
+            xml = until(f'{theme} cold launch renders the home screen', ui_xml, lambda value: home_xml(value, package))
+            pid = shell('pidof', package)
             (REPORT / f'cold-launch-{theme}.xml').write_text(xml, encoding='utf-8')
             (REPORT / f'cold-launch-{theme}.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
-            assert shell('pidof', PACKAGE) == pid, launch
-            assert shell('logcat', '-b', 'events', '-d', '-s', 'am_anr').count(PACKAGE) == previous_anrs, launch
+            assert shell('pidof', package) == pid, launch
+            assert not (package_failures(package) - failures), launch
             launches.append({'theme': theme, 'am_start': launch})
     finally:
         shell('cmd', 'uimode', 'night', initial, check=False)
@@ -528,23 +532,23 @@ def process_restart():
     return {'old_pid': old, 'new_pid': after['pid'], 'cold_pending_intent': 'PASS'}
 
 
-def open_notification_details(*, require_cold=False):
+def open_notification_details(*, require_cold=False, package=PACKAGE, service='F04 Test Service', evidence_prefix=''):
     shell('cmd', 'statusbar', 'expand-notifications')
-    xml = until('Native notification visible in SystemUI', ui_xml, lambda x: 'F04 Test Service' in x)
-    (REPORT / 'cold-notification.xml').write_text(xml, encoding='utf-8')
-    node = next(n for n in ET.fromstring(xml).iter('node') if 'F04 Test Service' in n.get('text', ''))
+    xml = until('Native notification visible in SystemUI', ui_xml, lambda x: service in x)
+    (REPORT / f'{evidence_prefix}cold-notification.xml').write_text(xml, encoding='utf-8')
+    node = next(n for n in ET.fromstring(xml).iter('node') if service in n.get('text', ''))
     x1, y1, x2, y2 = map(int, re.findall(r'\d+', node.attrib['bounds']))
     if require_cold:
-        assert not shell('pidof', PACKAGE, check=False), 'Owner process restarted before tapping the notification'
+        assert not shell('pidof', package, check=False), 'Owner process restarted before tapping the notification'
     shell('input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
     xml = until('Cold PendingIntent opens details', ui_xml,
-                lambda x: all(any(n.get('package') == PACKAGE and n.get('text') == text
+                lambda x: all(any(n.get('package') == package and n.get('text') == text
                                   for n in ET.fromstring(x).iter('node'))
-                              for text in ('F04 Test Service', 'Редактировать')))
-    (REPORT / 'cold-details.xml').write_text(xml, encoding='utf-8')
-    (REPORT / 'cold-details.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
+                              for text in (service, 'Редактировать')))
+    (REPORT / f'{evidence_prefix}cold-details.xml').write_text(xml, encoding='utf-8')
+    (REPORT / f'{evidence_prefix}cold-details.png').write_bytes(subprocess.check_output(['adb', 'exec-out', 'screencap', '-p']))
     shell('input', 'keyevent', 'KEYCODE_BACK')
-    until('Back returns to subscriptions', ui_xml, lambda x: home_xml(x) and 'Редактировать' not in x)
+    until('Back returns to subscriptions', ui_xml, lambda x: home_xml(x, package) and 'Редактировать' not in x)
 
 
 def reboot_device():
@@ -591,9 +595,9 @@ def owner_reboot(upgrade):
     return {'real_reboot': True, 'user_state': user_state, 'persisted_preferences_and_ledger': True}
 
 
-def package_failures():
+def package_failures(package=PACKAGE):
     events = shell('logcat', '-b', 'events', '-d', '-s', 'am_crash', 'am_anr')
-    return {line for line in events.splitlines() if ',' + PACKAGE + ',' in line}
+    return {line for line in events.splitlines() if ',' + package + ',' in line}
 
 
 def run_owner_scenarios(upgrade, previous_failures):
@@ -686,13 +690,18 @@ class NotRun(Exception):
 
 
 def set_clock(iso):
-    epoch = int(datetime.fromisoformat(iso).replace(tzinfo=ZoneInfo('Europe/Amsterdam')).timestamp()*1000)
-    result = shell('cmd', 'alarm', 'set-time', str(epoch), check=False, include_stderr=True)
+    epoch = int(datetime.fromisoformat(iso).replace(tzinfo=ZoneInfo('Europe/Amsterdam')).timestamp())
+    set_emulator_epoch(epoch)
+
+
+def set_emulator_epoch(epoch):
+    assert shell('getprop', 'ro.kernel.qemu') == '1'
+    result = shell('cmd', 'alarm', 'set-time', str(epoch * 1000), check=False, include_stderr=True)
     if ('securityexception' in result.lower() or 'permission denial' in result.lower()
             or 'unknown command' in result.lower()):
         raise NotRun('Emulator shell cannot set wall clock: ' + result)
     until('Actual wall clock moved', lambda: int(shell('date', '+%s')),
-          lambda x: abs(x-epoch//1000) < 20)
+          lambda x: abs(x - epoch) < 20)
 
 
 def wall_clock_receiver():

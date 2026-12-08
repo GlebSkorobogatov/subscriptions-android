@@ -5,6 +5,7 @@ import re
 import runpy
 import sqlite3
 import subprocess
+import sys
 import time
 import xml.etree.ElementTree as ET
 from contextlib import closing
@@ -101,7 +102,7 @@ def tap(label, **options):
 
 def open_home():
     shell('am', 'force-stop', PACKAGE)
-    runtime['start']()
+    runtime['start'](PACKAGE)
     wait('Добавить подписку', action=True)
 
 
@@ -158,7 +159,7 @@ def attach_synthetic_photo():
     shell('mkdir', '-p', '/sdcard/Pictures')
     with TemporaryDirectory() as temporary:
         image = Path(temporary) / 'r5-optimized-picker.png'
-        image.write_bytes(f04_upgrade_data.fixture_png())
+        image.write_bytes(f04_upgrade_data.fixture_png(package=PACKAGE))
         adb('push', str(image), remote)
     shell('am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', f'file://{remote}')
     until('Synthetic Photo Picker image is indexed',
@@ -289,7 +290,7 @@ def verify_photo():
     wait('Убрать оформление')
     evidence('persisted-photo')
     generation = json.loads((REPORT / 'upgrade-before.json').read_text(encoding='utf-8'))['fixture']['generation']
-    with f04_upgrade_data.copy_database(generation, rooted=True) as (_, local):
+    with f04_upgrade_data.copy_database(generation, rooted=True, package=PACKAGE) as (_, local):
         with closing(sqlite3.connect(local)) as database:
             asset = database.execute('''
                 SELECT a.relativePath, a.mimeType, a.sizeBytes, a.sha256 FROM subscriptions s
@@ -298,18 +299,19 @@ def verify_photo():
         assert asset, 'Image import did not link a private asset to the subscription'
         path, mime, size, expected_hash = asset
         assert re.fullmatch(rf'assets/{generation}/images/[0-9a-f-]+\.(?:png|jpg)', path), path
-        data = f04_upgrade_data.open_app_file('files/' + path, rooted=True)
+        data = f04_upgrade_data.open_app_file('files/' + path, rooted=True, package=PACKAGE)
         signatures = {'image/png': b'\x89PNG\r\n\x1a\n', 'image/jpeg': b'\xff\xd8\xff'}
         assert mime in signatures and data.startswith(signatures[mime]), mime
         assert len(data) == size and sha256(data).hexdigest() == expected_hash
     return {'picked': True, 'retained_after_original_removed': True, 'image_sha256': expected_hash}
 
 
-def main():
+def main(expected_version=runtime['UPGRADE_TO']):
     assert shell('getprop', 'ro.kernel.qemu') == '1', 'A disposable synthetic emulator is required'
-    assert runtime['installed_build']()['version_code'] == runtime['UPGRADE_TO'][0]
-    runtime['assert_non_debuggable_install']()
-    failures = runtime['package_failures']()
+    installed = runtime['installed_build'](PACKAGE)
+    assert installed and (installed['version_code'], installed['version_name']) == expected_version, installed
+    runtime['assert_non_debuggable_install'](PACKAGE)
+    failures = runtime['package_failures'](PACKAGE)
     shell('wm', 'size', '720x1600')
     shell('wm', 'density', '240')
     results = []
@@ -326,9 +328,15 @@ def main():
             break
     shell('wm', 'size', 'reset')
     shell('wm', 'density', 'reset')
-    assert not (runtime['package_failures']() - failures), 'App crash or ANR during optimized UI checks'
+    assert not (runtime['package_failures'](PACKAGE) - failures), 'App crash or ANR during optimized UI checks'
     assert len(results) == 4 and all(result['status'] == 'PASS' for result in results)
 
 
 if __name__ == '__main__':
-    main()
+    if len(sys.argv) == 1:
+        main()
+    elif len(sys.argv) == 4 and sys.argv[1] == '--primary-release':
+        PACKAGE = runtime['NAMESPACE']
+        main((int(sys.argv[2]), sys.argv[3]))
+    else:
+        raise SystemExit('Usage: f04-owner-ui.py [--primary-release VERSION_CODE VERSION_NAME]')
