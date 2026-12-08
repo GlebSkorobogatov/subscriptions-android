@@ -690,13 +690,18 @@ class NotRun(Exception):
 
 
 def set_clock(iso):
-    epoch = int(datetime.fromisoformat(iso).replace(tzinfo=ZoneInfo('Europe/Amsterdam')).timestamp()*1000)
-    result = shell('cmd', 'alarm', 'set-time', str(epoch), check=False, include_stderr=True)
+    epoch = int(datetime.fromisoformat(iso).replace(tzinfo=ZoneInfo('Europe/Amsterdam')).timestamp())
+    set_emulator_epoch(epoch)
+
+
+def set_emulator_epoch(epoch):
+    assert shell('getprop', 'ro.kernel.qemu') == '1'
+    result = shell('cmd', 'alarm', 'set-time', str(epoch * 1000), check=False, include_stderr=True)
     if ('securityexception' in result.lower() or 'permission denial' in result.lower()
             or 'unknown command' in result.lower()):
         raise NotRun('Emulator shell cannot set wall clock: ' + result)
     until('Actual wall clock moved', lambda: int(shell('date', '+%s')),
-          lambda x: abs(x-epoch//1000) < 20)
+          lambda x: abs(x - epoch) < 20)
 
 
 def wall_clock_receiver():

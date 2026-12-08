@@ -3,14 +3,16 @@
 
 import json
 import os
-from datetime import date
+from datetime import date, datetime
 from hashlib import sha256
 from pathlib import Path
 import re
 import runpy
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
+from zoneinfo import ZoneInfo
 
 import f04_upgrade_data as data
 
@@ -199,13 +201,63 @@ def notification_key(listing, fixture):
     return None
 
 
-def verify_notifications(fixtures):
+def background_notification_keys(fixtures, initial_time):
+    zone = ZoneInfo(shell('getprop', 'persist.sys.timezone'))
+    target = datetime.fromtimestamp(initial_time, zone).date().isoformat()
+    assert all(fixture['fixture']['target'] == target for fixture in fixtures), target
+    set_epoch = runtime['set_emulator_epoch']
+    set_epoch(initial_time - 48 * 3600)
     for fixture in fixtures:
         start(fixture['package'])
         visible_subscription(fixture)
-    listing = until('Both applications publish their own native notification',
-                    lambda: shell('cmd', 'notification', 'list'),
-                    lambda value: all(notification_key(value, fixture) for fixture in fixtures), timeout=55)
+
+    def resumed_activities():
+        activities = shell('dumpsys', 'activity', 'activities').splitlines()
+        return [line.strip() for line in activities if 'topResumedActivity' in line or 'mResumedActivity' in line]
+
+    def apps_in_background(activities):
+        return activities and not any(f"{fixture['package']}/" in line for fixture in fixtures for line in activities)
+
+    shell('input', 'keyevent', 'KEYCODE_HOME')
+    at_home = until('Both APKs have left the foreground', resumed_activities, apps_in_background)
+    listing = shell('cmd', 'notification', 'list')
+    for fixture in fixtures:
+        package, generation = fixture['package'], fixture['fixture']['generation']
+        assert 'stopped=true' not in shell('dumpsys', 'package', package)
+        assert not notification_key(listing, fixture), f'{package} already published its reminder'
+        assert data.owner_delivery_state(generation, fixture['reminder_id'], package=package) == ('PENDING',)
+
+    # A real Android TIME_SET makes both reminders eligible while neither activity is foreground.
+    set_epoch(initial_time)
+
+    def notification_listing_at_home():
+        activities = resumed_activities()
+        assert apps_in_background(activities), activities
+        return shell('cmd', 'notification', 'list'), activities
+
+    (listing, at_delivery) = until('Both packages post their own native reminder in the background',
+                                  notification_listing_at_home,
+                                  lambda snapshot: all(notification_key(snapshot[0], fixture) for fixture in fixtures),
+                                  timeout=55)
+    return listing, at_home, at_delivery
+
+
+def verify_notifications(fixtures):
+    automatic = shell('settings', 'get', 'global', 'auto_time')
+    initial_time = int(shell('date', '+%s'))
+    started = time.monotonic()
+    try:
+        shell('settings', 'put', 'global', 'auto_time', '0')
+        return verify_notification_routes(fixtures, *background_notification_keys(fixtures, initial_time))
+    finally:
+        shell('cmd', 'alarm', 'set-time', str((initial_time + int(time.monotonic() - started)) * 1000))
+        if automatic == 'null':
+            shell('settings', 'delete', 'global', 'auto_time')
+        else:
+            shell('settings', 'put', 'global', 'auto_time', automatic)
+
+
+def verify_notification_routes(fixtures, listing, at_home, at_delivery):
     evidence = {}
     for fixture in fixtures:
         package, generation = fixture['package'], fixture['fixture']['generation']
@@ -224,7 +276,7 @@ def verify_notifications(fixtures):
         runtime['open_notification_details'](require_cold=True, package=package,
                                              service=fixture['service'], evidence_prefix=prefix)
         evidence[package]['cold_click_routes_to_own_subscription'] = True
-    return evidence
+    return {'at_home_before_time_set': at_home, 'at_delivery': at_delivery, 'notifications': evidence}
 
 
 def upgrade(candidate, primary, isolated):

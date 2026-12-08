@@ -1,6 +1,6 @@
 # Основная Release 1.0.0
 
-Исходный `main` — `edc66ace841e2af5aeb23f9c4cc634ea26abf8c3` после интеграции PR №18 и №19. Рабочая ветка — `codex/primary-release-1-0`. Этот отчёт относится к основному Release. [PR №19](https://github.com/GlebSkorobogatov/subscriptions-android/pull/19) · [История R5](RELEASE_OPTIMIZATION_REPORT.md)
+Исходный `main` — `edc66ace841e2af5aeb23f9c4cc634ea26abf8c3` после интеграции PR №18 и №19. Рабочая ветка — `codex/primary-release-1-0`. Этот отчёт относится к основному Release. [Draft PR №20](https://github.com/GlebSkorobogatov/subscriptions-android/pull/20) · [PR №19](https://github.com/GlebSkorobogatov/subscriptions-android/pull/19) · [История R5](RELEASE_OPTIMIZATION_REPORT.md)
 
 | Вариант | Пакет | Версия | Код |
 | --- | --- | --- | ---: |
